@@ -1,0 +1,29 @@
+{
+  "notes": {
+    "adapter": "memory", "key": "one", "revision": "r1",
+    "records": [{
+      "id": "event-1",
+      "fields": {
+        "title": "Inspect", "tags": ["work", "review"],
+        "events": [
+          {"id":"S","kind":"scheduled","slots":[{"day":"2025-01-01"}]},
+          {"id":"D","kind":"deadline","slots":[{"day":"2025-01-02"}]},
+          {"id":"C","kind":"closed","slots":[{"day":"2025-01-03","time":"18:00"}]},
+          {"id":"M","kind":"active","slots":[{"day":"2025-01-04","time":"09:00"}]},
+          {"id":"E","kind":"active","slots":[{"day":"2025-01-04","time":"17:00"}]},
+          {"id":"V","kind":"active","slots":[{"day":"2025-01-05"}]},
+          {"id":"H","kind":"history","slots":[{"day":"2025-01-06"}]},
+          {"id":"R","kind":"range","slots":[{"day":"2025-01-07"},{"day":"2025-01-08"},{"day":"2025-01-09"}]},
+          {"id":"K","kind":"clock","minutes":30,"slots":[{"day":"2025-01-13","time":"10:00"}]},
+          {"id":"L","kind":"clock","minutes":60,"slots":[{"day":"2025-01-11","time":"08:00"}]}
+        ]
+      },
+      "origins": [
+        {"path":["events",3],"objectId":"M","spans":[[100,122]]},
+        {"path":["events",4],"objectId":"E","spans":[[130,152]]},
+        {"path":["events",7],"objectId":"R","spans":[[170,186],[188,204]]},
+        {"path":["events",7,"slots",1],"derived":true,"locator":{"range":"R"},"spans":[[170,186],[188,204]]}
+      ]
+    }]
+  }
+}

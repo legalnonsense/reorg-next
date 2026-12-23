@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "catalog",
+  "from": ["items"],
+  "root": {
+    "id": "all",
+    "steps": [
+      {"id": "pick", "expand": ["get", "r", "labels"], "as": "label"}
+    ],
+    "sort": [
+      [["get", "b", "label"], "asc"],
+      [["get", "r", "title"], "asc"]
+    ],
+    "format": ["call", "concat@1", ["get", "b", "label"], "/", ["get", "r", "title"]]
+  }
+}

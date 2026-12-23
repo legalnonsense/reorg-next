@@ -1,0 +1,28 @@
+{
+  "items": {
+    "adapter": "json",
+    "key": "items.json",
+    "revision": "1",
+    "records": [
+      {
+        "id": "J",
+        "fields": {
+          "labels": [
+            "x",
+            "y"
+          ],
+          "title": "Map"
+        }
+      },
+      {
+        "id": "K",
+        "fields": {
+          "labels": [
+            "y"
+          ],
+          "title": "Atlas"
+        }
+      }
+    ]
+  }
+}

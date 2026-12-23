@@ -1,0 +1,19 @@
+{"version":1,"id":"clocks","from":["notes"],"root":{
+  "id": "time",
+  "steps": [
+    {"id":"events", "expand":["get","r","events"], "as":"event"},
+    {"id":"clocks", "where":["call","equal@1",["get","b","event","kind"],"clock"]},
+    {"id":"tags", "expand":["get","r","tags"], "as":"tag"}
+  ],
+  "format": ["call","concat@1", "Clock ", ["get","b","event","id"], " · ",
+    ["call","text@1",["get","b","event","minutes"]], " min"],
+  "aggregate": {
+    "displayed":["sum","occurrence",["get","b","event","minutes"]],
+    "elapsed":["sum",["object","event"],["get","b","event","minutes"]]
+  },
+  "children": [{
+    "id":"perTag",
+    "group":{"by":["get","b","tag"]},
+    "aggregate":{"elapsed":["sum",["object","event"],["get","b","event","minutes"]]}
+  }]
+}}

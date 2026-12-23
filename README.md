@@ -1,0 +1,70 @@
+# Reorg Next
+
+A headless TypeScript library for projecting immutable, structured records into recursive views. One record can appear in multiple branches with different selected values, ordering and text. The engine only consumes data supplied by the caller.
+
+## Run locally
+
+Use Node.js 26 and npm. TypeScript is the only development dependency. The compiled engine has no runtime dependencies.
+
+```sh
+npm ci
+npm test
+npm run typecheck
+npm run demo -- examples/items.json examples/catalog.json
+npm run demo -- examples/notes.json examples/clocks.json
+```
+
+`npm test` builds and runs the complete suite. `npm run typecheck` checks strict types without emitting files. After `npm run build` you can also run `./demo.mjs sources.json template.json`. It prints the outline on stdout and diagnostics on stderr. Exit codes are 0 for success, 1 for input or projection errors and 2 for incorrect usage.
+
+The [clock example](examples/clocks.json) shows two clocks under two tags. The four displayed occurrences total 180 minutes. The two distinct clocks total 90.
+
+## Public API
+
+Import the built ES module from `dist/index.js`. Types include `Snapshot`, `Template`, `Expression`, `Options` and `Projection`.
+
+```js
+import { project } from "./dist/index.js"
+
+const sources = {
+  notes: {
+    adapter: "memory", key: "inbox", revision: "1",
+    records: [{ id: "A", fields: { tags: ["red", "blue"] } }]
+  }
+}
+const template = {
+  version: 1, id: "tags", from: ["notes"],
+  root: {
+    id: "list",
+    steps: [{ id: "pick", expand: ["get", "r", "tags"], as: "tag" }],
+    sort: [[["get", "b", "tag"], "asc"]],
+    format: ["get", "b", "tag"]
+  }
+}
+const { tree } = project(sources, template)
+console.log(tree[0].children.map(leaf => leaf.text)) // ["blue", "red"]
+```
+
+- `parseDocument(text)` parses JSON and rejects duplicate keys. Use it for both inputs before projecting text. Edit the draft as data and serialize with `JSON.stringify`. Validation of template semantics happens at projection time.
+- `project(sources, template, options?)` returns `{ tree, warnings }` synchronously. Failures throw `ProjectionError` with a structured `diagnostic` containing a code, path and available node, step, record and binding positions. No partial output is returned.
+- Map logical source names to ordered snapshots. Supply a nonempty string or safe integer ID per record, unique within its source. Use a revision-local locator if a durable ID is unavailable. Keep the original snapshots for lookup by qualified record key and revision. Optional `origins` on a record address nested fields by path and may carry an object ID, half-open byte spans, a JSON locator and a derived flag. See [notes.json](examples/notes.json).
+- Walk the ordered tree recursively. `scope` is unheaded. Print a `group` heading only when `show` is true. Hidden and empty scopes retain summaries. Leaf `depth` starts at 1. Leaves carry text, opaque identity, record reference, route, groups, computed fields, current bindings and ordered `history`. Array order links each binding to its predecessor. Missing computed values are omitted, explicit nulls retained. Treat results as read-only.
+- Options include `params`, `functions`, `maxDepth` (64 combined node and drill levels), `maxRows` (100,000 seeds and expansion outputs) and a synchronous `cancelled` predicate. Cancellation is cooperative. For stack safety, input value copying also guards against cycles and nesting beyond 512 containers.
+
+### Named functions
+
+Built-ins are `concat@1`, `upper@1`, `text@1`, `equal@1`, `missing@1`, `isNull@1`, `multiply@1` and `divide@1`. Supply trusted synchronous pure functions through `options.functions`. For example, use this entry with `["call","rank@1",["get","r","state"]]`.
+
+```js
+const functions = {
+  "rank@1": {
+    description: "Wait first", args: ["string"], returns: "number",
+    run: state => state === "Wait" ? 0 : 1
+  }
+}
+```
+
+Functions receive only evaluated arguments. Null and the exported `Missing` sentinel propagate unless `inspectNullish` is enabled. Direct field references retain provenance. Function-created collections have derived identity and no automatic source target. The demo uses only built-ins.
+
+## Scope
+
+The [semantics](docs/TEMPLATE-SEMANTICS.md) and [milestone](docs/ARCHITECTURE.md#first-executable-milestone) define the contract. Tests use synthetic snapshots, including supplied calendar slots and full rebuilds after replacements. This milestone does not parse Org, generate recurrences, edit files, persist state or incrementally update a view. No legacy execution or UI is included.

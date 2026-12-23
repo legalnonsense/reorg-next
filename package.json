@@ -1,0 +1,14 @@
+{
+  "name": "reorg-next",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test --test-isolation=none test/*.test.mjs",
+    "demo": "npm run build --silent && node demo.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
