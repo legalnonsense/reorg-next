@@ -47,6 +47,7 @@ console.log(tree[0].children.map(leaf => leaf.text)) // ["blue", "red"]
 - `parseDocument(text)` parses JSON and rejects duplicate keys. Use it for both inputs before projecting text. Edit the draft as data and serialize with `JSON.stringify`. Validation of template semantics happens at projection time.
 - `project(sources, template, options?)` returns `{ tree, warnings }` synchronously. Failures throw `ProjectionError` with a structured `diagnostic` containing a code, path and available node, step, record and binding positions. No partial output is returned.
 - Map logical source names to ordered snapshots. Supply a nonempty string or safe integer ID per record, unique within its source. Use a revision-local locator if a durable ID is unavailable. Keep the original snapshots for lookup by qualified record key and revision. Optional `origins` on a record address nested fields by path and may carry an object ID, half-open byte spans, a JSON locator and a derived flag. See [notes.json](examples/notes.json).
+- A source can recur across separate `from` and `append` lists. Selected aliases for the same adapter and source key must agree on revision, ordered records and origins or projection fails with `SNAPSHOT_CONFLICT`. Duplicate resolutions within a single list remain invalid.
 - Walk the ordered tree recursively. `scope` is unheaded. Print a `group` heading only when `show` is true. Hidden and empty scopes retain summaries. Leaf `depth` starts at 1. Leaves carry text, opaque identity, record reference, route, groups, computed fields, current bindings and ordered `history`. Array order links each binding to its predecessor. Missing computed values are omitted, explicit nulls retained. Treat results as read-only.
 - Options include `params`, `functions`, `maxDepth` (64 combined node and drill levels), `maxRows` (100,000 seeds and expansion outputs) and a synchronous `cancelled` predicate. Cancellation is cooperative. For stack safety, input value copying also guards against cycles and nesting beyond 512 containers.
 
@@ -63,7 +64,7 @@ const functions = {
 }
 ```
 
-Functions receive only evaluated arguments. Null and the exported `Missing` sentinel propagate unless `inspectNullish` is enabled. Direct field references retain provenance. Function-created collections have derived identity and no automatic source target. The demo uses only built-ins.
+Functions receive only evaluated arguments. Null and the exported `Missing` sentinel propagate unless `inspectNullish` is enabled. Direct field references retain provenance. Function-created collections have derived identity and no automatic source target. Saving a collection such as `history` or `route` before expansion preserves its element identities across the resulting rows. The demo uses only built-ins.
 
 ## Scope
 

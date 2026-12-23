@@ -46,18 +46,24 @@ export function isIndex(x: unknown): x is number {
 }
 
 export type Collection = { path: Path, derived?: string }
-export type Locations = WeakMap<Json[], Collection>
+// Arrays carry a location. A null marker means an object's descendants
+// have already been indexed and the whole subtree can be shared by a get.
+export type Locations = WeakMap<object, Collection | null>
 
 // Own the values we expose to extensions. The collection index follows direct
 // references through bindings, conditional arms and computed fields.
-export function own(x: unknown, site: Site, locations?: Locations, derived?: string): Json {
+export function own(x: unknown, site: Site, locations?: Locations, derived?: string,
+  mode: "copy" | "reference" = "copy"): Json {
   const ancestors = new Set<object>()
   const path: Path = []
   function copy(v: unknown): Json {
     if (typeof v === "string" || typeof v === "boolean" || v === null) return v
     if (typeof v === "number" && finite(v)) return v
-    if (typeof v !== "object" || !v || ancestors.has(v) || path.length > 512)
+    // References contain validated data plus engine wrappers such as
+    // history entries. Only new inputs are subject to the input depth limit.
+    if (typeof v !== "object" || !v || ancestors.has(v) || (mode === "copy" && path.length > 512))
       fail(at(site, ...path), "VALUE", "Expected finite, acyclic JSON with safe integers and depth ≤ 512")
+    if (mode === "reference" && locations?.has(v)) return v as Json
     ancestors.add(v)
     let result: Fields | Json[]
     if (Array.isArray(v)) {
@@ -79,6 +85,7 @@ export function own(x: unknown, site: Site, locations?: Locations, derived?: str
         path.pop()
         return [k, child]
       }))
+      locations?.set(result, null)
     }
     ancestors.delete(v)
     Object.freeze(result)
@@ -112,9 +119,29 @@ function origins(value: Json, site: Site, fields: Fields): Map<string, Origin> {
   return index
 }
 
+// Snapshot order matters for arrays and records, but not for JSON object
+// properties or the order in which the adapter supplied its origin map.
+function sameJson(a: Json, b: Json): boolean {
+  if (a === b) return true
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((v, i) => sameJson(v, b[i]))
+  if (!object(a) || !object(b)) return false
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && sameJson(a[k], b[k]))
+}
+
+function sameOrigins(a: Map<string, Origin>, b: Map<string, Origin>): boolean {
+  if (a.size !== b.size) return false
+  for (const [path, origin] of a) {
+    const other = b.get(path)
+    if (!other || !sameJson(origin, other)) return false
+  }
+  return true
+}
+
 export function snapshots(sources: Fields, selected: Set<string>, locations: Locations): Map<string, Input[]> {
   const root = { path: ["sources"] }
   const result = new Map<string, Input[]>()
+  const bySource = new Map<string, { source: string, revision: string, records: Input[] }>()
   for (const source of selected) {
     const value = sources[source]
     const site = at(root, source)
@@ -123,9 +150,17 @@ export function snapshots(sources: Fields, selected: Set<string>, locations: Loc
     const adapter = name(data.adapter, at(site, "adapter"))
     const key = name(data.key, at(site, "key"))
     const revision = name(data.revision, at(site, "revision"))
+    const identity = JSON.stringify([adapter, key])
+    const prior = bySource.get(identity)
+    const entries = list(data.records, at(site, "records"))
+    function conflict(loc: Site): never {
+      fail(loc, "SNAPSHOT_CONFLICT", `Conflicting snapshots for aliases ${prior!.source} and ${source}`)
+    }
+    if (prior && revision !== prior.revision) conflict(at(site, "revision"))
+    if (prior && entries.length !== prior.records.length) conflict(at(site, "records"))
     const ids = new Set<string | number>()
     const records: Input[] = []
-    for (const [i, entry] of list(data.records, at(site, "records")).entries()) {
+    for (const [i, entry] of entries.entries()) {
       const loc = at(site, "records", i)
       const item = shape(entry, loc, ["id", "fields", "origins"])
       const id = item.id
@@ -133,13 +168,21 @@ export function snapshots(sources: Fields, selected: Set<string>, locations: Loc
         fail(loc, "ID", "Expected record ID")
       if (ids.has(id)) fail(loc, "DUPLICATE_RECORD", "Duplicate local ID")
       ids.add(id)
-      const fields = shape(own(item.fields, at(loc, "fields"), locations), loc)
+      const original = prior?.records[i]
+      const fields = shape(own(item.fields, at(loc, "fields"), original ? undefined : locations), loc)
       const refs = origins(item.origins === undefined ? [] : own(item.origins, loc), loc, fields)
+      if (original) {
+        if (id !== original.record[2]) conflict(at(loc, "id"))
+        if (!sameJson(fields, original.fields)) conflict(at(loc, "fields"))
+        if (!sameOrigins(refs, original.origins)) conflict(at(loc, "origins"))
+      }
       records.push({
-        source, revision, fields, record: [adapter, key, id], origins: refs,
+        source, revision, record: [adapter, key, id],
+        fields: original?.fields ?? fields, origins: original?.origins ?? refs,
         meta: Object.freeze({ adapter, source, id })
       })
     }
+    if (!prior) bySource.set(identity, { source, revision, records })
     result.set(source, records)
   }
   return result

@@ -5,7 +5,7 @@ import type {
 } from "./model.js"
 import type { Locations } from "./data.js"
 import { isIndex, own, shape, snapshots } from "./data.js"
-import { compiler, creation, standard, truth } from "./expressions.js"
+import { compiler, standard, truth } from "./expressions.js"
 import { plan } from "./plan.js"
 import type { Drill, Plan } from "./plan.js"
 import { key, ordered, summarize, text } from "./buckets.js"
@@ -48,10 +48,11 @@ export function project(rawSources: unknown, template: unknown, options: Options
     generated++
   }
 
-  function select(row: Row, ctx: Context, site: Site, alias: string, values: Json[], index: number,
+  function select(row: Row, site: Site, alias: string, values: Json[], index: number,
     ordinals?: Map<string, number>, prefix?: Json[]): Row {
     const value = values[index]
-    const base = locations.get(values) ?? { path: [], derived: creation({ ...ctx, row }, site) }
+    const base = locations.get(values)
+    if (!base) fail(site, "COLLECTION", "Missing collection identity", row)
     const path = [...base.path, index]
     const origin: Origin | undefined = base.derived === undefined ?
       row.input.origins.get(JSON.stringify(path)) ?? { path } : undefined
@@ -111,7 +112,7 @@ export function project(rawSources: unknown, template: unknown, options: Options
           const ordinals = new Map<string, number>()
           for (let i = 0; i < values.length; i++) {
             charge(step.site, row)
-            expanded.push(select(row, ctx, step.site, step.as, values, i, ordinals))
+            expanded.push(select(row, step.site, step.as, values, i, ordinals))
           }
         }
         rows = expanded
@@ -187,7 +188,7 @@ export function project(rawSources: unknown, template: unknown, options: Options
         continue
       }
       if (level >= maxDepth) fail(site, "DEPTH_LIMIT", "Drill exceeds depth limit", row)
-      const next = select(row, ctx, site, drill.as, values, i, undefined, values.slice(0, i + 1))
+      const next = select(row, site, drill.as, values, i, undefined, values.slice(0, i + 1))
       nextPaths.set(next, values)
       append(buckets, raw, next)
     }

@@ -124,7 +124,8 @@ export function plan(raw: Json, sources: Fields, compile: Compile, maxDepth: num
     if ("drill" in data && "group" in data) fail(site, "PARTITION", "Choose group or drill")
     const result: Plan = {
       id, site, steps, sort: [], children: [], measures: [],
-      sources: "append" in data ? resolve(data.append, at(site, "append")) : []
+      sources: depth === 1 ? resolve(doc.from, { node: id, path: ["from"] }) :
+        "append" in data ? resolve(data.append, at(site, "append")) : []
     }
     const isDrill = "drill" in data
     const partSite = at(site, isDrill ? "drill" : "group")
@@ -185,6 +186,5 @@ export function plan(raw: Json, sources: Fields, compile: Compile, maxDepth: num
   if ("note" in doc && typeof doc.note !== "string") fail({ path: ["note"] }, "TYPE", "Expected note text")
   const id = name(doc.id, { path: ["id"] })
   const root = node(doc.root, { path: ["root"] }, { bindings: new Set(), computed: new Map(), groups: new Map() }, 1, [])
-  root.sources = resolve(doc.from, at({ node: root.id, path: [] }, "from"))
   return { id, root, selected }
 }

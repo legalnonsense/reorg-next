@@ -89,7 +89,7 @@ function lookup(ctx: Context, ns: string, path: Path, site: Site): Value {
 
 // A derived array must keep its creation identity if later expanded under
 // several bindings. Use input positions, never recursively embed object keys.
-export function creation(ctx: Context, site: Site): string {
+function creation(ctx: Context, site: Site): string {
   // Diagnostic paths contain sibling and step offsets. Identity uses the
   // producer IDs and only the expression-local suffix of that path.
   let i = 1
@@ -99,7 +99,7 @@ export function creation(ctx: Context, site: Site): string {
   ctx.row?.history.map(b => [b.step, b.index]), Object.values(ctx.g).map(g => g.path)])
 }
 
-function reference(ns: string, path: Path, scope: Scope, site: Site): Expr {
+function reference(ns: string, path: Path, scope: Scope, site: Site, locations: Locations): Expr {
   const [field, part, measure] = path
   const unknown = (): never => fail(site, "SCOPE", "Unavailable reference " + [ns, ...path].join("."))
   if (scope.heading && ns !== "param" && ns !== "g") unknown()
@@ -152,7 +152,16 @@ function reference(ns: string, path: Path, scope: Scope, site: Site): Expr {
       break
     default: return unknown()
   }
-  return { site, type, selected, read: ctx => lookup(ctx, ns, path, site) }
+  return {
+    site, type, selected, read(ctx) {
+      const value = lookup(ctx, ns, path, site)
+      if (typeof value !== "object" || value === null || locations.has(value)) return value
+      // Context data (history, route, group paths) can be shared by many
+      // input rows. Capture it at this evaluation, retaining indexed values
+      // inside bindings, before downstream steps can multiply the row.
+      return own(value, site, locations, creation(ctx, site), "reference")
+    }
+  }
 }
 
 export function compiler(catalog: Map<string, PureFunction>, locations: Locations): Compile {
@@ -168,7 +177,7 @@ export function compiler(catalog: Map<string, PureFunction>, locations: Location
     const [tag, arg, ...rest] = raw
     if (tag === "lit" && raw.length === 2) return literal(arg)
     if (tag === "get" && rest.every(x => typeof x === "string" || isIndex(x)))
-      return reference(name(arg, site), rest as Path, scope, site)
+      return reference(name(arg, site), rest as Path, scope, site, locations)
     if (tag === "if" && raw.length === 4) {
       const test = compile(arg, scope, at(site, 1), "boolean")
       const yes = compile(rest[0], scope, at(site, 2), required)
