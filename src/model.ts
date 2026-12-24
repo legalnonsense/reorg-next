@@ -45,6 +45,7 @@ export type Leaf = {
   id: string
   depth: number
   text: string
+  presentation?: import("./presentation.js").Presentation
   record: RecordKey
   revision: string
   source: string
@@ -56,12 +57,13 @@ export type Leaf = {
   computed: Fields
 }
 export type Bucket = GroupContext & {
-  kind: "group" | "scope"
+  kind: "group" | "scope" | "section"
   node: string
   id: string
   depth: number
   show: boolean
   label: string
+  presentation?: import("./presentation.js").Presentation
   children: (Bucket | Leaf)[]
 }
 export type Diagnostic = {

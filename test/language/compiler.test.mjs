@@ -60,22 +60,18 @@ for(const [body,code,token] of [
   ['(expand key .x)','NAME','key'],
   ['(format meta.foo)','SCOPE','meta.foo'],
   ['(sort (using cmp .val))','SCOPE','cmp'],
-  ['(format (line "hi"))','UNSUPPORTED','line'],
-  ['(branch (keep-empty))','UNSUPPORTED','keep-empty'],
+  ['(format (line 123))','TYPE','123'],
+  ['(branch (keep-empty))','PARTITION','(keep-empty)'],
   ['(each-branch [x []] x (branch))','UNSUPPORTED','each-branch'],
-  ['(bind "x" run)','UNSUPPORTED','bind']
+  ['(bind "x" run)','COMMAND','run']
 ]) test('compile '+code+' '+body,()=>{
   const text=doc(body)
   error(()=>compileReorg(text),code,text,token)
 })
 
-test('later-stage examples are diagnosed at their first unsupported form',()=>{
-  for (const [file,token] of Object.entries({'agenda-cases':'prefer','calendar-summary':'line',
-    'multiple-views':'section',
-    siblings:'section','studio-tools':'library'})){
-    const text=readFileSync('examples/proposed/'+file+'.reorg','utf8')
-    error(()=>compileReorg(text),'UNSUPPORTED',text,token)
-  }
+test('a library must be imported by a view to execute',()=>{
+  const text=readFileSync('examples/proposed/studio-tools.reorg','utf8')
+  error(()=>compileReorg(text),'UNSUPPORTED',text,'library')
 })
 
 test('alias checks run without rows, including against physical identities',()=>{

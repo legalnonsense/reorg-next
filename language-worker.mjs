@@ -20,7 +20,7 @@ try {
         target.push(line)
       }
       for(const warning of warnings) pack(errors,JSON.stringify(warning))
-      outline(tree,{log:line=>pack(logs,line)})
+      outline(tree,{log:line=>pack(logs,line)},false)
       parentPort.postMessage({logs,errors})
     } catch(error) {failed(error)}
   })

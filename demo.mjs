@@ -2,17 +2,17 @@
 import { readFileSync } from 'node:fs'
 import { parseDocument, project, ProjectionError } from './dist/index.js'
 
-export function outline(nodes, output) {
+export function outline(nodes, output, debugTotals = true) {
   for (const node of nodes) {
     const indent = '  '.repeat(node.depth - 1)
     if (node.kind === 'leaf') {
       output.log(indent + '• ' + node.text)
       continue
     }
-    const totals = Object.entries(node.summary).map(([name, n]) => name + '=' + n).join('  ')
+    const totals = Object.entries(debugTotals ? node.summary : {}).map(([name, n]) => name + '=' + n).join('  ')
     if (node.show) output.log(indent + node.label + (totals ? '  ' + totals : ''))
     else if (totals) output.log(indent + '[' + node.node + '] ' + totals)
-    outline(node.children, output)
+    outline(node.children, output, debugTotals)
   }
 }
 

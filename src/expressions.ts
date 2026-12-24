@@ -45,6 +45,7 @@ export type Expr = {
   type: Type
   compare?: (a: Value, b: Value) => number
   selected: boolean
+  render?: (ctx: Context) => import("./presentation.js").Display
   read: (ctx: Context) => Value
 }
 export type Compile = (raw: Json, scope: Scope, site: Site, expected?: Type) => Expr

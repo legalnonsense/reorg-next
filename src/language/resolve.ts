@@ -1,11 +1,12 @@
 import { Missing, type Expression, type Value, type Path, type Type } from "../model.js"
 import { catalog, compatible, kind, type Kind, type Signature } from "./catalog.js"
+import { constructors, styles, parseStyle } from "./display.js"
+import type { Style } from "../presentation.js"
 import { identifier, readReorg, type Document, type Form, type Sequence } from "./reader.js"
 import { blame, LanguageError, utf8, type At, type Source, type Libraries } from "./runtime.js"
 
 export const reserved=new Set("record meta history route key total segment target missing if let fn and or coalesce".split(" "))
-export const later=new Set(("library state defbranch style command prefer observe section mount each-branch when-branch "+
-  "bind bind-heading keep-empty line span action row cell lines flex pad-left pad-right truncate").split(" "))
+export const later=new Set("library defbranch mount each-branch when-branch".split(" "))
 
 type Slot = { name:string, depth:number, index:number, type:Kind, signature?: Signature, at:At }
 type Frame = { names: Map<string,Slot>, depth:number, next:number, parent?:Frame }
@@ -16,12 +17,25 @@ function lookup(frame:Frame,key:string): Slot|undefined {
   }
 }
 export type Code = {
-  at:At, op:"literal"|"slot"|"builtin"|"context"|"fn"|"let"|"if"|"and"|"or"|"coalesce"|"call"|"map"|"vector",
-  type:Kind, args:Code[], value?:Value, name?:string, depth?:number, index?:number, path?:Path,
+  at:At, op:"present"|"style"|"literal"|"slot"|"builtin"|"context"|"fn"|"let"|"if"|"and"|"or"|"coalesce"|"call"|"map"|"vector",
+  type:Kind, style?:Style, args:Code[], value?:Value, name?:string, depth?:number, index?:number, path?:Path,
   keys?:string[], signature?:Signature, expected?:Kind, formal?:Slot
 }
 type Param = { name:string, nullable:boolean }
-type Definition = { slot:Slot, code?:Code, param?:Param, hoist:boolean }
+type Definition = { slot:Slot, code?:Code, param?:Param, state?:boolean, hoist:boolean }
+export type Command = { name:string, label:string, at:At & {span:Sequence}, guard?:Code, writes:{name:string,state:boolean,code:Code}[] }
+export type Shortcut = { key:string, command:string, headingOnly:boolean, at:At }
+export function label(loc:At,form:Form) {
+  if (form.kind!=="literal" || typeof form.value!=="string" || !form.value.trim())
+    blame({...loc,span:form},"LABEL","Expected nonempty label")
+  return form.value
+}
+export function shortcut(loc:At,form:Form) {
+  const key=label(loc,form)
+  if (!/^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?(?:Meta\+)?(?:[^\s\p{C}]|Enter|Escape|Tab|Space|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|F(?:[1-9]|1[0-2]))$/u.test(key))
+    blame(loc,"BINDING","Expected a single normalized key chord")
+  return key
+}
 export type Info = { module?:string, name:string, parameters:string[], signature:Signature, documentation:string, exported:boolean }
 export type Block = { code:Code, refs: {get:Expression,code:Code}[], comparator?:Code }
 export type Native = ["native",number,...Expression[]]
@@ -58,6 +72,19 @@ function requireType(term:Code,expected:Kind) {
     for (const item of term.args.slice(start)) requireType(item,expected)
   }
 }
+// These positions accept a union of kinds. Check each return arm, without
+// forcing a polymorphic formatter or width argument to one member of it.
+export function displayType(c:Code,position:"inline"|"block"|"width") {
+  if (c.op==="if" || c.op==="coalesce" || c.op==="let") {
+    const start=c.op==="if"?1:c.op==="let"?c.args.length-1:0
+    for (const branch of c.args.slice(start)) displayType(branch,position)
+    return
+  }
+  if (c.type==="any" || c.type==="scalar") return
+  const valid=position==="width" ? c.type==="number" || c.type==="flex" :
+    c.type==="string" || c.type==="inline" || position==="block" && c.type==="block"
+  if (!valid) blame(c.at,"TYPE","Invalid "+position+" value of type "+c.type)
+}
 function checkArity(loc:At,n:number,min:number,max=min) {
   if (n<min || n>max) blame(loc,"ARITY","Expected "+min+(max===Infinity ? " or more" : max===min ? "" : " to "+max)+" arguments")
 }
@@ -75,7 +102,7 @@ function namedList(source:Source,f:Form): Sequence {
   return f
 }
 function unsupported(loc:At,op:string):never {
-  return blame(loc,"UNSUPPORTED",op+" is not supported in Stage 3D.2","Use plain text and static branches.")
+  return blame(loc,"UNSUPPORTED",op+" is not supported in Stage 3D.3","Use static branches.")
 }
 const params = new Map<string,Type>([["Int","number"],["Number","number"],["Bool","boolean"],
   ["String","string"],["Date","string"],["Time","string"],["Strings","array"],["Sources","array"]])
@@ -84,6 +111,8 @@ export class Resolver {
   private modules=new Map<string,Map<string,Slot>>()
   private visiting=new Set<string>()
   private globals:Frame={names:new Map(),depth:0,next:0}
+  readonly commands=new Map<string,Command>()
+  readonly hints:At[]=[]
   readonly definitions:Definition[]=[]
   readonly blocks:Block[]=[]
   readonly descriptions:Info[]=[]
@@ -156,14 +185,30 @@ export class Resolver {
       }
     }
     const own=new Map<string,Slot>()
+    const hints=new Set<string>()
     for (const f of declarations) {
       const op=direct(f)!
       if (op==="use") continue
-      if (op!=="defn" && op!=="def" && (op!=="param" || source.module))
+      if (!source.module && (op==="prefer" || op==="observe")) {
+        const expected=op==="prefer"?"side":"capture", arg=f.items[1]
+        if (hints.has(op) || f.items.length!==2 || arg.kind!=="symbol" || arg.value!==expected)
+          blame(at(source,f),"HINT","Expected one ("+op+" "+expected+")")
+        hints.add(op)
+        this.hints.push(at(source,f))
+        continue
+      }
+      if (!["defn","def","style"].includes(op) && (source.module || !["param","state","command"].includes(op)))
         blame(at(source,f.items[0]),"SOURCE","Invalid declaration before from: "+op)
-      checkArity(at(source,f),f.items.length-1,op==="defn"?3:2,op==="defn"?4:op==="param"?3:2)
+      const min=op==="style"?1:op==="param" || op==="def"?2:3
+      checkArity(at(source,f),f.items.length-1,min,op==="defn"?4:op==="param"?3:
+        op==="style" || op==="command"?Infinity:min)
       const n=name(source,f.items[1])
-      if (aliases.has(n) || own.has(n)) blame(at(source,f.items[1]),"DUPLICATE","Duplicate name "+n)
+      if (aliases.has(n) || own.has(n) || !source.module && this.commands.has(n))
+        blame(at(source,f.items[1]),"DUPLICATE","Duplicate name "+n)
+      if (op==="command") {
+        this.commands.set(n,{name:n,label:label(at(source,f),f.items[2]),at:{...source,span:f},writes:[]})
+        continue
+      }
       const slot:Slot={at:at(source,f.items[1]),name:n,index:this.globals.next++,depth:0,type:"any"}
       own.set(n,slot)
       if (op==="defn") {
@@ -183,7 +228,7 @@ export class Resolver {
     const defaults:Frame={...frame,names:new Map([...frame.names].filter(([k])=>k.includes("/")))}
     for (const f of declarations) {
       const op=direct(f)!
-      if (op==="use") continue
+      if (["use","command","prefer","observe"].includes(op)) continue
       const [,key,spec,extra,last]=f.items
       const slot=own.get(name(source,key))!
       const def:Definition={slot,hoist:op==="defn"}
@@ -194,17 +239,21 @@ export class Resolver {
         Object.assign(slot.signature!,def.code.signature)
         this.descriptions.push({name:slot.name,module:source.module,parameters:def.code.keys!,signature:slot.signature!,
           documentation:last && extra.kind==="literal" ? String(extra.value) : "",exported:exposed.has(slot.name)})
-      } else if (op==="param") {
+      } else if (op==="style") {
+        slot.type="style"
+        def.code={at:slot.at,op:"style",type:"style",args:[],style:parseStyle(slot.at,f.items.slice(2))}
+      } else if (op==="param" || op==="state") {
+        def.state=op==="state"
         const nullable=direct(spec)==="Nullable" && spec.kind==="list" && spec.items.length===2
         const type=nullable && spec.kind==="list" ? spec.items[1] : spec
         if (type.kind!=="symbol" || !params.has(type.value)) blame(at(source,spec),"TYPE","Invalid parameter type")
         def.param={name:type.value,nullable}
         slot.type=params.get(type.value)!
         if (extra) {
-          def.code=this.term(source,defaults,extra,[])
+          def.code=this.term(source,def.state?frame:defaults,extra,[])
           requireType(def.code,slot.type)
         }
-        defaults.names.set(slot.name,slot)
+        if (!def.state) defaults.names.set(slot.name,slot)
       } else {
         def.code=this.term(source,frame,spec,[])
         slot.type=def.code.type
@@ -212,6 +261,34 @@ export class Resolver {
       }
       this.definitions.push(def)
       frame.names.set(slot.name,slot)
+    }
+    if (!source.module) {
+      const targets=new Map(this.definitions.filter(d=>d.param).map(d=>[d.slot.name,d]))
+      for (const cmd of this.commands.values()) {
+        const body=child(frame)
+        body.names.set("target",{name:"target",type:"object",depth:1,index:0,at:cmd.at})
+        const written=new Set<string>()
+        for (const expr of cmd.at.span.items.slice(3)) {
+          const clause=namedList(source,expr)
+          const [,key,value]=clause.items
+          if (direct(expr)==="when" && !cmd.guard && !written.size) {
+            checkArity(at(source,expr),clause.items.length-1,1)
+            cmd.guard=this.term(source,body,key,[])
+            requireType(cmd.guard,"boolean")
+            continue
+          }
+          if (direct(expr)!=="set") blame(at(source,expr),"COMMAND","Expected an assignment")
+          checkArity(at(source,expr),clause.items.length-1,2)
+          const id=name(source,key), target=targets.get(id)
+          if (!target) blame(at(source,key),"COMMAND","Unknown assignment target "+id)
+          if (written.has(id)) blame(at(source,key),"DUPLICATE","Duplicate assignment "+id)
+          written.add(id)
+          const code=this.term(source,body,value,[])
+          requireType(code,target.slot.type)
+          cmd.writes.push({name:id,state:!!target.state,code})
+        }
+        if (!written.size) blame(cmd.at,"COMMAND","Expected an assignment")
+      }
     }
     return exposed
   }
@@ -251,6 +328,8 @@ export class Resolver {
       if (slot) return {...build("slot",parts.length?"any":slot.type),index:slot.index,
         depth:slot.depth,path,signature:parts.length?undefined:slot.signature,
         formal:slot.depth && !parts.length && slot.type==="any" ? slot : undefined}
+      const style=styles.get(f.value)
+      if (style && (!ref || !ref(f.value,f))) return {...build("style","style"),style}
       const spec=catalog.get(head)
       if (!parts.length && spec && (call || !ref)) return {...build("builtin","function"),name:head,signature:spec}
       if (call) {
@@ -280,6 +359,35 @@ export class Resolver {
     }
     const [head,...raw]=f.items, op=direct(f)
     if (!head) blame(loc,"FORM","Expected a function")
+    if (op && constructors.has(op) && !lookup(frame,op)) {
+      const [type,min,max]=constructors.get(op)!
+      checkArity(loc,raw.length,min,max)
+      const literal=(arg:Form,value:string):Code=>({...build("literal","string"),value,at:at(src,arg)})
+      if (op==="action") {
+        const id=name(src,raw[0])
+        if (src.module || !this.commands.has(id)) blame(at(src,raw[0]),"COMMAND","Unknown command "+id)
+        return {...build("present",type,[literal(raw[0],id),literal(raw[1],label(loc,raw[1]))]),name:op}
+      }
+      const args=raw.map((arg,i)=>{
+        if (op==="cell" && (i===1 || i===2)) {
+          const choices=i===1 ? ["left","center","right"] : ["clip","wrap","ellipsis"]
+          if (arg.kind!=="symbol" || !choices.includes(arg.value))
+            blame(at(src,arg),"CELL","Expected "+choices.join(", "))
+          return literal(arg,arg.value)
+        }
+        const term=sub(arg)
+        if (op==="span" && i===0) requireType(term,"style")
+        else if (op==="row") requireType(term,"cell")
+        else if (op==="flex" || op==="cell" && i===0) {
+          if (op==="cell") displayType(term,"width")
+          else requireType(term,"number")
+          if (arg.kind==="literal" && (typeof arg.value!=="number" || !Number.isSafeInteger(arg.value) ||
+              arg.value<(i===1?0:1) || arg.value>262144)) blame(term.at,"WIDTH","Invalid width")
+        } else displayType(term,op==="lines"?"block":"inline")
+        return term
+      })
+      return {...build("present",type,args),name:op}
+    }
     if (op==="fn" || op==="let") {
       checkArity(loc,raw.length,2)
       const [names,body]=raw

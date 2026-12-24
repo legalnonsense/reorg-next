@@ -1,0 +1,23 @@
+(view calendar
+  (style year-face :weight bold :scale 1.5)
+  (style month-face :tone accent :scale 1.2)
+  (style busy :background warning :weight bold)
+  (from ["notes"])
+  (expand event .events)
+  (where (include event.kind))
+  (expand slot event.slots)
+  (sort slot.time)
+  (format (line (span muted (coalesce slot.time "All day")) "  " .title))
+  (group years (year slot.day))
+  (order key)
+  (heading (span year-face (text key)))
+  (branch
+    (group months (month slot.day))
+    (order key)
+    (heading (span month-face (month-name key)))
+    (branch
+      (group days slot.day)
+      (order key)
+      (measure n (count rows))
+      (heading (span (if (> total.n 1) busy normal)
+                     (format-date key "%a %d") " · " (text total.n))))))

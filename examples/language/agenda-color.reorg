@@ -1,0 +1,16 @@
+(view color-agenda
+  (style deadline :tone danger :weight bold)
+  (style planned :tone accent)
+  (style event-face :tone success)
+  (defn badge [kind]
+    (span (if (= kind "deadline") deadline (if (= kind "scheduled") planned event-face))
+          (upper kind)))
+  (from ["notes"])
+  (expand event .events)
+  (where (include event.kind))
+  (expand slot event.slots)
+  (group days slot.day)
+  (order key)
+  (heading (span emphasis (date-label key)))
+  (sort slot.time)
+  (format (line (badge event.kind) "  " (coalesce slot.time "All day") "  " .title)))

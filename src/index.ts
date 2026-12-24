@@ -6,7 +6,7 @@ import type {
 import type { Locations } from "./data.js"
 import type { Meter } from "./meter.js"
 import { position, isIndex, own, shape, snapshots } from "./data.js"
-import { compiler, standard, truth } from "./expressions.js"
+import { compiler, standard, truth, type Expr } from "./expressions.js"
 import { plan } from "./plan.js"
 import type { Drill, Plan } from "./plan.js"
 import { key, ordered, summarize, text } from "./buckets.js"
@@ -17,6 +17,10 @@ export type {
   Binding, Bucket, Diagnostic, Fields, Json, Leaf, Options, Origin,
   Projection, PureFunction, RecordKey, Snapshot, Template, TemplateNode, Expression, Value
 } from "./model.js"
+
+function display(expr:Expr,ctx:Context) {
+  return expr.render?.(ctx) ?? {text:text(expr,ctx)}
+}
 
 function collection(value: Value, site: Site, row: Row): Json[] {
   if (value === null || value === Missing) return []
@@ -149,15 +153,15 @@ export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeo
       Object.freeze(input.record)
       const tokens = row.history.map(h => [h.step, h.objectKey, h.ordinal, h.drillDepth])
       const id = JSON.stringify([doc.id, ctx.route, row.introducedAt, input.record, tokens, paths])
-      const label = node.format ? text(node.format, { ...ctx, row }) : String(input.record[2])
+      const label = node.format ? display(node.format, { ...ctx, row }) : {text:String(input.record[2])}
       meter?.string(id)
-      meter?.output(node.site, label, true)
+      meter?.output(node.site, label.text, true)
       emitted++
       return {
         kind: "leaf", id, depth, record: input.record, revision: input.revision, source: input.source,
         introducedAt: row.introducedAt, route: ctx.route, groups: ctx.g, history: row.history,
         computed: row.c, bindings: row.b,
-        text: label
+        ...label
       }
     })
   }
@@ -176,7 +180,8 @@ export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeo
     const peers = ordered(scopes, rule && !buckets.has(undefined) ? rule.sort : [], s => s.env, meter)
     return peers.map(({ rows, env, raw, path }): Bucket => {
       const show = raw !== undefined && !!rule?.show
-      const label = raw === undefined ? "" : rule?.label ? text(rule.label, env) : raw === null ? "(null)" : String(raw)
+      const label = raw !== undefined && rule?.label ? display(rule.label, env) :
+        {text: raw === undefined ? "" : raw === null ? "(null)" : String(raw)}
       const start = emitted
       const childDepth = depth + Number(show)
       const children = node.drill && paths ?
@@ -184,10 +189,15 @@ export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeo
         finish(node, env, rows, level, childDepth)
       const id = JSON.stringify([doc.id, env.route, Object.values(env.g).map(g => g.path)])
       meter?.string(id)
-      if (show && emitted > start) meter?.output(node.site, label, false)
+      const visible = show && (node.keepEmpty || emitted > start)
+      if (visible) {
+        meter?.output(node.site, label.text, false)
+        emitted++
+      }
       return {
-        ...env.g[node.id], kind: raw === undefined ? "scope" : "group",
-        node: node.id, id, depth, show: show && emitted > start, label, children
+        ...env.g[node.id], kind: raw === undefined ? "scope" : node.section ? "section" : "group",
+        node: node.id, id, depth, show: visible, label:label.text, children,
+        ...(label.presentation && {presentation:label.presentation})
       }
     })
   }
@@ -228,6 +238,7 @@ export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeo
     Object.freeze(route)
     const ctx = { ...parent, route }
     let rows = transform(node, ctx, incoming, level)
+    if (node.section) return partition(node, ctx, new Map([[node.section, rows]]), level, depth)
     if (node.group) {
       const buckets = new Map<Scalar, Row[]>()
       for (const row of rows) {

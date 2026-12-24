@@ -1,0 +1,19 @@
+(view time-report
+  (style overtime :tone danger :underline true)
+  (defn report [name minutes]
+    (line name " · " (span (if (> minutes 60) overtime emphasis) (duration minutes))))
+  (from ["notes"])
+  (expand clock .events)
+  (where (= clock.kind "clock"))
+  (expand tag .tags)
+  (group all "Clock total")
+  (measure minutes (sum (objects clock) clock.minutes))
+  (heading (report key total.minutes))
+  (branch
+    (group labels tag)
+    (measure minutes (sum (objects clock) clock.minutes))
+    (heading (report key total.minutes))
+    (sort clock.slots.0.day)
+    (format (row (cell 10 left clip clock.slots.0.day)
+                 (cell 9 right clip (duration clock.minutes))
+                 (cell (flex 1 10) left wrap .title)))))

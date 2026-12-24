@@ -1,11 +1,16 @@
 import { traverse, ProjectionError } from "../index.js"
 import { compiler, type Compile } from "../expressions.js"
 import { own, shape, isIndex } from "../data.js"
-import { plan } from "../plan.js"
+import { plan, type Plan } from "../plan.js"
 import { Machine } from "./interpreter.js"
-import { Resolver, later, reserved, type Native, validate } from "./resolve.js"
+import { Resolver, later, reserved, type Native, validate, displayType, shortcut, type Shortcut } from "./resolve.js"
 import { Budget, LanguageError, blame, type Libraries, type RunOptions } from "./runtime.js"
+import { styles, constructors } from "./display.js"
 import { catalog, compatible } from "./catalog.js"
+export { ReorgSession } from "./session.js"
+export type { Action, Candidate, View } from "./session.js"
+export { layout, runs, plainText } from "../presentation.js"
+export type { Style, Presentation, Cell, Inline, Flex, Run } from "../presentation.js"
 export { LanguageError, ceilings } from "./runtime.js"
 export type { Libraries, RunOptions, Library } from "./runtime.js"
 import type { Diagnostic, Expression, Fields, Path, Template, TemplateNode, Type } from "../model.js"
@@ -20,6 +25,7 @@ type Scope = { names: Map<string,Binding>, current?: string }
 type Clause = { op: string, args: Form[], form: Sequence }
 const arities = new Map(Object.entries({
   from:1, append:1, scope:1, where:1, expand:2, compute:1, group:2, measure:2, heading:1, hide:0,
+  section:-1, "keep-empty":0, bind:2, "bind-heading":2,
   "reset-sort":0, format:1, order:-1, sort:-1, branch:-1, drill:-1
 }))
 
@@ -54,16 +60,16 @@ export function completeHead(doc: Document, cursor: number): (Span & { names: st
   let names: string[]
   if (!parent) names = ["view"]
   else if (op === "view" && parent.items[2] === form) names = ["from"]
-  else if (op === "view" || op === "branch") {
+  else if (op === "view" || op === "branch" || op === "section") {
     const earlier = parent.items.slice(0,parent.items.indexOf(form))
     const afterChild = earlier.some(f => f.kind === "list" && f.items[0]?.kind === "symbol" &&
-      f.items[0].value === "branch")
-    names = afterChild ? ["branch"] : [...arities.keys()].filter(k =>
-      k !== "from" && (k !== "append" || op === "branch"))
+      ["branch","section"].includes(f.items[0].value))
+    names = afterChild ? ["branch","section"] : [...arities.keys()].filter(k =>
+      k !== "from" && (k !== "append" || op !== "view"))
   } else if (op === "measure") names = ["count","sum"]
   else if ((op === "count" || op === "sum") && parent.items[1] === form) names = ["objects"]
   else {
-    names = ["if","fn","let","and","or","coalesce",...catalog.keys()]
+    names = ["if","fn","let","and","or","coalesce",...catalog.keys(),...constructors.keys()]
     if (op === "sort" || op === "order") names.push("asc","desc")
   }
   const prefix = doc.text.slice(from,cursor)
@@ -75,12 +81,16 @@ export type Compilation = {
   template: Template<Native>
   resolver: Resolver
   selections: Map<string,number>
+  headings: Map<string,{section?:string,keepEmpty:boolean,hidden:boolean}>
+  bindings: Map<string,Shortcut[]>
   /** Generated node and step handles, independent of source offsets. */
   sites: ReadonlyMap<string, Span>
   locate(path: Path): Span
 }
 
 function lower(document: Document, options:Libraries): Compilation {
+  const headings:Compilation["headings"]=new Map()
+  const bindings:Compilation["bindings"]=new Map()
   const selections=new Map<string,number>()
   const positions = new Map<string, Span>()
   const sites = new Map<string, Span>()
@@ -100,7 +110,7 @@ function lower(document: Document, options:Libraries): Compilation {
     throw new LanguageError(diagnostic)
   }
   function unsupported(at: Span, feature: string): never {
-    return fail(at,"UNSUPPORTED",feature + " is not supported in Stage 3D.2",
+    return fail(at,"UNSUPPORTED",feature + " is not supported in Stage 3D.3",
       "Use static branches and v1-compatible expressions or keep this for a later stage.")
   }
   function name(form: Form): string {
@@ -179,7 +189,7 @@ function lower(document: Document, options:Libraries): Compilation {
   function expr(f:Form,path:Path,scope:Scope,comparator?:Form):Native {
     mark(path,f)
     const value=resolver.block(f,(word,token)=>
-      catalog.has(word) && !scope.names.has(word) ? undefined : reference(word,token,scope),comparator)
+      (catalog.has(word) || styles.has(word)) && !scope.names.has(word) ? undefined : reference(word,token,scope),comparator)
     resolver.blocks[value[1]].refs.forEach(({code},i)=>mark([...path,i+2],code.at.span))
     return value
   }
@@ -229,19 +239,36 @@ function lower(document: Document, options:Libraries): Compilation {
   }
 
   let nodeCount = 0
-  function node(form: Sequence, body: Form[], path: Path, parent: Scope, depth: number): Node {
+  function node(form: Sequence, body: Form[], path: Path, parent: Scope, depth: number, section?: Clause): Node {
     if (depth > 64 || nodeCount++ >= 4096)
       fail(form,"LIMIT","Structural limit exceeded","Use at most 64 levels and 4096 nodes.")
     const scope: Scope = {names:new Map(parent.names),current:parent.current}
     const controls = new Map<string, Clause>()
+    const shortcuts=new Map<string,Shortcut>()
+    if (section) {
+      const [key,title]=section.args
+      const value:Form={kind:"literal",value:name(key),from:key.from,to:key.to}
+      controls.set("partition",{op:"group",args:[key,value],form})
+      controls.set("heading",{op:"heading",args:[title],form})
+    }
     const steps: Clause[] = [], measures: Clause[] = [], children: Clause[] = []
     for (const item of body) {
       const c = list(item)
       const n = arities.get(c.op) ?? unknown(c.op,c.form.items[0])
       if (n >= 0) arity(c,n)
       if (c.op === "drill") arity(c,3,4)
-      if (c.op === "branch") children.push(c)
+      if (c.op === "section") arity(c,2,Infinity)
+      if (section && ["group","drill","scope","heading","order"].includes(c.op))
+        fail(item,"PARTITION","Section already supplies a partition and heading","Use a child branch.")
+      if (c.op === "branch" || c.op === "section") children.push(c)
       else if (children.length) fail(item,"ORDER","Clause follows a child","Move clauses above child branches.")
+      else if (c.op==="bind" || c.op==="bind-heading") {
+        const at={doc:document,span:item}
+        const key=shortcut(at,c.args[0]),command=name(c.args[1])
+        if (!resolver.commands.has(command)) fail(c.args[1],"COMMAND","Unknown command "+command,"Declare a command first.")
+        if (shortcuts.has(key)) fail(c.args[0],"DUPLICATE","Duplicate shortcut "+key,"Use a distinct key.")
+        shortcuts.set(key,{at,key,command,headingOnly:c.op==="bind-heading"})
+      }
       else if (c.op === "measure") measures.push(c)
       else if (["compute","expand","where"].includes(c.op)) steps.push(c)
       else {
@@ -256,6 +283,13 @@ function lower(document: Document, options:Libraries): Compilation {
     const part = controls.get("partition")
     const id = handle(part ? name(part.args[0]) : "$scope",form,path)
     if (part) mark([...path,"id"],part.args[0])
+    const hidden=controls.has("hide"),keep=controls.get("keep-empty")
+    if (keep && (hidden || part?.op!=="group"))
+      fail(keep.form,"PARTITION","Cannot retain this heading","Use a visible section or group.")
+    for (const binding of shortcuts.values()) if (binding.headingOnly && (hidden || !part || part.op==="scope"))
+      fail(binding.at.span,"BINDING","Missing visible heading","Use bind for descendants.")
+    if (shortcuts.size) bindings.set(id,[...shortcuts.values()])
+    if (part) headings.set(id,{section:section?name(section.args[0]):undefined,keepEmpty:!!keep,hidden})
     const base: Omit<Node,"group"|"drill"> = {id}
     const append = controls.get("append")
     if (append) base.append = sources(append,[...path,"append"])
@@ -325,7 +359,8 @@ function lower(document: Document, options:Libraries): Compilation {
       }
     }
     if (children.length) out.children = children.map((child,i) =>
-      node(child.form,child.args,[...path,"children",i],scope,depth+1))
+      child.op==="section" ? node(child.form,child.args.slice(2),[...path,"children",i],scope,depth+1,child) :
+        node(child.form,child.args,[...path,"children",i],scope,depth+1))
     return out
   }
   const root = list(document.forms[0])
@@ -340,7 +375,7 @@ function lower(document: Document, options:Libraries): Compilation {
   const from=list(resolver.body[0])
   const template: Template<Native> = {version:1,id,from:sources(from,["from"]),
     root:node(root.form,resolver.body.slice(1),["root"],{names:new Map()},1)}
-  return { document, template, sites, locate, resolver, selections }
+  return { document, template, sites, locate, resolver, selections, bindings, headings }
 }
 
 function diagnostic(program: Compilation, d: Diagnostic, path = d.path): Issue {
@@ -388,17 +423,33 @@ function prepare(program:Compilation, inputs:Fields, machine?:Machine) {
     machine?.b.work(1,site)
     const [,index,...gets]=raw as Native
     const block=program.resolver.blocks[index], code=block.code
-    if (!machine) validate(code,expected)
+    const display=expected==="string"
+    const rich=code.type==="inline" || code.type==="block"
+    const hidden=display && site.path.at(-1)==="label" && !!program.headings.get(site.node!)?.hidden
+    if (!machine) {
+      if (display) displayType(code,"block")
+      else validate(code,expected)
+      if (hidden) {
+        const pending=[code]
+        while (pending.length) {
+          const c=pending.pop()!
+          if (c.op==="present" && c.name==="action") blame(c.at,"BINDING","Hidden heading cannot have actions")
+          for (const arg of c.args) pending.push(arg)
+        }
+      }
+    }
     const refs=gets.map((get,i)=>{
       const ref=lookup(get,scope,{...site,path:[...site.path,i+2]})
       const c=block.refs[i].code
       if (c.expected && !compatible(c.expected,ref.type)) blame(c.at,"TYPE","Expected "+c.expected)
       return ref
     })
-    const type=code.op==="context" ? refs[code.index!].type : code.type
-    if (type==="function" || !compatible(expected,type)) blame(code.at,"TYPE","Expected "+expected)
+    const type=code.op==="context" ? refs[code.index!].type : display && rich ? "string" : code.type
+    if (type==="function" || type==="style" || type==="inline" || type==="block" || type==="cell" ||
+        type==="flex" || !compatible(expected,type)) blame(code.at,"TYPE","Expected "+expected)
     const actualSite=code.op==="context" ? refs[code.index!].site : site
     return {site:actualSite,type,selected:refs.some(r=>r.selected),
+      render:display ? ctx=>machine!.display(code,refs,actualSite,ctx,hidden) : undefined,
       read:ctx=>machine!.read(code,refs,actualSite,ctx),
       compare:block.comparator && machine?.comparator(block.comparator,site)}
   }
@@ -406,7 +457,17 @@ function prepare(program:Compilation, inputs:Fields, machine?:Machine) {
     const i=program.selections.get(JSON.stringify(site.path))
     if (i!==undefined && machine) return machine.sources(program.resolver.blocks[i].code)
   }
-  return plan(own(program.template,{path:[]}),inputs,compile,machine?.b.options.maxDepth??64,select)
+  const doc=plan(own(program.template,{path:[]}),inputs,compile,machine?.b.options.maxDepth??64,select)
+  function decorate(node:Plan) {
+    const heading=program.headings.get(node.id)
+    if (heading) {
+      node.section=heading.section
+      node.keepEmpty=heading.keepEmpty
+    }
+    node.children.forEach(decorate)
+  }
+  decorate(doc.root)
+  return doc
 }
 
 export function compileReorg(input:string|Document,options:Libraries={}):Compilation {
@@ -425,6 +486,10 @@ export function compileReorg(input:string|Document,options:Libraries={}):Compila
 }
 
 export function projectReorg(sources:unknown,input:string|Compilation,options:RunOptions={}) {
+  return evaluate(sources,input,options).result
+}
+
+export function evaluate(sources:unknown,input:string|Compilation,options:RunOptions) {
   if (typeof input==="string" && options.cancelled?.())
     blame({doc:{text:input,lines:[0],diagnostics:[],tokens:[],forms:[]},span:{from:0,to:0}},
       "CANCELLED","Projection cancelled","Run again when ready.")
@@ -455,7 +520,11 @@ export function projectReorg(sources:unknown,input:string|Compilation,options:Ru
       const compiled=prepare(program,inputs,machine)
       budget.poll()
       const result=traverse(inputs,compiled,machine.locations,{maxRows,maxDepth,cancelled:options.cancelled},budget)
-      return {tree:result.tree,warnings:result.warnings.map(w=>diagnostic(program,w))}
+      const warnings=result.warnings.map(w=>diagnostic(program,w))
+      for (const hint of resolver.hints) warnings.push(issue(doc,hint.span,"HINT",
+        "Headless host ignores "+doc.text.slice(hint.span.from,hint.span.to),"Use explicit reload."))
+      budget.poll()
+      return {result:{tree:result.tree,warnings},params:machine.params,state:machine.state}
     } catch(e) { return budget.enrich(e) }
   })
 }

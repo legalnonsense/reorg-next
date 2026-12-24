@@ -5,9 +5,10 @@ import { creation, type Expr } from "../expressions.js"
 import { access, checked, compare, compatible, integer, kind, scalar, test } from "./catalog.js"
 import { civil } from "./civil.js"
 import { blame, type Budget, type At } from "./runtime.js"
-import type { Code, Resolver } from "./resolve.js"
+import { construct, render, Visual } from "./display.js"
+import type { Code, Command, Resolver } from "./resolve.js"
 
-type Data = Value | Callable
+type Data = Value | Callable | Visual
 type Frames = Data[][]
 class Callable {
   constructor(readonly code:Code, readonly frames:Frames) {}
@@ -18,6 +19,8 @@ interface Task extends Generator<Task,Data,Data> {}
 const inspected = new Set(["missing?","null?","=","!=","not","at","in?","rank"])
 
 export class Machine {
+  readonly params:Fields=Object.create(null)
+  readonly state:Fields=Object.create(null)
   private readonly globals:Frames=[[]]
   private readonly info=new Map<string,Fields>()
   private serial=0
@@ -26,9 +29,9 @@ export class Machine {
   private ctx?:Context
   private refs:Expr[]=[]
   constructor(readonly b:Budget,readonly locations:Locations) {}
-  initialize(resolver:Resolver,sources:Fields) {
+  initialize(resolver:Resolver,sources:Fields,paramsOnly=false) {
     const {b}=this
-    const {params={},descriptors={}}=b.options
+    const {params={},state={},descriptors={}}=b.options
     for (const alias of Object.keys(sources)) {
       const {adapter}=shape(sources[alias],{path:["sources",alias]})
       const supplied=Object.hasOwn(descriptors,alias) ? descriptors[alias] : undefined
@@ -38,22 +41,26 @@ export class Machine {
         this.locations,"descriptor:"+alias,"copy",b) as Fields
       this.info.set(alias,info)
     }
-    const known=new Set(resolver.definitions.filter(d=>d.param).map(d=>d.slot.name))
-    for (const k of Object.keys(params)) if (!known.has(k)) blame(b.at,"PARAM","Unknown parameter "+k)
+    for (const [isState,values] of [[true,state],[false,params]] as const) {
+      const known=new Set(resolver.definitions.filter(d=>d.param && d.state===isState).map(d=>d.slot.name))
+      for (const k of Object.keys(values)) if (!known.has(k)) blame(b.at,isState?"STATE":"PARAM","Unknown input "+k)
+    }
     const frame=this.globals[0]
     for (const {slot,code,hoist} of resolver.definitions)
       if (hoist) frame[slot.index]=new Callable(code!,this.globals)
-    for (const {slot,code,param,hoist} of resolver.definitions) {
-      if (hoist) continue
+    for (const {slot,code,param,state:isState,hoist} of resolver.definitions) {
+      if (hoist || paramsOnly && !slot.at.module && (!param || isState)) continue
       b.at=slot.at
       b.work()
-      const supplied=param && Object.hasOwn(params,slot.name)
-      const value=supplied ? own(params[slot.name],{path:["param",slot.name]},this.locations,"param:"+slot.name,"copy",b) :
+      const inputs=isState?state:params
+      const group=isState?"state":"param"
+      const supplied=param && Object.hasOwn(inputs,slot.name)
+      const value=supplied ? own(inputs[slot.name],{path:[group,slot.name]},this.locations,group+":"+slot.name,"copy",b) :
         code ? this.run(this.evaluate(code,this.globals)) : Missing
       if (param && !(value===Missing && !supplied && !code) && !(param.nullable && value===null)) {
         b.at=slot.at
-        const invalid=()=>blame(slot.at,"PARAM","Expected "+param.name+" for "+slot.name)
-        if (value instanceof Callable || kind(value)!==slot.type) invalid()
+        const invalid=()=>blame(slot.at,isState?"STATE":"PARAM","Expected "+param.name+" for "+slot.name)
+        if (value instanceof Callable || value instanceof Visual || kind(value)!==slot.type) invalid()
         if (param.name==="Int" && !Number.isSafeInteger(value)) invalid()
         if (param.name==="Date" || param.name==="Time") civil(b,param.name.toLowerCase(),[value as Value])
         if (Array.isArray(value)) for (const item of value) {
@@ -62,8 +69,23 @@ export class Machine {
           if (param.name==="Sources" && !this.info.has(item as string)) blame(slot.at,"SOURCE","Unavailable source in parameter")
         }
       }
+      if (param && value!==Missing) (isState?this.state:this.params)[slot.name]=this.item(value)
       frame[slot.index]=value
     }
+  }
+  enabled(cmd:Command,target:Value) {
+    return !cmd.guard || test(this.b,this.data(this.run(this.evaluate(cmd.guard,[this.globals[0],[target]]))))
+  }
+  propose(cmd:Command,target:Value) {
+    if (!this.enabled(cmd,target)) blame(cmd.at,"DISABLED","Command unavailable")
+    const state:Fields=Object.create(null),params:Fields=Object.create(null)
+    for (const write of cmd.writes) {
+      const result=this.run(this.evaluate(write.code,[this.globals[0],[target]]))
+      this.b.at=write.code.at
+      const values=write.state?state:params
+      values[write.name]=this.item(result)
+    }
+    return {state,params}
   }
   sources(code:Code):string[] {
     const result=this.data(this.run(this.evaluate(code,this.globals)))
@@ -72,12 +94,19 @@ export class Machine {
     return result as string[]
   }
   read(code:Code,refs:Expr[],site:Site,ctx:Context):Value {
+    return this.data(this.result(code,refs,site,ctx))
+  }
+  display(code:Code,refs:Expr[],site:Site,ctx:Context,hidden:boolean) {
+    const v=this.result(code,refs,site,ctx)
+    return render(this.b,v instanceof Visual ? v : this.data(v),hidden)
+  }
+  private result(code:Code,refs:Expr[],site:Site,ctx:Context) {
     this.serial=0
     this.ctx=ctx
     this.refs=refs
     this.b.site=site
     this.b.row=ctx.row
-    return this.data(this.run(this.evaluate(code,this.globals,[])))
+    return this.run(this.evaluate(code,this.globals,[]))
   }
   comparator(code:Code,site:Site) {
     let fn:Data|undefined
@@ -107,6 +136,7 @@ export class Machine {
     return value
   }
   private data(v:Data):Value {
+    if (v instanceof Visual) blame(this.b.at,"TYPE","Cannot use presentation as data")
     if (v instanceof Callable) blame(this.b.at,"TYPE","A function cannot be used as data")
     return v
   }
@@ -150,6 +180,16 @@ export class Machine {
     const args=c.args
     switch(c.op) {
       case "literal": return c.value!
+      case "style": return new Visual("style",c.style!)
+      case "present": {
+        const values:(Visual|Value)[]=[]
+        for (const arg of args) {
+          const v=yield this.evaluate(arg,frames)
+          values.push(v instanceof Visual?v:this.data(v))
+        }
+        b.at=c.at
+        return construct(b,c.name!,values)
+      }
       case "context":
         b.work(c.path!.length)
         return this.refs[c.index!].read(this.ctx!)
@@ -224,6 +264,7 @@ export class Machine {
     }
     for (const [i,value] of args.entries()) {
       const expected=sig.inputs[i]??sig.inputs[0]
+      if (value instanceof Visual) blame(loc,"TYPE","Expected ordinary data")
       if (value instanceof Callable ? expected!=="function" && !(op==="fold" && i===1) :
         !compatible(expected,kind(value))) blame(loc,"TYPE",op+" expects "+expected)
       if (typeof value==="string") b.scan(value)

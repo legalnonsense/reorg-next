@@ -2,7 +2,7 @@
 
 **Approved architecture.** Author views as a small Lisp with a fixed vocabulary for the tree, ordinary lexical functions for calculations, and explicit commands for changing view state. Keep the projection engine. Give JSON v1 and the new syntax a common checked execution plan. Keep each document in the form the author wrote.
 
-Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the specification](LANGUAGE-SPEC.md). The examples double as design fixtures. Stage 3D.2 runs [programmable views](LANGUAGE-RUNTIME.md) headlessly. The current workspace still runs JSON only.
+Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the specification](LANGUAGE-SPEC.md). The examples double as design fixtures. Stage 3D.3 runs [programmable views](LANGUAGE-RUNTIME.md) with [rich presentation and explicit actions](LANGUAGE-PRESENTATION.md) headlessly. The current workspace still runs JSON only.
 
 ## What the language should make easy
 
@@ -187,7 +187,7 @@ Use [workspace.json](../examples/workspace/workspace.json)'s two synthetic Org f
 
 ## Implementation sequence and executable gates
 
-Gates 1 and 2 are implemented in [the language suite](../test/language/). Add the remaining gates with their implementations. Use the existing strict TypeScript, Node test harness, isolated Org batch and Firefox harness. Each increment must leave `npm test`, `npm run test:org`, `npm run test:workspace` and `npm run typecheck` passing. Run `npm run test:language` separately for native source and differential coverage.
+Gates 1 through 3 are implemented in [the language suite](../test/language/). Add the remaining gates with their implementations. Use the existing strict TypeScript, Node test harness, isolated Org batch and Firefox harness. Each increment must leave `npm test`, `npm run test:org`, `npm run test:workspace` and `npm run typecheck` passing. Run `npm run test:language` separately for native source and differential coverage.
 
 ### 1. Headless structural subset
 
@@ -227,7 +227,7 @@ Native `.reorg` source is the canonical authoring format. Keep JSON v1 compatibl
 
 **Stage 3D.2 stops at gate 2.** The [headless runtime](LANGUAGE-RUNTIME.md) provides a standard Org library with explicitly selectable local and subtree clock totals. Keep these policies outside the projection engine.
 
-**Modern agenda policy.** A future modern example enables scheduled and clock fields by default, orders schedules by displayed occurrence time, allows selection of the carry-over cutoff date and retains a date section for navigation even when no records qualify. Use a retained section with membership filters, since an absent group cannot supply a heading. These decisions supersede the original defaults only for that modern example. Preserve [agenda-cases](../examples/proposed/agenda-cases.reorg) and its [oracle](../examples/proposed/cases/expected.json) separately as legacy equivalence fixtures.
+**Modern agenda policy.** The [modern example](../examples/language/agenda-modern.reorg) enables scheduled and clock fields by default, orders schedules by displayed occurrence time, allows selection of the carry-over cutoff date and retains a date section for navigation even when no records qualify. Use a retained section with membership filters, since an absent group cannot supply a heading. These decisions supersede the original defaults only for that modern example. Preserve [agenda-cases](../examples/proposed/agenda-cases.reorg) and its [oracle](../examples/proposed/cases/expected.json) separately as legacy equivalence fixtures.
 
 ### Stage 3D.1 implementation boundary at `ef19714`
 

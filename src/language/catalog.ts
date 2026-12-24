@@ -1,8 +1,10 @@
 import { finite, Missing, scalarOrder, type Value, type Type, type Json } from "../model.js"
+import { graphemes } from "../presentation.js"
+import type { VisualKind } from "./display.js"
 import { civil } from "./civil.js"
-import { blame, type Budget } from "./runtime.js"
+import { blame, utf8, type Budget } from "./runtime.js"
 
-export type Kind = Type | "function"
+export type Kind = Type | "function" | VisualKind
 export type Signature = { inputs:Kind[], result:Kind, min:number, max:number }
 export const catalog = new Map<string,Signature>()
 function add(names:string, inputs:Kind[], result:Kind, min=inputs.length, max=inputs.length) {
@@ -18,6 +20,8 @@ add("abs",["number"],"number")
 add("text",["scalar"],"string")
 add("concat",["string"],"string",1,Infinity)
 add("upper lower trim sans-extension",["string"],"string")
+add("pad-left pad-right",["string","number","string"],"string",2)
+add("truncate",["string","number","string"],"string")
 add("slice",["string","number","number"],"string")
 add("split",["string","string"],"array")
 add("join",["string","array"],"string")
@@ -50,7 +54,7 @@ add("source-info",["string"],"object")
 export function compatible(expected:Kind, actual:Kind) {
   return expected==="any" || actual==="any" || expected===actual ||
     (expected==="scalar" || actual==="scalar") &&
-    ![expected,actual].some(t=>t==="array" || t==="object" || t==="function")
+    [expected,actual].every(t=>["string","number","boolean","scalar"].includes(t))
 }
 export function kind(v:Value):Type {
   return v===null || v===Missing ? "any" : Array.isArray(v) ? "array" : typeof v as Type
@@ -130,6 +134,32 @@ export function scalar(b:Budget,op:string,args:Value[]):Value {
     case "sans-extension": {
       const i=s.lastIndexOf(".")
       return i>0 && i<s.length-1 ? s.slice(0,i) : s
+    }
+    case "truncate": case "pad-left": case "pad-right": {
+      const width=integer(b,c)
+      if (width<0) blame(b.at,"WIDTH","Expected nonnegative length")
+      const fill=(d??" ") as string
+      function prefix(str:string,limit:number) {
+        let count=0, end=0
+        for (const part of graphemes(str)) {
+          b.work()
+          if (count===limit) break
+          count++
+          end+=part.length
+        }
+        return {count,end}
+      }
+      const {count,end}=prefix(s,width)
+      if (op==="truncate") {
+        if (end===s.length) return s
+        const suffix=prefix(fill,width)
+        return s.slice(0,prefix(s,width-suffix.count).end)+fill.slice(0,suffix.end)
+      }
+      if (!fill || prefix(fill,1).end!==fill.length) blame(b.at,"WIDTH","Expected one grapheme for fill")
+      if (count===width) return s
+      b.preflight(utf8(s)+(width-count)*utf8(fill))
+      const pad=fill.repeat(width-count)
+      return op==="pad-left"?pad+s:s+pad
     }
     case "slice": {
       const start=Math.max(0,integer(b,c)),end=Math.max(0,integer(b,d))

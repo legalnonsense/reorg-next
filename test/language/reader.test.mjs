@@ -48,7 +48,7 @@ test('head completion follows the recovered syntax without projecting a draft', 
   const body = '(view v (from ["x"]) '
   assert.deepEqual(atEnd('(view v (fr'), ['from'])
   assert.deepEqual(atEnd(body+'(branch (app'), ['append'])
-  assert.deepEqual(atEnd(body+'(branch) ('), ['branch'])
+  assert.deepEqual(atEnd(body+'(branch) ('), ['branch','section'])
   assert.deepEqual(atEnd(body+'(sort (de'), ['desc'])
   assert.deepEqual(atEnd(body+'(measure n (count (ob'), ['objects'])
   assert.deepEqual(atEnd(body+'(format ( ; note\r\n up'), ['upper'])

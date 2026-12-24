@@ -1,12 +1,14 @@
 (library org
-  (export planning scheduled deadline closed active inactive ranges slots agenda-slots
+  (export planning scheduled deadline closed active inactive ranges slots agenda-slots agenda-points
           on-day? on-date timed-on first-on earliest raw clocks clock-minutes
           local-minutes subtree-minutes done? open? todo? archived? property local-property
           category tags local-tags tagged? source filename stem active-source?)
 
+  (defn planning-tokens [r role]
+    (let [e (find (fn [event] (= event.kind role)) r.events)] e.tokens))
   (defn planning [r role]
     "First written planning token for the specified role, in file order."
-    (let [e (find (fn [event] (= event.kind role)) r.events)] e.tokens.0))
+    (first (planning-tokens r role)))
   (defn scheduled [r] "First SCHEDULED token." (planning r "scheduled"))
   (defn deadline [r] "First DEADLINE token." (planning r "deadline"))
   (defn closed [r] "First CLOSED token." (planning r "closed"))
@@ -29,6 +31,10 @@
   (defn agenda-slots [r]
     "Scheduled, deadline, active and range slots. No recurrence synthesis."
     (slots (filter (fn [e] (in? e.kind ["scheduled" "deadline" "active" "range"])) r.events)))
+  (defn agenda-points [r]
+    "Ordinary active singles, then deadline and scheduled tokens. Excludes pairs."
+    (let [one (fn [role] (take 1 (coalesce (planning-tokens r role) [])))]
+      (join-lists (active r) (one "deadline") (one "scheduled"))))
   (defn on-day? [stamp day] "Test one token or slot against a civil date." (= stamp.day (date day)))
   (defn on-date [stamps day]
     "All matching tokens or slots in input order."

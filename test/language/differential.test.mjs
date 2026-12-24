@@ -137,7 +137,7 @@ test('CLI renders a view and rejects unsupported code before loading any input',
   assert.equal(await main(['examples/items.json','examples/proposed/catalog.reorg'],out),0)
   assert.deepEqual(lines,['• x/Map','• y/Atlas','• y/Map'])
   assert.equal(await main(['missing.json','examples/proposed/generated.reorg'],out),1)
-  assert.match(errors[0],/generated.reorg:2:8 IMPORT/)
+  assert.match(errors[0],/generated.reorg:4:4 UNSUPPORTED/)
   assert.equal(await main([],out),2)
 })
 
@@ -159,8 +159,8 @@ test('previously deferred function forms and the parameterized tag example execu
   const data={studio:snapshot([record(1,{title:'A',outlinePath:[]})]),events:snapshot([],'empty')}
   const opts={params:{separator:' / '}}
   assert.deepEqual(lines(projectReorg(data,source('tag-index'),opts).tree),['A / tags #0   untagged'])
-  for(const name of ['work-list','selected-dates','date-navigation','generated']) {
-    assert.throws(()=>compileReorg(source(name),{libraries:{'studio-tools':{text:source('studio-tools'),revision:'1'}}}),
-      e=>e.diagnostic.code==='UNSUPPORTED' && e.diagnostic.module==='studio-tools')
-  }
+  const libraries={'studio-tools':{text:source('studio-tools'),revision:'1'}}
+  for(const name of ['work-list','selected-dates','date-navigation']) compileReorg(source(name),{libraries})
+  assert.throws(()=>compileReorg(source('generated'),{libraries}),
+    e=>e.diagnostic.code==='UNSUPPORTED' && e.diagnostic.message.includes('defbranch'))
 })

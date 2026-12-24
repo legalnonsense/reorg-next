@@ -8,7 +8,8 @@ import { readOrg, orgLibraryInputs } from './dist/org/index.js'
 const read = path => new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(readFileSync(path))
 const studio = new URL('./examples/workspace/', import.meta.url)
 const cases = new URL('./examples/proposed/cases/',import.meta.url)
-const libraries = {org:{text:read(new URL('./libraries/org.reorg',import.meta.url)),revision:'1'}}
+const libraries = {'studio-tools':{text:read(new URL('./examples/proposed/studio-tools.reorg',import.meta.url)),revision:'1'},
+  org:{text:read(new URL('./libraries/org.reorg',import.meta.url)),revision:'1'}}
 async function demoSnapshots(output,source) {
   if (source==='--cases') {
     const expected=parseDocument(read(new URL('expected.json',cases)))

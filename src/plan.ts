@@ -12,6 +12,8 @@ type Partition = { show: boolean, label?: Expr, sort: Sort, by?: Expr }
 export type Drill = Partition & { path: Expr, as: string }
 export type Plan = {
   id: string
+  section?: string
+  keepEmpty?: boolean
   site: Site
   sources: string[]
   steps: Step[]

@@ -1,0 +1,89 @@
+(view agenda-modern
+  (use org as o)
+  (param date Date (today))
+  (param cutoff Date (today))
+  (param files Sources (sources "org"))
+  (state cursor Date date)
+  (state archives Bool true)
+  (command previous "Previous day" (set cursor (add-days cursor -1)))
+  (command following "Next day" (set cursor (add-days cursor 1)))
+  (command today-again "Return to today" (set cursor (today)))
+  (command toggle "Toggle archives" (set archives (not archives)))
+
+  (style title :scale 1.5 :weight bold)
+  (style due-soon :tone danger :weight bold)
+  (style time-face :tone accent)
+  (style finished :strike true :tone subdued)
+  (def tasks ["TASK" "DELEGATED" "WAITING"])
+  (def calendar ["EVENT" "DEADLINE" "OPP_DUE"])
+  (defn task-row [r source]
+    (row (cell 2 center clip (span (if (= r.effectivePriority "A") warning normal) r.effectivePriority))
+         (cell 14 left ellipsis (span muted (o/stem source)))
+         (cell (flex 1 12) left wrap (span (if (o/done? r) finished normal) r.title))))
+  (defn dated-row [r stamp]
+    (row (cell 10 left clip (span emphasis r.todo))
+         (cell (flex 1 12) left wrap r.title)
+         (cell 16 right clip (span muted stamp.day (concat " " stamp.time)))))
+  (defn archive-row [r stamp]
+    (row (cell 10 left clip stamp.day)
+         (cell (flex 1 12) left ellipsis r.title)
+         (cell 10 right clip (duration (o/local-minutes r)))))
+
+  (from (filter o/active-source? files))
+  (bind "p" previous)
+  (bind "n" following)
+  (bind "t" today-again)
+  (bind "a" toggle)
+  (compute [deadline (o/deadline record)
+            scheduled (o/scheduled record)
+            closed (o/closed record)
+            active (o/active record)
+            ranges (o/ranges record true)
+            single (coalesce deadline (first active) scheduled)
+            stamp (coalesce single ranges.0.tokens.0)
+            priority .effectivePriority
+            archived (o/archived? record)])
+
+  (section daily (line (span title (date-label cursor)) "  "
+                       (action previous "Earlier") "  " (action following "Later"))
+    (keep-empty)
+    (where (and (not archived)
+                (or (in? .todo tasks) (in? .todo calendar)
+                    (and (o/done? record) (o/on-day? closed cursor)))))
+    (format (task-row record meta.source))
+
+    (section due (span due-soon "Deadlines and scheduled")
+      (where (or (o/on-day? deadline cursor) (o/on-day? scheduled cursor))))
+    (section schedule "Schedule"
+      (compute [timed (o/timed-on (o/agenda-points record) cursor)])
+      (where (not (missing? timed)))
+      (sort timed.time)
+      (format (row (cell 5 right clip (span time-face timed.time))
+                   (cell (flex 1 12) left wrap .title)
+                   (cell 14 left ellipsis (span muted (o/stem meta.source))))))
+    (section tasks-today "Tasks today"
+      (where (or (= priority "A") (not (missing? (o/first-on active cursor)))
+                 (not (missing? (o/first-on (o/slots ranges) cursor)))))
+      (sort (lower (o/filename meta.source)) priority))
+    (section carry (line "Carried over before " cutoff)
+      (where (and (< single.day cutoff) (o/todo? record)
+                  (not (in? .todo ["EVENT" "DEADLINE" "OPP_DUE" "WAITING" "DONE"]))))
+      (sort (lower (o/filename meta.source)) priority)))
+
+  (branch
+    (group category (o/category record meta.source))
+    (order (lower key))
+    (format (dated-row record stamp))
+    (section open-tasks "Tasks"
+      (where (and (not archived) (in? .todo tasks)))
+      (sort priority (rank tasks .todo)))
+    (section events "Calendar"
+      (where (and (not archived) (in? .todo calendar)))
+      (sort stamp.day stamp.time))
+    (section archive "Archive"
+      (where (and archives (or archived (o/done? record))))
+      (compute [shown (coalesce closed (first active) deadline scheduled
+                                (first (o/inactive record)) (let [past (o/ranges record false)] past.0.tokens.0))])
+      (where (not (missing? shown)))
+      (sort (desc shown.day) (desc shown.time))
+      (format (archive-row record shown)))))

@@ -1,6 +1,6 @@
 # Reorg language, edition 1
 
-**Approved design.** The [examples](../examples/proposed/) cover multiple implementation stages. The headless reader accepts all of them. Stage 3D.2 executes [static trees with programmable expressions and libraries](LANGUAGE-RUNTIME.md). [Design](LANGUAGE-DESIGN.md) covers implementation and decisions. [Capabilities](LANGUAGE-CAPABILITIES.md) records evidence and differences.
+**Approved design.** The [examples](../examples/proposed/) cover multiple implementation stages. The headless reader accepts all of them. Stage 3D.3 supports [presentation and command transactions](LANGUAGE-PRESENTATION.md) alongside [programmable expressions and libraries](LANGUAGE-RUNTIME.md). [Design](LANGUAGE-DESIGN.md) covers implementation and decisions. [Capabilities](LANGUAGE-CAPABILITIES.md) records evidence and differences.
 
 Preserve the [projection contract](TEMPLATE-SEMANTICS.md) for existing documents. This specification adds a notation, a pure expression language, controlled construction of branches, presentation values and a separate state transition mechanism. It does not change the meaning of any JSON v1 token.
 
@@ -56,7 +56,7 @@ expr        = scalar | missing | reference | [expr*] | {string expr ...}
             | (if expr expr expr) | (and expr+) | (or expr+)
             | (coalesce expr+) | (let [pairs] expr) | (fn [names] expr)
             | (callee expr*)
-command     = (command name string (set name expr)+)
+command     = (command name string [(when expr)] (set name expr)+)
 style       = (style name attribute value ...)
 qualified-name = name | alias/member
 type        = Bool | Int | Number | String | Date | Time | Strings | Sources
@@ -67,7 +67,7 @@ path        = .field | .index
 callee      = qualified-name | operator | (fn [names] expr)
 ```
 
-In the grammar, `[names]`, `[pairs]`, `[name expr]` and vector expressions use literal square brackets. `[expr]` in param and drill and `[doc-string]` in defn denote optional single operands without brackets. `names` means zero or more distinct names. `pairs` means one or more alternating names and values. `...` repeats the previous pair. A trailing … in a catalog signature means one or more arguments of the indicated kind. Every form has fixed or checked arity. The doc string occurs only if there is also a body. A library may contain use, def, defn, defbranch and style, with no view, state, command, parameter or ambient row.
+In the grammar, `[names]`, `[pairs]`, `[name expr]` and vector expressions use literal square brackets. `[expr]` in param and drill and `[doc-string]` in defn denote optional single operands without brackets. `names` means zero or more distinct names. `pairs` means one or more alternating names and values. `...` repeats the previous pair. A trailing … in a catalog signature means one or more arguments of the indicated kind. Every form has fixed or checked arity. The command guard in square brackets is also optional. The doc string occurs only if there is also a body. A library may contain use, def, defn, defbranch and style, with no view, state, command, parameter or ambient row.
 
 Names match `[A-Za-z_][A-Za-z0-9_-]*[?!]?`, case sensitive. Operators `+ - * / = != < <= > >=` are also callable. Use `alias/member` for one imported export. A library declaration can export only its own defined names. `true false null missing` are literals. Vectors evaluate left to right. Maps have unique literal string keys, paired with evaluated values. Missing inside a constructed vector or map is an error, use an explicit fallback. The absent result of a compute field remains absent. Forms are recognized by position. For example `(sort .rank)` is a clause and `(sort-by f xs)` is a call. No arbitrary form can become a clause at runtime.
 
@@ -186,6 +186,8 @@ One layout unit is the measured advance of the base monospace zero at the curren
 `(command following "Next day" (set cursor (add-days cursor 1)))` declares a transition. `(bind "n" following)` on a section applies to its heading and descendants, including leaves. A bind on the view also works with an empty outline. `(bind-heading "B" backward)` applies only when that specific visible heading has focus, never on its leaves. Require a visible heading for this form. Expose it in that heading’s action menu and shortcut help. Uppercase letter strings denote the resulting character, so B and b are distinct. A hidden scope can contribute bindings but has no interactive heading. At selection time collect the route, nearest declaration first. Duplicate bindings at one level are errors. Nested shadowing is visible in the command menu. Keys are single normalized workspace chords with optional modifiers. Platform and workspace reservations, editing, text entry, composition, dialogs and active completion take priority. Conflicts disable the shortcut and leave the labelled command reachable by menu. Nothing binds a global listener from template code.
 
 Commands may read parameters, constants, state, and an optional immutable `target` supplied only on activation. It contains the selected kind, raw group key/path and summaries for headings, or record fields, selection values and computed fields for leaves, each absent when inapplicable. Guard absence explicitly. A view-level command can run with no target. Resolve the target from the current successful worker result and row handle. Expose commands only along matching bound routes or directly through a declared action. Recheck scope, view handle, draft, generation, library revisions, state revision and selection when accepting an invocation. A stale row, disabled action or mismatched scope has no effect. No template action can edit a source, load a file, invoke another action, access DOM events or rebind the editor.
+
+A command may start with one `(when predicate)` guard before its assignments. A false, null or Missing result disables the command. Evaluate the guard both when offering and when activating the command. Each `set` names a declared parameter or state slot. A changed parameter value reinitializes unassigned state. Explicit simultaneous state writes take precedence.
 
 Evaluate every set expression against the **same old state**. Reject duplicate targets and undeclared, missing or mistyped values. Assignments propose a single transaction. Validate and preview the candidate, committing state and outline together only if still current and successful. Serialize explicit commands per entry, recheck queued targets and reject stale ones. Edits, switches and reloads invalidate pending work. Failures retain previous state and outline. Show a diagnostic at the command. A no-op needs no new projection. No reevaluation from inside evaluation.
 
