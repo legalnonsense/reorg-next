@@ -1,3 +1,4 @@
+import type { Meter } from "./meter.js"
 import { at, fail, finite, object } from "./model.js"
 import type { Fields, Input, Json, Origin, Path, Site } from "./model.js"
 
@@ -45,7 +46,11 @@ export function isIndex(x: unknown): x is number {
   return typeof x === "number" && Number.isSafeInteger(x) && x >= 0
 }
 
-export type Collection = { path: Path, derived?: string }
+export type Position = { path: Path, derived?: string, contributor?: Path }
+export type Collection = Position & { positions?: Position[], contributors?: (Path | undefined)[] }
+export function position(base: Collection, index: number): Position {
+  return base.positions?.[index] ?? { path: [...base.path, index], derived: base.derived, contributor: base.contributors?.[index] }
+}
 // Arrays carry a location. A null marker means an object's descendants
 // have already been indexed and the whole subtree can be shared by a get.
 export type Locations = WeakMap<object, Collection | null>
@@ -53,10 +58,11 @@ export type Locations = WeakMap<object, Collection | null>
 // Own the values we expose to extensions. The collection index follows direct
 // references through bindings, conditional arms and computed fields.
 export function own(x: unknown, site: Site, locations?: Locations, derived?: string,
-  mode: "copy" | "reference" = "copy"): Json {
+  mode: "copy" | "reference" = "copy", meter?: Meter): Json {
   const ancestors = new Set<object>()
   const path: Path = []
   function copy(v: unknown): Json {
+    meter?.work(1,site)
     if (typeof v === "string" || typeof v === "boolean" || v === null) return v
     if (typeof v === "number" && finite(v)) return v
     // References contain validated data plus engine wrappers such as
@@ -64,6 +70,7 @@ export function own(x: unknown, site: Site, locations?: Locations, derived?: str
     if (typeof v !== "object" || !v || ancestors.has(v) || (mode === "copy" && path.length > 512))
       fail(at(site, ...path), "VALUE", "Expected finite, acyclic JSON with safe integers and depth ≤ 512")
     if (mode === "reference" && locations?.has(v)) return v as Json
+    meter?.allocate(Array.isArray(v) ? v.length : Object.keys(v).length)
     ancestors.add(v)
     let result: Fields | Json[]
     if (Array.isArray(v)) {
@@ -138,7 +145,7 @@ function sameOrigins(a: Map<string, Origin>, b: Map<string, Origin>): boolean {
   return true
 }
 
-export function snapshots(sources: Fields, selected: Set<string>, locations: Locations): Map<string, Input[]> {
+export function snapshots(sources: Fields, selected: Set<string>, locations: Locations, meter?:Meter): Map<string, Input[]> {
   const root = { path: ["sources"] }
   const result = new Map<string, Input[]>()
   const bySource = new Map<string, { source: string, revision: string, records: Input[] }>()
@@ -169,8 +176,8 @@ export function snapshots(sources: Fields, selected: Set<string>, locations: Loc
       if (ids.has(id)) fail(loc, "DUPLICATE_RECORD", "Duplicate local ID")
       ids.add(id)
       const original = prior?.records[i]
-      const fields = shape(own(item.fields, at(loc, "fields"), original ? undefined : locations), loc)
-      const refs = origins(item.origins === undefined ? [] : own(item.origins, loc), loc, fields)
+      const fields = shape(own(item.fields, at(loc, "fields"), original ? undefined : locations, undefined, "copy", meter), loc)
+      const refs = origins(item.origins === undefined ? [] : own(item.origins, loc, undefined, undefined, "copy", meter), loc, fields)
       if (original) {
         if (id !== original.record[2]) conflict(at(loc, "id"))
         if (!sameJson(fields, original.fields)) conflict(at(loc, "fields"))

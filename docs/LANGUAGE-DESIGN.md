@@ -2,7 +2,7 @@
 
 **Approved architecture.** Author views as a small Lisp with a fixed vocabulary for the tree, ordinary lexical functions for calculations, and explicit commands for changing view state. Keep the projection engine. Give JSON v1 and the new syntax a common checked execution plan. Keep each document in the form the author wrote.
 
-Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the specification](LANGUAGE-SPEC.md). The examples double as design fixtures. Stage 3D.1 executes a structural subset headlessly. The current workspace still runs JSON only.
+Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the specification](LANGUAGE-SPEC.md). The examples double as design fixtures. Stage 3D.2 runs [programmable views](LANGUAGE-RUNTIME.md) headlessly. The current workspace still runs JSON only.
 
 ## What the language should make easy
 
@@ -187,7 +187,7 @@ Use [workspace.json](../examples/workspace/workspace.json)'s two synthetic Org f
 
 ## Implementation sequence and executable gates
 
-Gate 1 is implemented in [the language suite](../test/language/). Add the remaining gates with their implementations. Use the existing strict TypeScript, Node test harness, isolated Org batch and Firefox harness. Each increment must leave `npm test`, `npm run test:org`, `npm run test:workspace` and `npm run typecheck` passing. Run `npm run test:language` separately for native source and differential coverage.
+Gates 1 and 2 are implemented in [the language suite](../test/language/). Add the remaining gates with their implementations. Use the existing strict TypeScript, Node test harness, isolated Org batch and Firefox harness. Each increment must leave `npm test`, `npm run test:org`, `npm run test:workspace` and `npm run typecheck` passing. Run `npm run test:language` separately for native source and differential coverage.
 
 ### 1. Headless structural subset
 
@@ -225,14 +225,14 @@ Gate 1 is implemented in [the language suite](../test/language/). Add the remain
 
 Native `.reorg` source is the canonical authoring format. Keep JSON v1 compatible. Preserve source text independently of the execution plan. No arbitrary Elisp execution from templates or unrestricted host-language evaluation. Approve bounded recursion, lexical closures, higher-order functions, shared libraries and keyed dynamic subtree construction, with the execution limits above. Defer macros.
 
-**Stage 3D.1 stops at gate 1.** Stage 3D.2 will provide a standard Org library with explicitly selectable local and subtree clock totals. Keep these policies outside the projection engine.
+**Stage 3D.2 stops at gate 2.** The [headless runtime](LANGUAGE-RUNTIME.md) provides a standard Org library with explicitly selectable local and subtree clock totals. Keep these policies outside the projection engine.
 
 **Modern agenda policy.** A future modern example enables scheduled and clock fields by default, orders schedules by displayed occurrence time, allows selection of the carry-over cutoff date and retains a date section for navigation even when no records qualify. Use a retained section with membership filters, since an absent group cannot supply a heading. These decisions supersede the original defaults only for that modern example. Preserve [agenda-cases](../examples/proposed/agenda-cases.reorg) and its [oracle](../examples/proposed/cases/expected.json) separately as legacy equivalence fixtures.
 
-### Stage 3D.1 implementation boundary
+### Stage 3D.1 implementation boundary at `ef19714`
 
 The [reader tests](../test/language/reader.test.mjs) check recovery by requesting a list-head completion after a missing bracket. This uses the syntax tree alone. Field completion and the Firefox editor remain later work. The [compiler tests](../test/language/compiler.test.mjs) cover native source ranges and validation without rows. Native validation supplies the known types of record IDs and history metadata to the expression compiler. JSON v1 retains its original checks. The [differential tests](../test/language/differential.test.mjs) pair the six original studio views, briefing and catalog with JSON, aligning structural handles and briefing's `line` to `line-text` rename on a copy.
 
 The [reader](../src/language/reader.ts) retains the token stream and nested forms. The [compiler](../src/language/index.ts) resolves lexical slots directly to typed v1 expressions and template nodes. A separate interpreter and second permanent AST are unnecessary for this subset. Validate using the v1 planner with alias placeholders, then resolve the actual snapshots through the ordinary engine. Duplicate or unavailable aliases expose an optional operand path on the thrown error, preserving the original JSON diagnostic. The [shared demo profile](../src/demo-functions.ts) retains v1 helper semantics. Full civil validation, computed collection constructors, richer function metering and state are outside gate 1.
 
-Handles are deterministic across equivalent runs, comments, spacing and changes to presentation. Repeated names are qualified in the v1 route and anonymous sites use structural order. A structural edit that renumbers like sites can change their handles. Persistent edit reconciliation and a visual site map belong to later editor work. The reader bounds a document at 1 MiB UTF-8, 256 levels and 250,000 tokens including trivia. Projection uses the existing engine limits. There is no standalone worker watchdog in this headless CLI.
+Handles are deterministic across equivalent runs, comments, spacing and changes to presentation. Repeated names are qualified in the v1 route and anonymous sites use structural order. A structural edit that renumbers like sites can change their handles. Persistent edit reconciliation and a visual site map belong to later editor work. The reader bounds a document at 1 MiB UTF-8, 256 levels and 250,000 tokens including trivia. Projection uses the existing engine limits. Stage 3D.2 adds a worker watchdog to the headless CLI and replaces the v1-only expression lowering.

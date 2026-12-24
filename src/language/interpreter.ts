@@ -1,0 +1,341 @@
+import { Missing, type Context, type Value, type Json, type Fields, type Path, type Site } from "../model.js"
+import { isIndex, own, position, shape, type Locations, type Position } from "../data.js"
+import { mergeSort } from "../buckets.js"
+import { creation, type Expr } from "../expressions.js"
+import { access, checked, compare, compatible, integer, kind, scalar, test } from "./catalog.js"
+import { civil } from "./civil.js"
+import { blame, type Budget, type At } from "./runtime.js"
+import type { Code, Resolver } from "./resolve.js"
+
+type Data = Value | Callable
+type Frames = Data[][]
+class Callable {
+  constructor(readonly code:Code, readonly frames:Frames) {}
+}
+// Each yield delegates to a new instruction or invocation. Only the driver
+// advances generators, so recursion never consumes the JavaScript call stack.
+interface Task extends Generator<Task,Data,Data> {}
+const inspected = new Set(["missing?","null?","=","!=","not","at","in?","rank"])
+
+export class Machine {
+  private readonly globals:Frames=[[]]
+  private readonly info=new Map<string,Fields>()
+  private serial=0
+  private globalSerial=0
+  private readonly sizes=new WeakMap<object,number>()
+  private ctx?:Context
+  private refs:Expr[]=[]
+  constructor(readonly b:Budget,readonly locations:Locations) {}
+  initialize(resolver:Resolver,sources:Fields) {
+    const {b}=this
+    const {params={},descriptors={}}=b.options
+    for (const alias of Object.keys(sources)) {
+      const {adapter}=shape(sources[alias],{path:["sources",alias]})
+      const supplied=Object.hasOwn(descriptors,alias) ? descriptors[alias] : undefined
+      const name=supplied?.name ?? alias
+      if (typeof name!=="string" || typeof adapter!=="string") blame(b.at,"SOURCE","Invalid source descriptor")
+      const info=own({name,adapter,properties:supplied?.properties??{}},{path:["sources",alias]},
+        this.locations,"descriptor:"+alias,"copy",b) as Fields
+      this.info.set(alias,info)
+    }
+    const known=new Set(resolver.definitions.filter(d=>d.param).map(d=>d.slot.name))
+    for (const k of Object.keys(params)) if (!known.has(k)) blame(b.at,"PARAM","Unknown parameter "+k)
+    const frame=this.globals[0]
+    for (const {slot,code,hoist} of resolver.definitions)
+      if (hoist) frame[slot.index]=new Callable(code!,this.globals)
+    for (const {slot,code,param,hoist} of resolver.definitions) {
+      if (hoist) continue
+      b.at=slot.at
+      b.work()
+      const supplied=param && Object.hasOwn(params,slot.name)
+      const value=supplied ? own(params[slot.name],{path:["param",slot.name]},this.locations,"param:"+slot.name,"copy",b) :
+        code ? this.run(this.evaluate(code,this.globals)) : Missing
+      if (param && !(value===Missing && !supplied && !code) && !(param.nullable && value===null)) {
+        b.at=slot.at
+        const invalid=()=>blame(slot.at,"PARAM","Expected "+param.name+" for "+slot.name)
+        if (value instanceof Callable || kind(value)!==slot.type) invalid()
+        if (param.name==="Int" && !Number.isSafeInteger(value)) invalid()
+        if (param.name==="Date" || param.name==="Time") civil(b,param.name.toLowerCase(),[value as Value])
+        if (Array.isArray(value)) for (const item of value) {
+          b.work()
+          if (typeof item!=="string") invalid()
+          if (param.name==="Sources" && !this.info.has(item as string)) blame(slot.at,"SOURCE","Unavailable source in parameter")
+        }
+      }
+      frame[slot.index]=value
+    }
+  }
+  sources(code:Code):string[] {
+    const result=this.data(this.run(this.evaluate(code,this.globals)))
+    if (!Array.isArray(result) || !result.every(x=>typeof x==="string" && x.length))
+      blame(code.at,"SOURCE","Expected a vector of source names")
+    return result as string[]
+  }
+  read(code:Code,refs:Expr[],site:Site,ctx:Context):Value {
+    this.serial=0
+    this.ctx=ctx
+    this.refs=refs
+    this.b.site=site
+    this.b.row=ctx.row
+    return this.data(this.run(this.evaluate(code,this.globals,[])))
+  }
+  comparator(code:Code,site:Site) {
+    let fn:Data|undefined
+    return (a:Value,c:Value) => {
+      this.b.site=site
+      this.b.row=undefined
+      fn??=this.run(this.evaluate(code,this.globals))
+      const sign=(x:Value,y:Value)=>{
+        const n=this.run(this.invoke(fn!,[x,y],code.at))
+        if (typeof n!=="number" || !Number.isFinite(n)) blame(code.at,"COMPARATOR","Expected a finite comparator result")
+        return Math.sign(n)
+      }
+      const result=sign(a,c)
+      if (a===c ? result!==0 : result!==-sign(c,a))
+        blame(code.at,"COMPARATOR","Contradictory comparator for "+JSON.stringify([a,c]))
+      return result
+    }
+  }
+  private run(task:Task):Data {
+    const stack=[task]
+    let value:Data=Missing
+    while (stack.length) {
+      const r=stack[stack.length-1].next(value)
+      if (r.done) { stack.pop(); value=r.value }
+      else stack.push(r.value)
+    }
+    return value
+  }
+  private data(v:Data):Value {
+    if (v instanceof Callable) blame(this.b.at,"TYPE","A function cannot be used as data")
+    return v
+  }
+  private item(v:Data):Json {
+    const value=this.data(v)
+    if (value===Missing) blame(this.b.at,"MISSING","Missing collection entry","Supply a value with coalesce.")
+    return value
+  }
+  private account(result:object,values:Json[]) {
+    // Charge logical entries as well as allocations. A tiny graph such as
+    // [previous previous] can otherwise have exponential serialized size.
+    let size=values.length
+    for (const v of values) {
+      this.b.work()
+      if (v && typeof v==="object") size+=this.sizes.get(v)??0
+      if (typeof v==="string") this.b.string(v)
+    }
+    this.b.allocate(size-values.length)
+    this.sizes.set(result,size)
+  }
+  private vector(items:Json[],positions?:Position[],literal?:number[],contributors?:(Path|undefined)[]) {
+    this.account(items,items)
+    const site=this.b.site
+    // Keep v1 literal sites. Within other expressions number constructors
+    // in invocation order, local to the producer and incoming occurrence.
+    let derived:string|undefined
+    if (!positions) {
+      derived=site && this.ctx ?
+        creation(this.ctx,{...site,path:[...site.path,...(literal??["native",++this.serial])]}) :
+        "definition:"+ ++this.globalSerial
+      this.b.string(derived)
+    }
+    this.locations.set(items,{path:[],derived,positions,contributors})
+    Object.freeze(items)
+    return items
+  }
+  private *evaluate(c:Code,frames:Frames,literal?:number[]):Task {
+    const {b}=this
+    b.at=c.at
+    b.work()
+    const args=c.args
+    switch(c.op) {
+      case "literal": return c.value!
+      case "context":
+        b.work(c.path!.length)
+        return this.refs[c.index!].read(this.ctx!)
+      case "slot": {
+        let value=frames[c.depth!][c.index!]
+        if (value===undefined) blame(c.at,"CYCLE","Value used before initialization")
+        for (const part of c.path!) {
+          b.work()
+          value=access(b,this.data(value),part)
+        }
+        return value
+      }
+      case "fn": case "builtin": return new Callable(c,frames)
+      case "let": {
+        b.allocate(1+args.length)
+        const local:Data[]=[], inner=[...frames,local]
+        for (let i=0;i<args.length-1;i++) local.push(yield this.evaluate(args[i],inner))
+        return yield this.evaluate(args[args.length-1],inner)
+      }
+      case "if": {
+        const condition=yield this.evaluate(args[0],frames)
+        const branch=test(b,this.data(condition))?1:2
+        return yield this.evaluate(args[branch],frames,literal && [...literal,branch+1])
+      }
+      case "and": case "or": case "coalesce":
+        for (const arg of args) {
+          const value=yield this.evaluate(arg,frames)
+          if (c.op==="coalesce") {
+            if (value!==Missing && value!==null) return value
+          } else if (test(b,this.data(value))===(c.op==="or")) return c.op==="or"
+        }
+        return c.op==="coalesce" ? Missing : c.op==="and"
+      case "vector": case "map": {
+        b.allocate(args.length)
+        const values:Json[]=[]
+        for (const arg of args) values.push(this.item(yield this.evaluate(arg,frames)))
+        if (!c.keys) return this.vector(values,undefined,literal)
+        const obj=Object.fromEntries(c.keys.map((k,i)=>[k,values[i]]))
+        this.account(obj,values)
+        this.locations.set(obj,null)
+        return Object.freeze(obj)
+      }
+      case "call": {
+        const fn=yield this.evaluate(args[0],frames)
+        const values:Data[]=[]
+        for (let i=1;i<args.length;i++) values.push(yield this.evaluate(args[i],frames))
+        return yield this.invoke(fn,values,c.at)
+      }
+    }
+  }
+  private *invoke(fn:Data,args:Data[],loc:At):Task {
+    const {b}=this
+    b.at=loc
+    b.work()
+    if (!(fn instanceof Callable)) blame(loc,"TYPE","Expected a callable function")
+    const {code}=fn
+    const sig=code.signature!
+    if (args.length<sig.min || args.length>sig.max) blame(loc,"ARITY","Incorrect number of arguments")
+    if (code.op==="fn") {
+      b.calls.push(loc)
+      b.charge("frames",b.calls.length,true)
+      b.allocate(1+args.length)
+      const result=yield this.evaluate(code.args[0],[...fn.frames,args])
+      b.calls.pop()
+      b.at=loc
+      return result
+    }
+    const op=code.name!
+    if (!inspected.has(op)) {
+      if (args.includes(Missing)) return Missing
+      if (args.includes(null)) return null
+    }
+    for (const [i,value] of args.entries()) {
+      const expected=sig.inputs[i]??sig.inputs[0]
+      if (value instanceof Callable ? expected!=="function" && !(op==="fold" && i===1) :
+        !compatible(expected,kind(value))) blame(loc,"TYPE",op+" expects "+expected)
+      if (typeof value==="string") b.scan(value)
+    }
+    if (op==="source-info") return this.info.get(args[0] as string) ?? blame(loc,"SOURCE","Unavailable source descriptor")
+    if (op==="sources") {
+      const result:string[]=[]
+      for (const [key,v] of this.info) {
+        b.work()
+        if (!args.length || v.adapter===args[0]) { b.allocate(1); result.push(key) }
+      }
+      return this.vector(result)
+    }
+    if (op==="split") {
+      const [s,t]=args as string[]
+      if (!t) blame(loc,"TYPE","Empty separator")
+      const parts:string[]=[]
+      let i=0
+      for (;;) {
+        b.work()
+        b.allocate(1)
+        const end=s.indexOf(t,i)
+        const part=s.slice(i,end<0?s.length:end)
+        b.string(part)
+        parts.push(part)
+        if (end<0) break
+        i=end+t.length
+      }
+      return this.vector(parts)
+    }
+    if (op==="first") return access(b,args[0] as Value,0)
+    if (op==="in?" || op==="rank") {
+      const list=args[op==="rank"?0:1],x=args[op==="rank"?1:0]
+      if (list===Missing || list===null) return list
+      if (!Array.isArray(list)) blame(loc,"TYPE","Expected a vector")
+      for (let i=0;i<list.length;i++) {
+        b.work()
+        const v=list[i]
+        if (v!==null && typeof v==="object") blame(loc,"TYPE","Expected scalars")
+        if (typeof v==="string") b.scan(v)
+        if (v===x) return op==="rank" ? i : true
+      }
+      return op==="rank" ? list.length : false
+    }
+    if (sig.inputs[0]==="function" || ["take","reverse","join-lists"].includes(op))
+      return yield this.sequence(op,args,loc)
+    return checked(b,scalar(b,op,args as Value[]))
+  }
+  private *sequence(op:string,args:Data[],loc:At):Task {
+    const {b}=this
+    const out:Json[]=[],positions:Position[]=[],contributors:(Path|undefined)[]=[]
+    const append=(xs:Json[],i:number)=>{
+      b.work()
+      b.allocate(1)
+      const base=this.locations.get(xs)
+      if (!base) blame(loc,"COLLECTION","Missing vector provenance")
+      out.push(xs[i])
+      positions.push(position(base,i))
+    }
+    const all=(xs:Json[])=>{ for (let i=0;i<xs.length;i++) append(xs,i) }
+    const xs=args[args.length-1] as Json[]
+    if (op==="join-lists") for (const v of args) all(v as Json[])
+    else if (op==="reverse") for (let i=xs.length-1;i>=0;i--) append(xs,i)
+    else if (op==="take") {
+      const count=integer(b,args[0] as Value)
+      if (!isIndex(count)) blame(loc,"TYPE","Expected a nonnegative count")
+      for (let i=0;i<Math.min(count,xs.length);i++) append(xs,i)
+    } else {
+      const fn=args[0]
+      if (!(fn instanceof Callable)) blame(loc,"TYPE","Expected callback")
+      const n=op==="fold"?2:1, sig=fn.code.signature!
+      if (n<sig.min || n>sig.max) blame(loc,"ARITY","Wrong callback arity")
+      let acc=args[1]
+      const keys:{i:number,key:Value}[]=[]
+      let keyType:string|undefined
+      for (let i=0;i<xs.length;i++) {
+        b.work()
+        const x=xs[i]
+        const v=yield this.invoke(fn,op==="fold"?[acc,x]:[x],loc)
+        b.at=loc
+        if (op==="fold") {acc=v;continue}
+        const value=this.data(v)
+        if (op==="map") {
+          b.allocate(1)
+          const base=this.locations.get(xs)!
+          const p=position(base,i)
+          contributors.push(p.derived===undefined?p.path:p.contributor)
+          out.push(this.item(value))
+        } else if (op==="flat-map") {
+          if (!Array.isArray(value)) blame(loc,"TYPE","flat-map requires a vector result")
+          all(value)
+        } else if (op==="sort-by") {
+          if (value!==null && value!==Missing) {
+            keyType??=typeof value
+            if (keyType!==typeof value || keyType==="object") blame(loc,"SORT_TYPE","Expected like scalar keys")
+          }
+          b.allocate(1)
+          keys.push({i,key:value})
+        } else if (test(b,value)) {
+          if (op==="filter") append(xs,i)
+          if (op==="find") return x
+          if (op==="any?") return true
+        } else if (op==="all?") return false
+      }
+      if (op==="fold") return acc
+      if (op==="find") return Missing
+      if (op==="any?" || op==="all?") return op==="all?"
+      if (op==="sort-by") {
+        mergeSort(keys,(a,c)=>compare(b,a.key,c.key),b)
+        for (const {i} of keys) append(xs,i)
+      }
+    }
+    return op==="map" ? this.vector(out,undefined,undefined,contributors) : this.vector(out,positions)
+  }
+}

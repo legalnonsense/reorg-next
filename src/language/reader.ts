@@ -4,6 +4,7 @@ export type Span = { from: number, to: number }
 export type Issue = Span & {
   code: string, message: string, suggestion: string, line: number, column: number
   related?: Span, engine?: Diagnostic
+  module?: string, calls?: (Span & {module?: string})[], limit?: {counter:string,limit:number,used:number}
 }
 export type Atom = Span & ({ kind: "symbol", value: string } | { kind: "literal", value: Scalar })
 export type Sequence = Span & { kind: "list" | "vector" | "map", items: Form[], closed: boolean }

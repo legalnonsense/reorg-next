@@ -1,32 +1,23 @@
-import { project, ProjectionError } from "../index.js"
-import { compiler, standard } from "../expressions.js"
-import { own } from "../data.js"
+import { traverse, ProjectionError } from "../index.js"
+import { compiler, type Compile } from "../expressions.js"
+import { own, shape, isIndex } from "../data.js"
 import { plan } from "../plan.js"
-import { functions } from "../demo-functions.js"
-import type { Diagnostic, Expression, Fields, Json, Options, Path, Template, TemplateNode, Type } from "../model.js"
+import { Machine } from "./interpreter.js"
+import { Resolver, later, reserved, type Native, validate } from "./resolve.js"
+import { Budget, LanguageError, blame, type Libraries, type RunOptions } from "./runtime.js"
+import { catalog, compatible } from "./catalog.js"
+export { LanguageError, ceilings } from "./runtime.js"
+export type { Libraries, RunOptions, Library } from "./runtime.js"
+import type { Diagnostic, Expression, Fields, Path, Template, TemplateNode, Type } from "../model.js"
 import { identifier, issue, readReorg, type Document, type Form, type Issue, type Sequence, type Span } from "./reader.js"
 export { readReorg, printReorg } from "./reader.js"
 export type { Document, Form, Issue, Span, Token, Sequence } from "./reader.js"
 
-type Node = TemplateNode & { append?: string[] }
+type Node = TemplateNode<Native> & { append?: string[] }
 type Aggregate = NonNullable<Node["aggregate"]>[string]
 type Binding = { kind: "b" | "c", span: Span } | { kind: "g", span: Span, id: string }
 type Scope = { names: Map<string,Binding>, current?: string }
 type Clause = { op: string, args: Form[], form: Sequence }
-const reserved = new Set(["record","meta","history","route","key","total","segment","target","missing","if","let","fn","and","or","coalesce"])
-const later = new Set(("library use param state def defn defbranch style command prefer observe section mount "+
-  "each-branch when-branch bind bind-heading keep-empty using fn let coalesce and or missing at lower trim slice "+
-  "split join replace starts? contains? sans-extension length first take reverse join-lists map filter flat-map find "+
-  "any? all? fold sort-by in? rank compare + - < > <= >= mod abs date time weekday add-days add-months days-between "+
-  "minutes-of-day time-plus format-date format-time today sources source-info line span action row cell lines flex "+
-  "pad-left pad-right truncate").split(" "))
-const aliases = new Map(Object.entries({
-  "=":"equal@1", "!=":"equal@1", "missing?":"missing@1", "null?":"isNull@1",
-  "*":"multiply@1", "/":"divide@1", concat:"concat@1", text:"text@1", upper:"upper@1",
-  include:"include@1", duration:"duration@1", year:"year@1", month:"month@1", day:"day@1",
-  "month-name":"monthName@1", "date-label":"dateLabel@1"
-}))
-const catalog = new Map(Object.entries({ ...standard, ...functions }))
 const arities = new Map(Object.entries({
   from:1, append:1, scope:1, where:1, expand:2, compute:1, group:2, measure:2, heading:1, hide:0,
   "reset-sort":0, format:1, order:-1, sort:-1, branch:-1, drill:-1
@@ -72,29 +63,25 @@ export function completeHead(doc: Document, cursor: number): (Span & { names: st
   } else if (op === "measure") names = ["count","sum"]
   else if ((op === "count" || op === "sum") && parent.items[1] === form) names = ["objects"]
   else {
-    names = ["if","not",...aliases.keys()]
+    names = ["if","fn","let","and","or","coalesce",...catalog.keys()]
     if (op === "sort" || op === "order") names.push("asc","desc")
   }
   const prefix = doc.text.slice(from,cursor)
   return { from, to, names:names.filter(n => n.startsWith(prefix)) }
 }
 
-export class LanguageError extends Error {
-  constructor(readonly diagnostic: Issue) {
-    super(diagnostic.message)
-    this.name = "LanguageError"
-  }
-}
-
 export type Compilation = {
   document: Document
-  template: Template
+  template: Template<Native>
+  resolver: Resolver
+  selections: Map<string,number>
   /** Generated node and step handles, independent of source offsets. */
   sites: ReadonlyMap<string, Span>
   locate(path: Path): Span
 }
 
-function lower(document: Document): Compilation {
+function lower(document: Document, options:Libraries): Compilation {
+  const selections=new Map<string,number>()
   const positions = new Map<string, Span>()
   const sites = new Map<string, Span>()
   function mark(path: Path, at: Span) {
@@ -113,7 +100,7 @@ function lower(document: Document): Compilation {
     throw new LanguageError(diagnostic)
   }
   function unsupported(at: Span, feature: string): never {
-    return fail(at,"UNSUPPORTED",feature + " is not supported in Stage 3D.1",
+    return fail(at,"UNSUPPORTED",feature + " is not supported in Stage 3D.2",
       "Use static branches and v1-compatible expressions or keep this for a later stage.")
   }
   function name(form: Form): string {
@@ -141,11 +128,15 @@ function lower(document: Document): Compilation {
   function sources(c: Clause, path: Path) {
     arity(c,1)
     const form = c.args[0]
-    if (form.kind !== "vector") return unsupported(form,"Dynamic source selection")
     mark(path,form)
+    if (form.kind!=="vector" || form.items.some(f=>f.kind!=="literal")) {
+      const key=resolver.block(form)[1]
+      validate(resolver.blocks[key].code,"array")
+      selections.set(JSON.stringify(path),key)
+      return []
+    }
     return form.items.map((f,i) => {
-      if (f.kind !== "literal") return unsupported(f,"Dynamic source selection")
-      if (typeof f.value !== "string" || !f.value)
+      if (f.kind !== "literal" || typeof f.value !== "string" || !f.value)
         return fail(f,"SOURCE","Expected an alias","Supply a nonempty string.")
       mark([...path,i],f)
       // The engine ingests each selected alias at its first use, even if a
@@ -157,6 +148,7 @@ function lower(document: Document): Compilation {
   }
   function declare(scope: Scope, f: Form, kind: "b" | "c" | {group:string}) {
     const key = name(f)
+    if (resolver.has(key)) fail(f,"DUPLICATE","Conflicting declaration "+key,"Choose a unique name.")
     const prior = scope.names.get(key)
     if (prior) fail(f,"DUPLICATE","Duplicate name "+key,"Choose a unique name along this branch.",prior.span)
     scope.names.set(key,typeof kind === "string" ? {kind,span:f} : {kind:"g",id:kind.group,span:f})
@@ -175,7 +167,6 @@ function lower(document: Document): Compilation {
     }
     const ref = scope.names.get(head)
     if (!ref) {
-      if (head === "missing" || head.includes("/") || aliases.has(head)) unsupported(at,word)
       return fail(at,"SCOPE","Unavailable name "+head,"Declare it before use, or prefix a record field with a dot.")
     }
     if (ref.kind !== "g") return ["get",ref.kind,head,...path]
@@ -185,43 +176,12 @@ function lower(document: Document): Compilation {
     return ["get","g",ref.id,...path]
   }
 
-  function literal(f: Form): Json {
-    if (f.kind === "literal") return f.value
-    if (f.kind === "vector") return f.items.map(literal)
-    if (f.kind !== "map") return unsupported(f,"Computed collection literals")
-    const fields: Fields = Object.create(null)
-    for (let i=0; i<f.items.length; i+=2) {
-      const key = f.items[i]
-      if (key.kind !== "literal" || typeof key.value !== "string" || !f.items[i+1])
-        return fail(key,"MAP","Invalid map entry","Pair each string key with a value.")
-      if (Object.hasOwn(fields,key.value)) fail(key,"DUPLICATE","Duplicate map key","Remove the duplicate key.")
-      fields[key.value] = literal(f.items[i+1])
-    }
-    return fields
-  }
-  function expr(f: Form, path: Path, scope: Scope): Expression {
+  function expr(f:Form,path:Path,scope:Scope,comparator?:Form):Native {
     mark(path,f)
-    if (f.kind === "literal") return f.value
-    if (f.kind === "symbol") return reference(f.value,f,scope)
-    if (f.kind !== "list") return ["lit",literal(f)]
-    if (f.items[0]?.kind === "list") unsupported(f,"Computed calls")
-    const c = list(f)
-    const arg = (i: number, position: number) => expr(c.args[i],[...path,position],scope)
-    if (c.op === "if") {
-      arity(c,3)
-      return ["if",arg(0,1),arg(1,2),arg(2,3)]
-    }
-    if (c.op === "not") {
-      arity(c,1)
-      return ["if",arg(0,1),false,true]
-    }
-    const fn = aliases.get(c.op) ?? unknown(c.op,f.items[0])
-    const spec = catalog.get(fn)!
-    arity(c,spec.rest ? 1 : spec.args.length,spec.rest ? Infinity : spec.args.length)
-    const base = c.op === "!=" ? [...path,1] : path
-    const args = c.args.map((x,i) => expr(x,[...base,i+2],scope))
-    const call: Expression = ["call",fn,...args]
-    return c.op === "!=" ? ["if",call,false,true] : call
+    const value=resolver.block(f,(word,token)=>
+      catalog.has(word) && !scope.names.has(word) ? undefined : reference(word,token,scope),comparator)
+    resolver.blocks[value[1]].refs.forEach(({code},i)=>mark([...path,i+2],code.at.span))
+    return value
   }
   function sort(c: Clause, path: Path, scope: Scope): NonNullable<Node["sort"]> {
     arity(c,1,Infinity)
@@ -229,6 +189,10 @@ function lower(document: Document): Compilation {
     return c.args.map((item,i) => {
       const order = item.kind === "list" && item.items[0]?.kind === "symbol" ? list(item) : undefined
       const loc = [...path,i,0]
+      if (order?.op==="using") {
+        arity(order,2)
+        return [expr(order.args[1],loc,scope,order.args[0]),"asc"]
+      }
       if (order && (order.op === "desc" || order.op === "asc")) {
         arity(order,1)
         return [expr(order.args[0],loc,scope),order.op]
@@ -310,7 +274,7 @@ function lower(document: Document): Compilation {
       if (pairs.kind !== "vector" || !pairs.items.length || pairs.items.length % 2)
         return fail(pairs,"COMPUTE","Expected field/value pairs","Use (compute [field expression ...]).")
       // Hoist only this vector. The v1 planner orders dependencies and checks cycles.
-      const compute: Record<string,Expression> = Object.create(null)
+      const compute: Record<string,Native> = Object.create(null)
       const names = pairs.items.filter((_,i) => i%2 === 0).map(k => declare(scope,k,"c"))
       names.forEach((key,j) => compute[key] = expr(pairs.items[j*2+1],[...p,key],scope))
       mark(p,pairs)
@@ -371,14 +335,12 @@ function lower(document: Document): Compilation {
     fail(root.form,"DOCUMENT","Expected a view","Use (view name (from [\"alias\"]) ...).")
   const id = name(root.args[0])
   mark(["id"],root.args[0])
-  const from = list(root.args[1])
-  if (from.op !== "from") {
-    if (later.has(from.op)) unsupported(from.form.items[0],from.op)
-    fail(from.form,"SOURCE","Missing source list","Start the body with (from [\"alias\"]).")
-  }
-  const template: Template = {version:1,id,from:sources(from,["from"]),
-    root:node(root.form,root.args.slice(2),["root"],{names:new Map()},1)}
-  return { document, template, sites, locate }
+  const resolver=new Resolver(document,{libraries:options.libraries,pins:options.pins})
+  if (!resolver.body.length) fail(root.form,"SOURCE","Missing source list","Supply a from clause.")
+  const from=list(resolver.body[0])
+  const template: Template<Native> = {version:1,id,from:sources(from,["from"]),
+    root:node(root.form,resolver.body.slice(1),["root"],{names:new Map()},1)}
+  return { document, template, sites, locate, resolver, selections }
 }
 
 function diagnostic(program: Compilation, d: Diagnostic, path = d.path): Issue {
@@ -417,12 +379,40 @@ function contextType(namespace: string, path: Path): Type {
   return "any"
 }
 
-export function compileReorg(input: string | Document): Compilation {
-  const doc = typeof input === "string" ? readReorg(input) : input
+// Native expressions retain their references as operands for the common
+// dependency planner. Only these references use the JSON lookup compiler.
+function prepare(program:Compilation, inputs:Fields, machine?:Machine) {
+  const locations=machine?.locations ?? new WeakMap()
+  const lookup=compiler(new Map(),locations,contextType,machine?.b)
+  const compile:Compile=(raw,scope,site,expected="any")=>{
+    machine?.b.work(1,site)
+    const [,index,...gets]=raw as Native
+    const block=program.resolver.blocks[index], code=block.code
+    if (!machine) validate(code,expected)
+    const refs=gets.map((get,i)=>{
+      const ref=lookup(get,scope,{...site,path:[...site.path,i+2]})
+      const c=block.refs[i].code
+      if (c.expected && !compatible(c.expected,ref.type)) blame(c.at,"TYPE","Expected "+c.expected)
+      return ref
+    })
+    const type=code.op==="context" ? refs[code.index!].type : code.type
+    if (type==="function" || !compatible(expected,type)) blame(code.at,"TYPE","Expected "+expected)
+    const actualSite=code.op==="context" ? refs[code.index!].site : site
+    return {site:actualSite,type,selected:refs.some(r=>r.selected),
+      read:ctx=>machine!.read(code,refs,actualSite,ctx),
+      compare:block.comparator && machine?.comparator(block.comparator,site)}
+  }
+  const select=(site:{path:Path})=>{
+    const i=program.selections.get(JSON.stringify(site.path))
+    if (i!==undefined && machine) return machine.sources(program.resolver.blocks[i].code)
+  }
+  return plan(own(program.template,{path:[]}),inputs,compile,machine?.b.options.maxDepth??64,select)
+}
+
+export function compileReorg(input:string|Document,options:Libraries={}):Compilation {
+  const doc=typeof input==="string"?readReorg(input):input
   if (doc.diagnostics.length) throw new LanguageError(doc.diagnostics[0])
-  const program = lower(doc)
-  // Validate scope, dependency, arity and type rules without loading any data.
-  // At execution the engine resolves aliases against the real source identities.
+  const program=lower(doc,options)
   const inputs: Fields = Object.create(null)
   function collect(node: Node) {
     for (const key of node.append ?? []) inputs[key] = {adapter:"alias",key}
@@ -430,16 +420,42 @@ export function compileReorg(input: string | Document): Compilation {
   }
   for (const key of program.template.from) inputs[key] = {adapter:"alias",key}
   collect(program.template.root)
-  checked(program,()=>plan(own(program.template,{path:[]}),inputs,compiler(catalog,new WeakMap(),contextType),64))
+  checked(program,()=>prepare(program,inputs))
   return program
 }
 
-export function projectReorg(sources: unknown, input: string | Compilation,
-  options: Pick<Options,"cancelled"|"maxRows"|"maxDepth"> = {}) {
-  const program = typeof input === "string" ? compileReorg(input) : input
-  return checked(program,() => {
-    const result = project(sources,program.template,{functions, cancelled:options.cancelled,
-      maxRows:options.maxRows,maxDepth:options.maxDepth})
-    return {tree:result.tree,warnings:result.warnings.map(w => diagnostic(program,w))}
+export function projectReorg(sources:unknown,input:string|Compilation,options:RunOptions={}) {
+  if (typeof input==="string" && options.cancelled?.())
+    blame({doc:{text:input,lines:[0],diagnostics:[],tokens:[],forms:[]},span:{from:0,to:0}},
+      "CANCELLED","Projection cancelled","Run again when ready.")
+  const program=typeof input==="string"?compileReorg(input,options):input
+  const {document:doc,resolver}=program
+  const budget=new Budget(options,{doc,span:doc.forms[0]})
+  return checked(program,()=>{
+    try {
+      const {maxDepth=64,maxRows=100000}=options
+      if (!isIndex(maxRows) || !isIndex(maxDepth) || maxDepth>64 || maxRows>100000)
+        blame(budget.at,"LIMIT","Invalid projection limits")
+      for (const [name,rev] of resolver.revisions) {
+        const {pins,libraries}=options
+        if (pins && (!Object.hasOwn(pins,name) || pins[name]!==rev) ||
+            libraries && (!Object.hasOwn(libraries,name) || libraries[name].revision!==rev))
+          blame(budget.at,"REVISION","Stale library "+name)
+      }
+      const {usage}=resolver
+      budget.charge("documents",usage.documents)
+      budget.charge("tokens",usage.tokens)
+      budget.charge("sourceBytes",usage.sourceBytes)
+      function count(n:Node) { budget.charge("nodes",1); n.children?.forEach(count) }
+      count(program.template.root)
+      const inputs=shape(sources,{path:["sources"]})
+      const machine=new Machine(budget,new WeakMap())
+      machine.initialize(resolver,inputs)
+      budget.poll()
+      const compiled=prepare(program,inputs,machine)
+      budget.poll()
+      const result=traverse(inputs,compiled,machine.locations,{maxRows,maxDepth,cancelled:options.cancelled},budget)
+      return {tree:result.tree,warnings:result.warnings.map(w=>diagnostic(program,w))}
+    } catch(e) { return budget.enrich(e) }
   })
 }

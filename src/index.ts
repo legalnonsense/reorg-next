@@ -4,7 +4,8 @@ import type {
   Projection, Row, Scalar, Site, Value
 } from "./model.js"
 import type { Locations } from "./data.js"
-import { isIndex, own, shape, snapshots } from "./data.js"
+import type { Meter } from "./meter.js"
+import { position, isIndex, own, shape, snapshots } from "./data.js"
 import { compiler, standard, truth } from "./expressions.js"
 import { plan } from "./plan.js"
 import type { Drill, Plan } from "./plan.js"
@@ -32,8 +33,15 @@ export function project(rawSources: unknown, template: unknown, options: Options
   const catalog = new Map(Object.entries({ ...standard, ...options.functions }))
   const inputs = shape(rawSources, { path: ["sources"] })
   const doc = plan(own(template, { path: [] }), inputs, compiler(catalog, locations), maxDepth)
+  return traverse(inputs, doc, locations, options)
+}
+
+export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeof plan>, locations: Locations,
+  options: Options, meter?: Meter): Projection {
+  const maxDepth = options.maxDepth ?? 64
+  const maxRows = options.maxRows ?? 100_000
   check(doc.root.site, 1)
-  const sources = snapshots(inputs, doc.selected, locations)
+  const sources = snapshots(inputs, doc.selected, locations, meter)
   const param = shape(own(options.params ?? {}, { path: ["param"] }, locations, "parameters"), { path: ["param"] })
   const warnings: Diagnostic[] = []
   let generated = 0
@@ -44,6 +52,7 @@ export function project(rawSources: unknown, template: unknown, options: Options
     if (options.cancelled?.()) fail(site, "CANCELLED", "Projection cancelled")
   }
   function charge(site: Site, row: Row) {
+    meter?.work(1, site)
     if (generated >= maxRows) fail(site, "ROW_LIMIT", "Generated row budget exceeded", row)
     generated++
   }
@@ -53,22 +62,26 @@ export function project(rawSources: unknown, template: unknown, options: Options
     const value = values[index]
     const base = locations.get(values)
     if (!base) fail(site, "COLLECTION", "Missing collection identity", row)
-    const path = [...base.path, index]
-    const origin: Origin | undefined = base.derived === undefined ?
+    const { path, derived, contributor } = position(base, index)
+    const origin: Origin | undefined = derived === undefined ?
       row.input.origins.get(JSON.stringify(path)) ?? { path } : undefined
     const token = origin?.objectId !== undefined ? ["id", origin.objectId] :
-      base.derived === undefined ? ["path", path] : ["derived", base.derived, path]
+      derived === undefined ? ["path", path] : ["derived", derived, path]
     const objectKey = JSON.stringify([row.input.record, token])
+    meter?.string(objectKey)
     const ordinal = ordinals?.get(objectKey) ?? 0
-    if (origin?.objectId !== undefined) ordinals?.set(objectKey, ordinal + 1)
+    if (origin?.objectId !== undefined || base.positions) ordinals?.set(objectKey, ordinal + 1)
     if (origin) {
       Object.freeze(origin.path)
       Object.freeze(origin)
     }
     const entry: Binding = Object.freeze({
       node: site.node!, step: site.step ?? site.node!, alias, value, index, ordinal, objectKey,
-      ...(origin && { origin }), ...(prefix && { drillDepth: prefix.length })
+      ...(origin && { origin }),
+      ...(contributor && {contributor:row.input.origins.get(JSON.stringify(contributor)) ?? {path:contributor}}),
+      ...(prefix && { drillDepth: prefix.length })
     })
+    meter?.allocate(row.history.length + 1 + (prefix?.length ?? 0))
     const history = [...row.history, entry]
     Object.freeze(history)
     if (prefix) {
@@ -93,11 +106,14 @@ export function project(rawSources: unknown, template: unknown, options: Options
       check(step.site, level)
       if ("where" in step) {
         rows = rows.filter(row => {
+          meter?.work(1, step.site)
           const env = { ...ctx, row }
           return truth(step.where.read(env), step.where.site, env)
         })
       } else if ("compute" in step) {
         rows = rows.map(row => {
+          meter?.work(1, step.site)
+          meter?.allocate(Object.keys(row.c).length + step.compute.length)
           const next = { ...row, c: { ...row.c } }
           for (const [field, expr] of step.compute) {
             const value = expr.read({ ...ctx, row: next })
@@ -108,6 +124,7 @@ export function project(rawSources: unknown, template: unknown, options: Options
       } else {
         const expanded: Row[] = []
         for (const row of rows) {
+          meter?.work(1, step.site)
           const values = collection(step.expand.read({ ...ctx, row }), step.expand.site, row)
           const ordinals = new Map<string, number>()
           for (let i = 0; i < values.length; i++) {
@@ -123,7 +140,7 @@ export function project(rawSources: unknown, template: unknown, options: Options
 
   function finish(node: Plan, ctx: Context, rows: Row[], level: number, depth: number): (Bucket | Leaf)[] {
     if (node.children.length) return node.children.flatMap(child => visit(child, ctx, rows, level + 1, depth))
-    const sorted = ordered(rows, node.sort, row => ({ ...ctx, row }))
+    const sorted = ordered(rows, node.sort, row => ({ ...ctx, row }), meter)
     const paths = Object.values(ctx.g).map(g => g.path)
     return sorted.map((row): Leaf => {
       const input = row.input
@@ -132,12 +149,15 @@ export function project(rawSources: unknown, template: unknown, options: Options
       Object.freeze(input.record)
       const tokens = row.history.map(h => [h.step, h.objectKey, h.ordinal, h.drillDepth])
       const id = JSON.stringify([doc.id, ctx.route, row.introducedAt, input.record, tokens, paths])
+      const label = node.format ? text(node.format, { ...ctx, row }) : String(input.record[2])
+      meter?.string(id)
+      meter?.output(node.site, label, true)
       emitted++
       return {
         kind: "leaf", id, depth, record: input.record, revision: input.revision, source: input.source,
         introducedAt: row.introducedAt, route: ctx.route, groups: ctx.g, history: row.history,
         computed: row.c, bindings: row.b,
-        text: node.format ? text(node.format, { ...ctx, row }) : String(input.record[2])
+        text: label
       }
     })
   }
@@ -147,12 +167,13 @@ export function project(rawSources: unknown, template: unknown, options: Options
     level: number, depth: number, paths?: Map<Row, Json[]>, prefix: Scalar[] = []): Bucket[] {
     const rule = node.group ?? node.drill
     const scopes = Array.from(buckets, ([raw, rows]) => {
+      meter?.bucket(node.site)
       const path = raw === undefined ? [] : [...prefix, raw]
       const group = { ...(raw !== undefined && { key: raw }), path, summary: {} }
-      const env = summarize(ctx, node.id, group, node.measures, rows)
+      const env = summarize(ctx, node.id, group, node.measures, rows, meter)
       return { rows, env, raw, path }
     })
-    const peers = ordered(scopes, rule && !buckets.has(undefined) ? rule.sort : [], s => s.env)
+    const peers = ordered(scopes, rule && !buckets.has(undefined) ? rule.sort : [], s => s.env, meter)
     return peers.map(({ rows, env, raw, path }): Bucket => {
       const show = raw !== undefined && !!rule?.show
       const label = raw === undefined ? "" : rule?.label ? text(rule.label, env) : raw === null ? "(null)" : String(raw)
@@ -162,6 +183,8 @@ export function project(rawSources: unknown, template: unknown, options: Options
         descend(node, node.drill, env, rows, level, childDepth, paths, path) :
         finish(node, env, rows, level, childDepth)
       const id = JSON.stringify([doc.id, env.route, Object.values(env.g).map(g => g.path)])
+      meter?.string(id)
+      if (show && emitted > start) meter?.output(node.site, label, false)
       return {
         ...env.g[node.id], kind: raw === undefined ? "scope" : "group",
         node: node.id, id, depth, show: show && emitted > start, label, children
@@ -177,6 +200,7 @@ export function project(rawSources: unknown, template: unknown, options: Options
     const i = prefix.length
     const site = at(node.site, "drill")
     for (const row of rows) {
+      meter?.work(1, site)
       const values = paths.get(row)!
       const segment = values[i]
       const env = { ...ctx, row, segment }
@@ -199,6 +223,7 @@ export function project(rawSources: unknown, template: unknown, options: Options
 
   function visit(node: Plan, parent: Context, incoming: Row[], level: number, depth: number): Bucket[] {
     check(node.site, level)
+    meter?.work(incoming.length + 1, node.site)
     const route = [...parent.route, node.id]
     Object.freeze(route)
     const ctx = { ...parent, route }
@@ -206,6 +231,7 @@ export function project(rawSources: unknown, template: unknown, options: Options
     if (node.group) {
       const buckets = new Map<Scalar, Row[]>()
       for (const row of rows) {
+        meter?.work(1, node.site)
         const expr = node.group.by
         const raw = key(expr.read({ ...ctx, row }), expr.site, row)
         if (raw !== Missing) append(buckets, raw, row)

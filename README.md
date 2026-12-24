@@ -76,16 +76,19 @@ The [clock example](examples/clocks.json) shows two clocks under two tags. The f
 
 ## Native .reorg templates
 
-Native `.reorg` is the canonical authoring format. Stage 3D.1 runs the structural subset headlessly. The Firefox workspace still edits JSON v1. From the checkout with Node 26 and the development tools installed, try
+Native `.reorg` is the canonical authoring format. Stage 3D.2 runs static views with programmable expressions, typed parameters and allowlisted libraries headlessly. The Firefox workspace still edits JSON v1. From the checkout with Node 26 and the development tools installed, try
 
 ```sh
 npm run demo:language -- examples/items.json examples/proposed/catalog.reorg
 npm run demo:language -- examples/proposed/data.json examples/proposed/drill.reorg
 npm run demo:language -- --studio examples/proposed/agenda.reorg
+npm run demo:language -- examples/notes.json examples/language/selected.reorg
+npm run demo:language -- --cases examples/language/agenda-membership.reorg
 npm run test:language
+npm run bench:language
 ```
 
-The first two commands use JSON snapshot maps without Emacs. The explicit `--studio` option and the language differential suite use the existing isolated batch adapter with the two bundled synthetic studio files and their settings. The CLI reads its inputs only, prints an outline and writes diagnostics to stderr. Templates cannot open files.
+The JSON demos and benchmark need no Emacs. `--studio` and `--cases` load the bundled synthetic Org fixtures through the isolated batch adapter. The language tests also use that adapter. The CLI allowlists the bundled [Org library](libraries/org.reorg), reads inputs only, prints a plain outline and writes diagnostics to stderr. Templates cannot open files.
 
 After `npm run build`, use the headless API with the [items snapshot](examples/items.json) or your own alias map.
 
@@ -102,9 +105,9 @@ const result = projectReorg(snapshots, program)
 
 - `readReorg` returns a lossless token stream, nested forms with half-open UTF-16 offsets, line starts and recoverable diagnostics. `printReorg` reproduces the original text including BOM, comments and line endings. Treat the document and compiled result as immutable.
 - `completeHead(document, cursor)` suggests clause or function names at the start of a list, including in incomplete drafts. It returns `{from, to, names}` for the whole token, or `undefined` outside a list head. The cursor is a UTF-16 offset. This headless helper uses syntax alone.
-- `compileReorg` accepts text or a reader document. It returns the v1 template, a node and step site map and `locate(path)` for v1 diagnostic paths. `projectReorg` accepts source text or a compilation and the optional third argument `{maxDepth, maxRows, cancelled}`. It returns the engine tree and source-located warnings. Compilation and execution throw `LanguageError` with a `diagnostic` containing a code, message, suggestion, offsets and one-based line and UTF-16 column. Mapped engine errors retain their original diagnostic.
-- Use literal source lists, `append`, `branch`, `scope`, ordered `where`, `compute` and `expand`, `group` or `drill`, `measure`, `order`, `heading`, `hide`, `sort`, `reset-sort` and text `format`. Expressions include static data literals, dotted paths, `if`, `not`, `=`, `!=`, `missing?`, `null?`, `*`, `/`, `text`, `concat`, `upper` and the existing demo helpers `include`, `duration`, `year`, `month`, `day`, `date-label` and `month-name`. Use normalized dates with this demo profile.
-- [Examples](examples/proposed/) ready to execute are agenda, status, category, calendar, hours, paths, briefing, tasks (studio), axes and drill (data.json), catalog (items.json) and clocks (notes.json). The reader accepts later-stage examples too. Compilation stops with a diagnostic for unsupported constructs, including parameters, user functions, imports, sections, rich output, actions or generators. See the [approved design](docs/LANGUAGE-DESIGN.md) and [language specification](docs/LANGUAGE-SPEC.md).
+- `compileReorg(textOrDocument, {libraries, pins})` resolves imports and checks the view without reading records. Its result has a node and step site map and `locate(path)`. The internal template now contains references to native instructions. Pass the whole compilation to `projectReorg`.
+- `projectReorg(snapshots, textOrCompilation, options)` returns the engine tree and source-located warnings. Options include `params`, `descriptors`, a pinned `today`, `limits`, `maxDepth`, `maxRows` and `cancelled`. A failure throws `LanguageError` with a diagnostic, source range and available module, call and record context.
+- See [programmable views](docs/LANGUAGE-RUNTIME.md) for runnable examples, library signatures, Org selectors, runtime boundaries, tests and benchmark results. Native sections, rich output, commands, state and generated branches remain outside this milestone.
 
 ## Read-only Org adapter
 

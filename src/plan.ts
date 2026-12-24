@@ -38,24 +38,61 @@ function computations(fields: Fields, scope: Scope, site: Site, compile: Compile
     dependencies(fields[key], refs)
     pending.set(key, new Set([...refs].filter(k => Object.hasOwn(fields, k))))
   }
-  const result: [string, Expr][] = []
-  while (pending.size) {
-    let next: string | undefined
-    for (const [key, deps] of pending) {
-      if (!deps.size) { next = key; break }
+  // A min-heap of ready keys preserves the scalar tie break without
+  // rescanning a potentially document-sized graph after every field.
+  const dependents = new Map<string,string[]>()
+  const ready:string[]=[]
+  function push(key:string) {
+    let i=ready.length
+    while (i>0) {
+      const parent=(i-1)>>1
+      if (scalarOrder(ready[parent],key)<=0) break
+      ready[i]=ready[parent]
+      i=parent
     }
-    if (!next) fail(site, "CYCLE", "Cyclic dependencies among " + [...pending.keys()].join(", "))
-    const key = next
+    ready[i]=key
+  }
+  function pop() {
+    const key=ready[0], last=ready.pop()!
+    if (ready.length) {
+      let i=0
+      while (2*i+1<ready.length) {
+        let next=2*i+1
+        if (next+1<ready.length && scalarOrder(ready[next+1],ready[next])<0) next++
+        if (scalarOrder(last,ready[next])<=0) break
+        ready[i]=ready[next]
+        i=next
+      }
+      ready[i]=last
+    }
+    return key
+  }
+  for (const [key,deps] of pending) {
+    if (!deps.size) push(key)
+    for (const dep of deps) {
+      if (!dependents.has(dep)) dependents.set(dep,[])
+      dependents.get(dep)!.push(key)
+    }
+  }
+  const result: [string, Expr][] = []
+  while (ready.length) {
+    const key=pop()
     const expr = compile(fields[key], scope, at(site, "compute", key))
     scope.computed.set(key, expr)
     result.push([key, expr])
     pending.delete(key)
-    for (const deps of pending.values()) deps.delete(key)
+    for (const child of dependents.get(key)??[]) {
+      const deps=pending.get(child)!
+      deps.delete(key)
+      if (!deps.size) push(child)
+    }
   }
+  if (pending.size) fail(site, "CYCLE", "Cyclic dependencies among " + [...pending.keys()].join(", "))
   return result
 }
 
-export function plan(raw: Json, sources: Fields, compile: Compile, maxDepth: number) {
+export function plan(raw: Json, sources: Fields, compile: Compile, maxDepth: number,
+  select?: (site: Site) => string[] | undefined) {
   const ids = new Set<string>()
   const selected = new Set<string>()
   function identify(id: Json, site: Site) {
@@ -66,7 +103,7 @@ export function plan(raw: Json, sources: Fields, compile: Compile, maxDepth: num
   }
   function resolve(value: Json, site: Site) {
     const seen = new Set<string>()
-    return list(value, site).map((s, i) => {
+    return (select?.(site) ?? list(value, site)).map((s, i) => {
       const key = name(s, at(site, i))
       if (!Object.hasOwn(sources, key))
         throw new ProjectionError(diagnostic(site, "SOURCE", "Unknown source " + key), [...site.path, i])

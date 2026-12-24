@@ -8,6 +8,7 @@
     "test": "npm run build && node --test --test-isolation=none test/*.test.mjs",
     "demo": "npm run build --silent && node demo.mjs",
     "test:language": "npm run build --silent && node --test --test-isolation=none test/language/*.test.mjs",
+    "bench:language": "npm run build --silent && node test/language/benchmark.mjs",
     "demo:language": "npm run build --silent && node language-demo.mjs",
     "test:org": "npm run build --silent && node --test --test-isolation=none test/org/*.test.mjs",
     "test:backend": "npm run build --silent && node --test --test-isolation=none test/org/backend.test.mjs",

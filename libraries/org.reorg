@@ -1,0 +1,75 @@
+(library org
+  (export planning scheduled deadline closed active inactive ranges slots agenda-slots
+          on-day? on-date timed-on first-on earliest raw clocks clock-minutes
+          local-minutes subtree-minutes done? open? todo? archived? property local-property
+          category tags local-tags tagged? source filename stem active-source?)
+
+  (defn planning [r role]
+    "First written planning token for the specified role, in file order."
+    (let [e (find (fn [event] (= event.kind role)) r.events)] e.tokens.0))
+  (defn scheduled [r] "First SCHEDULED token." (planning r "scheduled"))
+  (defn deadline [r] "First DEADLINE token." (planning r "deadline"))
+  (defn closed [r] "First CLOSED token." (planning r "closed"))
+
+  (defn ordinary? [e active pair]
+    (and (!= e.context.place "planning")
+         (not (in? e.kind ["clock" "diary" "scheduled" "deadline" "closed"]))
+         (= e.tokens.0.active active) (= (= e.form "pair") pair)))
+  (defn singles [r active]
+    (flat-map (fn [e] (take 1 e.tokens))
+              (filter (fn [e] (ordinary? e active false)) r.events)))
+  (defn active [r] "Ordinary active single tokens in physical order." (singles r true))
+  (defn inactive [r] "Ordinary inactive singles, including state history." (singles r false))
+  (defn ranges [r active]
+    "Ordinary pair events of the indicated activity, with both endpoints."
+    (filter (fn [e] (ordinary? e active true)) r.events))
+  (defn slots [events]
+    "Flatten stored calendar slots, preserving generated days and endpoint origins."
+    (flat-map (fn [e] e.slots) events))
+  (defn agenda-slots [r]
+    "Scheduled, deadline, active and range slots. No recurrence synthesis."
+    (slots (filter (fn [e] (in? e.kind ["scheduled" "deadline" "active" "range"])) r.events)))
+  (defn on-day? [stamp day] "Test one token or slot against a civil date." (= stamp.day (date day)))
+  (defn on-date [stamps day]
+    "All matching tokens or slots in input order."
+    (filter (fn [s] (on-day? s day)) stamps))
+  (defn first-on [stamps day]
+    "First matching stamp, with no preference for timed stamps."
+    (find (fn [s] (on-day? s day)) stamps))
+  (defn timed-on [stamps day]
+    "First matching timed stamp, including midnight."
+    (find (fn [s] (and (on-day? s day) (not (missing? s.time)))) stamps))
+  (defn earliest [stamps]
+    "Earliest valid day, breaking ties by input order."
+    (first (sort-by (fn [s] s.day) (filter (fn [s] (not (missing? s.day))) stamps))))
+  (defn raw [token]
+    "Written date and cookies without delimiters."
+    (if (missing? token) missing (slice token.raw 1 (- (length token.raw) 1))))
+
+  (defn clocks [r] "Direct clock events, including open clocks." (filter (fn [e] (= e.kind "clock")) r.events))
+  (defn clock-minutes [e] "Adapter minutes, null for unusable clocks." (if (= e.kind "clock") e.minutes missing))
+  (defn local-minutes [r]
+    "Sum valid direct clocks once, excluding children."
+    (fold (fn [n e] (+ n (coalesce (clock-minutes e) 0))) 0 (clocks r)))
+  (defn subtree-minutes [r]
+    "Local plus all descendants. Requires orgLibraryInputs enrichment."
+    (+ (local-minutes r) r.descendantClockMinutes))
+
+  (defn todo? [r] "Does a TODO keyword exist?" (not (missing? r.todo)))
+  (defn done? [r] "Terminal keyword under the file workflow." (= r.todoType "done"))
+  (defn open? [r] "Unfinished keyword under the file workflow." (= r.todoType "todo"))
+  (defn archived? [r] "Archive flag, including ancestor status." r.archived)
+  (defn property [r name] "Effective property by uppercase key." (at r.properties name))
+  (defn local-property [r name] "Direct property by uppercase key." (at r.localProperties name))
+  (defn tags [r] "Effective tags." r.tags)
+  (defn local-tags [r] "Direct tags." r.localTags)
+  (defn tagged? [r tag] "Test effective tags." (in? tag (tags r)))
+  (defn source [alias] "Authorized descriptor, including for a file without headings." (source-info alias))
+  (defn filename [alias] "Host-supplied public name." (let [s (source alias)] s.name))
+  (defn stem [alias] "Name without its last extension." (sans-extension (filename alias)))
+  (defn category [r alias]
+    "Effective heading category, then file category, then public stem."
+    (let [s (source alias)] (coalesce (property r "CATEGORY") s.properties.CATEGORY (stem alias))))
+  (defn active-source? [alias]
+    "Exact lowercase active STATUS on an Org source."
+    (let [s (source alias)] (and (= s.adapter "org") (= s.properties.STATUS "active")))))

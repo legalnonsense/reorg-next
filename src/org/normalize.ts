@@ -284,5 +284,8 @@ export function normalize(input: Input, result: Fields, backend: Fields, budget:
   const prefix: Span = [input.start, records[0]?.origins.find(x => !x.path.length)?.spans[0][0] ?? input.bytes.length]
   events(preamble,pre,revision,prefix,budget,warnings)
   const snapshot: Snapshot = {adapter:"org",key,revision,records}
-  return {snapshot, preamble:{text:input.slice(prefix),events:preamble.events,origins:pre.verify(preamble)}}
+  const properties = map(result.properties)
+  const publicProperties:Fields = {}
+  for (const k of ["STATUS","CATEGORY"]) if (Object.hasOwn(properties,k)) publicProperties[k]=str(properties[k])
+  return {snapshot, publicProperties, preamble:{text:input.slice(prefix),events:preamble.events,origins:pre.verify(preamble)}}
 }

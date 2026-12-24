@@ -1,5 +1,5 @@
-import type { Origin, RecordKey, Snapshot } from "../index.js"
-import { acquire, check, exchange, fail, OrgError } from "./wire.js"
+import type { Fields, Origin, RecordKey, Snapshot } from "../index.js"
+import { acquire, str, check, exchange, fail, OrgError } from "./wire.js"
 import type { Options, Source } from "./wire.js"
 import { normalize } from "./normalize.js"
 
@@ -57,7 +57,7 @@ export async function readOrg(request: Record<string, Source>, options: Options 
   const snapshots: Record<string,Snapshot> = Object.fromEntries(
     Array.from(aliases,([alias,key]) => [alias,files.get(key)!.snapshot]))
   const metadata = Object.fromEntries(Array.from(inputs,([key,input]) => [key,{
-    settings:input.settings, hash:input.hash, preamble:files.get(key)!.preamble
+    settings:input.settings, hash:input.hash, preamble:files.get(key)!.preamble, properties:files.get(key)!.publicProperties
   }]))
   function lookup(record: RecordKey, revision: string, target: Origin["path"] | string = []) {
     const [adapter,key,id] = record
@@ -79,4 +79,30 @@ export async function readOrg(request: Record<string, Source>, options: Options 
     processAndTransportMs:received-acquired-readerMs, jsonMs:decoded-received,
     normalizeMs:performance.now()-decoded, replyBytes }
   return {snapshots, metadata, backend:freeze(backend), warnings:freeze(warnings), timings, lookup}
+}
+
+// Opt-in enrichment of retained snapshots. Descendants are not available in
+// a single record expression. Index their clock contribution once in postorder.
+export function orgLibraryInputs(batch:Awaited<ReturnType<typeof readOrg>>, names:Record<string,string>={}) {
+  const descriptors=Object.fromEntries(Object.entries(batch.snapshots).map(([alias,s])=>{
+    const name=Object.hasOwn(names,alias) ? names[alias] : alias
+    if (!name || /[\/\\]/.test(name)) fail("SOURCE","Expected a public basename")
+    return [alias,{name,properties:batch.metadata[s.key].properties}]
+  }))
+  const snapshots:Record<string,Snapshot>=Object.fromEntries(Object.entries(batch.snapshots).map(([alias,s])=>{
+    const minutes=new Map<string|number,number>()
+    for (let i=s.records.length-1;i>=0;i--) {
+      const {fields,id}=s.records[i]
+      if (fields.parentId===null) continue
+      const parent=str(fields.parentId)
+      let n=(minutes.get(parent)??0)+(minutes.get(id)??0)
+      for (const event of fields.events as Fields[])
+        if (event.kind==="clock" && typeof event.minutes==="number") n+=event.minutes
+      check(Number.isSafeInteger(n),"Clock total overflow")
+      minutes.set(parent,n)
+    }
+    const records=s.records.map(r=>({...r,fields:{...r.fields,descendantClockMinutes:minutes.get(r.id)??0}}))
+    return [alias,{...s,records}]
+  }))
+  return freeze({snapshots,descriptors})
 }

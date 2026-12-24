@@ -1,6 +1,7 @@
 import { at, fail, object, ProjectionError, Missing } from "./model.js"
 import type { Context, Json, PureFunction, Site, Type, Value, Path } from "./model.js"
 import { isIndex, name, own } from "./data.js"
+import type { Meter } from "./meter.js"
 import type { Locations } from "./data.js"
 
 export const standard: Record<string, PureFunction> = {
@@ -42,6 +43,7 @@ export type Scope = {
 export type Expr = {
   site: Site
   type: Type
+  compare?: (a: Value, b: Value) => number
   selected: boolean
   read: (ctx: Context) => Value
 }
@@ -89,7 +91,7 @@ function lookup(ctx: Context, ns: string, path: Path, site: Site): Value {
 
 // A derived array must keep its creation identity if later expanded under
 // several bindings. Use input positions, never recursively embed object keys.
-function creation(ctx: Context, site: Site): string {
+export function creation(ctx: Context, site: Site): string {
   // Diagnostic paths contain sibling and step offsets. Identity uses the
   // producer IDs and only the expression-local suffix of that path.
   let i = 1
@@ -99,7 +101,7 @@ function creation(ctx: Context, site: Site): string {
   ctx.row?.history.map(b => [b.step, b.index]), Object.values(ctx.g).map(g => g.path)])
 }
 
-function reference(ns: string, path: Path, scope: Scope, site: Site, locations: Locations): Expr {
+function reference(ns: string, path: Path, scope: Scope, site: Site, locations: Locations, meter?: Meter): Expr {
   const [field, part, measure] = path
   const unknown = (): never => fail(site, "SCOPE", "Unavailable reference " + [ns, ...path].join("."))
   if (scope.heading && ns !== "param" && ns !== "g") unknown()
@@ -159,13 +161,13 @@ function reference(ns: string, path: Path, scope: Scope, site: Site, locations: 
       // Context data (history, route, group paths) can be shared by many
       // input rows. Capture it at this evaluation, retaining indexed values
       // inside bindings, before downstream steps can multiply the row.
-      return own(value, site, locations, creation(ctx, site), "reference")
+      return own(value, site, locations, creation(ctx, site), "reference", meter)
     }
   }
 }
 
 export function compiler(catalog: Map<string, PureFunction>, locations: Locations,
-  infer?: (namespace: string, path: Path) => Type): Compile {
+  infer?: (namespace: string, path: Path) => Type, meter?: Meter): Compile {
   function expression(raw: Json, scope: Scope, site: Site, required: Type): Expr {
     const literal = (v: Json): Expr => ({
       type: typeOf(v), selected: false, site,
@@ -179,7 +181,7 @@ export function compiler(catalog: Map<string, PureFunction>, locations: Location
     if (tag === "lit" && raw.length === 2) return literal(arg)
     if (tag === "get" && rest.every(x => typeof x === "string" || isIndex(x))) {
       const ns = name(arg, site)
-      const ref = reference(ns, rest as Path, scope, site, locations)
+      const ref = reference(ns, rest as Path, scope, site, locations, meter)
       if (infer && ref.type === "any") ref.type = infer(ns, rest as Path)
       return ref
     }

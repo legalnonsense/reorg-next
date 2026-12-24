@@ -470,7 +470,8 @@
                    (push row stack)))
         (unless (equal text (buffer-substring-no-properties 1 (point-max)))
           (ro-fail "ORG_MUTATION" "Input text changed during parsing"))
-        (ro-map "key" ro-key "preamble" (ro-map "events" pre "origins" (vconcat (nreverse ro-origins)))
+        (ro-map "key" ro-key "properties" (gethash "properties" (car file))
+                "preamble" (ro-map "events" pre "origins" (vconcat (nreverse ro-origins)))
                 "headings" (vconcat (nreverse result)))))))
 
 (defun ro-deny (&rest _)

@@ -59,14 +59,10 @@ for(const [body,code,token] of [
   ['(compute [a {"x" 1 "x" 2}])','DUPLICATE','"x"'],
   ['(expand key .x)','NAME','key'],
   ['(format meta.foo)','SCOPE','meta.foo'],
-  ['(sort ((fn [x] x) .title))','UNSUPPORTED','((fn [x] x) .title)'],
-  ['(group g .x) (order ((fn [x] x) key))','UNSUPPORTED','((fn [x] x) key)'],
-  ['(sort (using cmp .val))','UNSUPPORTED','using'],
+  ['(sort (using cmp .val))','SCOPE','cmp'],
   ['(format (line "hi"))','UNSUPPORTED','line'],
   ['(branch (keep-empty))','UNSUPPORTED','keep-empty'],
   ['(each-branch [x []] x (branch))','UNSUPPORTED','each-branch'],
-  ['(where (and true false))','UNSUPPORTED','and'],
-  ['(where ((fn [x] x) true))','UNSUPPORTED'],
   ['(bind "x" run)','UNSUPPORTED','bind']
 ]) test('compile '+code+' '+body,()=>{
   const text=doc(body)
@@ -74,9 +70,9 @@ for(const [body,code,token] of [
 })
 
 test('later-stage examples are diagnosed at their first unsupported form',()=>{
-  for (const [file,token] of Object.entries({'agenda-cases':'prefer','calendar-summary':'date',
-    'date-navigation':'use',generated:'use','multiple-views':'section','path-filter':'defn',
-    'selected-dates':'use',siblings:'section','studio-tools':'library','tag-index':'param','work-list':'use'})){
+  for (const [file,token] of Object.entries({'agenda-cases':'prefer','calendar-summary':'line',
+    'multiple-views':'section',
+    siblings:'section','studio-tools':'library'})){
     const text=readFileSync('examples/proposed/'+file+'.reorg','utf8')
     error(()=>compileReorg(text),'UNSUPPORTED',text,token)
   }

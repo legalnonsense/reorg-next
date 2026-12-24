@@ -42,6 +42,7 @@ function compare(name, inputs, original, expectedLeaves, expectedItems) {
   const names=new Map()
   align(compiled.template.root,paired.root,names)
   remap(paired,names)
+  if (name==='tag-index') paired.root.drill.as='path'
   if (name==='briefing') {
     const next=paired.root.children[1], compute=next.steps[1].compute
     compute['line-text']=compute.line
@@ -83,7 +84,7 @@ test('studio JSON differential on one retained batch', async t => {
   const {snapshots}=await readOrg(request,{emacs:process.env.EMACS})
   freeze(snapshots)
   for(const [name,n,m] of [['agenda',25,36],['status',27,31],['category',27,42],['calendar',25,42],
-      ['hours',7,10],['paths',30,75],['briefing',9,11]]) {
+      ['hours',7,10],['paths',30,75],['briefing',9,11],['tag-index',48,66]]) {
     await t.test(name,()=>compare(name,snapshots,freeze(json('workspace/'+name)),n,m))
   }
   assert.equal(leaves(projectReorg(snapshots,source('tasks')).tree).length,23)
@@ -136,6 +137,30 @@ test('CLI renders a view and rejects unsupported code before loading any input',
   assert.equal(await main(['examples/items.json','examples/proposed/catalog.reorg'],out),0)
   assert.deepEqual(lines,['• x/Map','• y/Atlas','• y/Map'])
   assert.equal(await main(['missing.json','examples/proposed/generated.reorg'],out),1)
-  assert.match(errors[0],/generated.reorg:2:4 UNSUPPORTED use/)
+  assert.match(errors[0],/generated.reorg:2:8 IMPORT/)
   assert.equal(await main([],out),2)
+})
+
+test('CLI worker times out and rejects oversized packed outlines without losing retained inputs',async()=>{
+  const {render}=await import('../../language-demo.mjs')
+  const snapshots=freeze(json('items'))
+  const load=()=>({snapshots})
+  const text=source('catalog')
+  await assert.rejects(render(text,load,0),/timeout/)
+  await assert.rejects(render(text,()=>({snapshots,limits:{bytes:20}})),/Encoded outline/)
+  assert.deepEqual((await render(text,load)).logs,['• x/Map','• y/Atlas','• y/Map'])
+})
+
+test('previously deferred function forms and the parameterized tag example execute',()=>{
+  const rows={s:snapshot([record('a',{x:'b'}),record('b',{x:'a'})])}
+  const t='(view t (from ["s"]) (where (and true ((fn [x] x) true))) (group g .x) '+
+    '(order ((fn [x] x) key)) (sort ((fn [x] x) .x)))'
+  assert.deepEqual(lines(projectReorg(rows,t).tree),[['a','b'],['b','a']])
+  const data={studio:snapshot([record(1,{title:'A',outlinePath:[]})]),events:snapshot([],'empty')}
+  const opts={params:{separator:' / '}}
+  assert.deepEqual(lines(projectReorg(data,source('tag-index'),opts).tree),['A / tags #0   untagged'])
+  for(const name of ['work-list','selected-dates','date-navigation','generated']) {
+    assert.throws(()=>compileReorg(source(name),{libraries:{'studio-tools':{text:source('studio-tools'),revision:'1'}}}),
+      e=>e.diagnostic.code==='UNSUPPORTED' && e.diagnostic.module==='studio-tools')
+  }
 })

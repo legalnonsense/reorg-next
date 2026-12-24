@@ -1,10 +1,10 @@
 # Reorg language, edition 1
 
-**Approved design.** The [examples](../examples/proposed/) cover multiple implementation stages. The Stage 3D.1 headless reader accepts all of them. Compilation supports the [structural subset](../README.md#native-reorg-templates). [Design](LANGUAGE-DESIGN.md) covers implementation and decisions. [Capabilities](LANGUAGE-CAPABILITIES.md) records evidence and differences.
+**Approved design.** The [examples](../examples/proposed/) cover multiple implementation stages. The headless reader accepts all of them. Stage 3D.2 executes [static trees with programmable expressions and libraries](LANGUAGE-RUNTIME.md). [Design](LANGUAGE-DESIGN.md) covers implementation and decisions. [Capabilities](LANGUAGE-CAPABILITIES.md) records evidence and differences.
 
 Preserve the [projection contract](TEMPLATE-SEMANTICS.md) for existing documents. This specification adds a notation, a pure expression language, controlled construction of branches, presentation values and a separate state transition mechanism. It does not change the meaning of any JSON v1 token.
 
-The primary worked translation is [Agenda cases](../examples/proposed/agenda-cases.reorg). Its [source inventory, choices and test oracle](LANGUAGE-CAPABILITIES.md) are part of this proposal.
+The primary worked translation is [Agenda cases](../examples/proposed/agenda-cases.reorg). Its [source inventory, choices and test oracle](LANGUAGE-CAPABILITIES.md) define the equivalence target.
 
 ## Reading a view
 

@@ -30,6 +30,7 @@ export type Binding = {
   ordinal: number
   objectKey: string
   origin?: Origin
+  contributor?: Origin
   drillDepth?: number
 }
 
@@ -157,23 +158,23 @@ export type Expression = Scalar
   | ["call", string, ...Expression[]]
   | ["if", Expression, Expression, Expression]
 
-type StepSpec = { id: string, note?: string } & (
-  { where: Expression } | { compute: Record<string, Expression> } | { expand: Expression, as: string }
+type StepSpec<E> = { id: string, note?: string } & (
+  { where: E } | { compute: Record<string, E> } | { expand: E, as: string }
 )
-type Ordering = [Expression, "asc" | "desc"][]
-type Heading = { sort?: Ordering, show?: boolean, label?: Expression }
+type Ordering<E> = [E, "asc" | "desc"][]
+type Heading<E> = { sort?: Ordering<E>, show?: boolean, label?: E }
 type Basis = "record" | "occurrence" | ["object", string]
-export type TemplateNode = {
+export type TemplateNode<E = Expression> = {
   id: string
   note?: string
-  steps?: StepSpec[]
-  aggregate?: Record<string, ["count", Basis] | ["sum", Basis, Expression]>
-  sort?: Ordering
+  steps?: StepSpec<E>[]
+  aggregate?: Record<string, ["count", Basis] | ["sum", Basis, E]>
+  sort?: Ordering<E>
   resetSort?: boolean
-  format?: Expression
-  children?: (TemplateNode & { append?: string[] })[]
+  format?: E
+  children?: (TemplateNode<E> & { append?: string[] })[]
 } & (
-    { group?: Heading & { by: Expression }, drill?: never } |
-    { group?: never, drill: Heading & { path: Expression, as: string, by?: Expression } }
+    { group?: Heading<E> & { by: E }, drill?: never } |
+    { group?: never, drill: Heading<E> & { path: E, as: string, by?: E } }
   )
-export type Template = { version: 1, id: string, from: string[], root: TemplateNode, note?: string }
+export type Template<E = Expression> = { version: 1, id: string, from: string[], root: TemplateNode<E>, note?: string }
