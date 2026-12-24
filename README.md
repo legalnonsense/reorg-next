@@ -4,7 +4,7 @@ A headless TypeScript library for projecting immutable, structured records into 
 
 ## Run locally
 
-Use Node.js 26 and npm. TypeScript is the only development dependency. The compiled engine has no runtime dependencies.
+Use Node.js 26 and npm. TypeScript and the Node type declarations are development dependencies. The compiled engine has no runtime dependencies.
 
 ```sh
 npm ci
@@ -14,9 +14,40 @@ npm run demo -- examples/items.json examples/catalog.json
 npm run demo -- examples/notes.json examples/clocks.json
 ```
 
-`npm test` builds and runs the complete suite. `npm run typecheck` checks strict types without emitting files. After `npm run build` you can also run `./demo.mjs sources.json template.json`. It prints the outline on stdout and diagnostics on stderr. Exit codes are 0 for success, 1 for input or projection errors and 2 for incorrect usage.
+`npm test` builds and runs the core suite without Emacs. `npm run typecheck` checks both the platform-neutral engine and Node adapter without emitting files. After `npm run build` you can also run `./demo.mjs sources.json template.json`. It prints the outline on stdout and diagnostics on stderr. Exit codes are 0 for success, 1 for input or projection errors and 2 for incorrect usage.
 
 The [clock example](examples/clocks.json) shows two clocks under two tags. The four displayed occurrences total 180 minutes. The two distinct clocks total 90.
+
+## Read-only Org adapter
+
+Install Emacs with bundled Org and native JSON support. Run these commands from the checkout. Set `EMACS` to an absolute executable path to test another build. The compatibility test is also part of the integration suite.
+
+```sh
+npm run test:backend
+npm run test:org
+npm run demo:org -- examples/org/flat.json notes=examples/org/dates.org
+npm run demo:org -- --settings=examples/org/workflow.json examples/org/flat.json notes=examples/org/workflow.org
+npm run demo:org -- examples/org/reviews.json examples/org/list.json a=examples/org/a.org b=examples/org/b.org
+npm run bench:org
+```
+
+Pass one or more JSON templates and explicit `alias=path` arguments. The last demo projects two different views of the same two files using one isolated batch process. The date demo supplies the named `include@1` predicate for scheduled, deadline, active and range events. [Workflow settings](examples/org/workflow.json) define three TODO sequences and CATEGORY inheritance.
+
+```js
+import { readOrg } from "./dist/org/index.js"
+import { project } from "./dist/index.js"
+
+const batch = await readOrg({ notes: {
+  file: "examples/org/dates.org", settings: { inheritProperties: ["CATEGORY"] }
+} })
+const view = { version: 1, id: "titles", from: ["notes"],
+  root: { id: "all", format: ["get", "r", "title"] } }
+const leaf = project(batch.snapshots, view).tree[0].children[0]
+const target = batch.lookup(leaf.record, leaf.revision, ["events", 6, "tokens", 0, "time"])
+if (target.status === "ok") console.log(target.slices[0].toString()) // 17:00
+```
+
+`readOrg` accepts paths or per-alias objects with `file`, optional stable `key` and `settings`. Reuse the frozen `snapshots` directly with `project`. Inspect `warnings`, `backend`, `timings` and `metadata[sourceKey]` separately. Lookup accepts a field path or selected object ID and returns copies of the original byte slices. Catch `OrgError` and inspect `diagnostic` on failure. The adapter also exports `describe`. Options include `emacs`, an AbortSignal named `signal`, `maxInputBytes`, `maxReplyBytes`, `timeoutMs` and `maxSlots`. See the [Org contract, limitations and measurements](docs/ORG-ADAPTER.md).
 
 ## Public API
 
@@ -68,4 +99,4 @@ Functions receive only evaluated arguments. Null and the exported `Missing` sent
 
 ## Scope
 
-The [semantics](docs/TEMPLATE-SEMANTICS.md) and [milestone](docs/ARCHITECTURE.md#first-executable-milestone) define the contract. Tests use synthetic snapshots, including supplied calendar slots and full rebuilds after replacements. This milestone does not parse Org, generate recurrences, edit files, persist state or incrementally update a view. No legacy execution or UI is included.
+The [semantics](docs/TEMPLATE-SEMANTICS.md) and [architecture](docs/ARCHITECTURE.md) define the projection contract. Tests use synthetic data. The Org adapter reads stored dates only. Recurrence generation, editing, synchronization, persistence, legacy execution and UI remain out of scope.

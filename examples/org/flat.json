@@ -1,0 +1,16 @@
+{
+  "version":1, "id":"dates", "from":["notes"],
+  "root":{
+    "id":"flat",
+    "steps":[
+      {"id":"events","expand":["get","r","events"],"as":"event"},
+      {"id":"show","where":["call","include@1",["get","b","event","kind"]]},
+      {"id":"slots","expand":["get","b","event","slots"],"as":"slot"}
+    ],
+    "sort":[[["get","b","slot","day"],"asc"],[["get","b","slot","time"],"asc"]],
+    "format":["call","concat@1",["get","b","slot","day"],
+      ["if",["call","missing@1",["get","b","slot","time"]],"",
+        ["call","concat@1"," ",["get","b","slot","time"]]],
+      " ",["get","r","title"]]
+  }
+}

@@ -1,0 +1,22 @@
+#+TITLE: Fixture
+#+TODO: NEXT(n) WAIT(w) | CLOSED(c)
+#+FILETAGS: :all:shared:
+#+PROPERTY: TEAM Core
+#+PROPERTY: OWNER Root
+* NEXT [#A] Project :shared:work:secret:
+:PROPERTIES:
+:ID: A
+:OWNER: Ada
+:CODE: q
+:CODE+: r
+:END:
+Parent α
+*** WAIT Child :work:blue:blue:
+:PROPERTIES:
+:EMPTY:
+:END:
+Child β
+*** CLOSED Stop
+:PROPERTIES:
+:OWNER: nil
+:END:

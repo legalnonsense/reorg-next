@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { parseDocument, project, ProjectionError } from './dist/index.js'
 
-function outline(nodes, output) {
+export function outline(nodes, output) {
   for (const node of nodes) {
     const indent = '  '.repeat(node.depth - 1)
     if (node.kind === 'leaf') {

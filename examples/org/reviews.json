@@ -1,0 +1,12 @@
+{
+  "version":1, "id":"reviews", "from":["a","b"],
+  "root":{
+    "id":"root", "children":[
+      {"id":"tags","steps":[{"id":"tag","expand":["get","r","tags"],"as":"tag"}],
+       "group":{"by":["get","b","tag"],"sort":[[["get","g","tags","key"],"asc"]]},
+       "format":["get","r","orgId"]},
+      {"id":"open","steps":[{"id":"todo","where":["call","equal@1",["get","r","todo"],"TODO"]}],
+       "group":{"by":"Open"},"format":["get","r","title"]}
+    ]
+  }
+}

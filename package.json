@@ -3,12 +3,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
+    "build": "tsc && tsc -p tsconfig.org.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.org.json --noEmit",
     "test": "npm run build && node --test --test-isolation=none test/*.test.mjs",
-    "demo": "npm run build --silent && node demo.mjs"
+    "demo": "npm run build --silent && node demo.mjs",
+    "test:org": "npm run build --silent && node --test --test-isolation=none test/org/*.test.mjs",
+    "test:backend": "npm run build --silent && node --test --test-isolation=none test/org/backend.test.mjs",
+    "demo:org": "npm run build --silent && node org-demo.mjs",
+    "bench:org": "npm run build --silent && node test/org/benchmark.mjs"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "typescript": "5.9.3"
   }
 }

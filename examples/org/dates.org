@@ -1,0 +1,14 @@
+* DONE Inspect
+CLOSED: [2025-01-03 Fri 18:00] SCHEDULED: <2025-01-01 Wed> DEADLINE: <2025-01-02 Thu>
+:PROPERTIES:
+:ID: event-1
+:END:
+:LOGBOOK:
+CLOCK: [2025-01-13 Mon 10:00]--[2025-01-13 Mon 10:30] =>  0:30
+CLOCK: [2025-01-11 Sat 08:00]--[2025-01-11 Sat 09:00] =>  1:00
+:END:
+Morning <2025-01-04 Sat 09:00>
+Evening <2025-01-04 Sat 17:00>
+Visit <2025-01-05 Sun>
+History [2025-01-06 Mon]
+Trip <2025-01-07 Tue>--<2025-01-09 Thu>

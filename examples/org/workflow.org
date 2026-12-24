@@ -1,0 +1,15 @@
+* TASK Project
+:PROPERTIES:
+:CATEGORY: Applications
+:END:
+** DEADLINE Submit proposal
+DEADLINE: <2025-01-10 Fri -2d>
+** OPP_DUE New opening
+** EVENT Meeting
+** DONE Accepted
+** CANCELLED Declined
+** TODO Review
+** NEXT Check
+** DEFERRED Later
+** DELEGATED Assigned
+** WAITING Reply

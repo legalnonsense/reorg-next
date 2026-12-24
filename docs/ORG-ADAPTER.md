@@ -1,6 +1,6 @@
 # Milestone 2 · Read-only Org snapshots
 
-**Proposed for review.** Emacs is the Org backend. A local TypeScript host supplies explicitly selected inputs to an isolated Emacs process, translates the result into the [existing snapshot contract](../src/model.ts) and calls the unchanged `project` function. The deliverable for this milestone would be a repeatable read and projection of synthetic Org files. This document records the design and investigation only.
+**Implemented read-only contract.** Emacs is the Org backend. A local TypeScript host supplies explicitly selected inputs to an isolated Emacs process, translates the result into the [existing snapshot contract](../src/model.ts) and calls the unchanged `project` function. See the [commands and API](../README.md#read-only-org-adapter) and [implementation notes](#implementation-notes).
 
 Use [Architecture](ARCHITECTURE.md#identity-and-immutable-data) for ownership and provenance and [Template semantics](TEMPLATE-SEMANTICS.md#execution-order) for all view behavior. The backend choice supersedes the earlier optional-backend recommendation for Org. Other adapters and the core library still run without Emacs.
 
@@ -56,7 +56,7 @@ Use validated data settings per file. Clear them between buffers. Reject unknown
 | `inheritProperties` | `[]`. Allow a list of ordinary property names or `true` for all ordinary names. Bind `org-use-property-inheritance` and use selective lookup. Never inherit identity fields, planning, clocks or TODO. Honor `#+PROPERTY` under this policy. |
 | `logDrawer` | `"LOGBOOK"`. Use the configured drawer name to identify log context or `false` for inline logs. Recognize native clocks wherever Org reports them. State recognition below also covers standard inline entries. |
 
-Pin the first tested profile to the versions above. Record both versions and the reader/schema build in each result. Qualify other versions by running the native fixtures, particularly the parser entry points below. Return an unsupported-backend diagnostic for an unqualified combination.
+The first verified profile is Emacs 29.4.50 with Org 9.6.15. Per the implementation decision, check capabilities and wire compatibility at runtime without an exact build allowlist. Record both versions and the reader/schema build in each result. Run `EMACS=/absolute/path/to/emacs npm run test:backend` to check another executable against real native fixtures, then run the full integration suite with that executable. Missing or incompatible backends fail explicitly.
 
 ## JSON protocol v1
 
@@ -188,7 +188,7 @@ A `where` on `r.todo` before the first expansion acts on the whole heading. Afte
 
 ## Executable acceptance plan
 
-These are tests to build **after approval**. Add one integration command, proposed `npm run test:org`, using the existing Node test runner and real isolated Emacs. Missing or incompatible Emacs must fail this command explicitly. Keep the core tests runnable without Emacs. For each success case, capture input bytes, read through the actual JSON channel, validate and deep-freeze snapshots, call `project`, inspect leaves and summaries, repeat with a fresh process and require equal results. Assert unchanged input bytes, no added IDs, backups, lock files or writes to Org registries. Use separately constructed fixture variants, never edits to a source.
+Run `npm run test:org` for the [integration suite](../test/org) with the Node test runner and real isolated Emacs. The core tests remain runnable without Emacs. Capture input bytes, read through the actual JSON channel, validate and deep-freeze snapshots, call `project`, inspect leaves and summaries, repeat with a fresh process and require equal results. Assert unchanged input bytes, no added IDs, backups, lock files or writes to Org registries. Use separately constructed fixture variants, never edits to a source.
 
 ### D · Dates, clocks and identity
 
@@ -261,8 +261,26 @@ Child β
 - Use UTF-8 `"* α😀\r\nX <2025-01-04 Sat 17:00>  Q"` without final newline. The normalized buffer token starts at Emacs position 8. Require original byte spans `[12,34)` and `[28,33)` for the token and time. Exclude both trailing spaces. With BOM add three to each boundary. Test mixed line endings and invalid UTF-8 separately.
 - Verify nested transport values including `[null,false,[],{},{"items":[1,"α😀"]}]`, empty files, cancellation, oversize ranges, malformed replies, repeated keys and unexpected process death. Require located diagnostics where possible and no partial result. Include inert file-local eval and Babel sentinels, a guarded SETUPFILE reference and a second file in the same request. Assert zero executions or external reads and deterministic failure for forbidden setup.
 
-## Review decisions and stopping point
+## Implementation notes
 
-The proposed defaults needing review are **physical source order** for events, **stored dates only** for repeaters and warnings, and **reported clock minutes first** with explicitly flagged civil fallback. Confirm whether any custom state-log format or non-UTF-8 encoding is essential for this milestone. The initial profile preserves unknown log stamps without guessing transitions and rejects unsupported encodings before parsing.
+- [The reader](../src/org/reader.el) emits native data in physical order. [The Node host](../src/org/wire.ts) reads only caller-specified files and sends normalized text. It uses a private working directory and home, discards stderr and accepts one framed result. Its time limit covers the child process. Reply size is enforced while reading stdout. The two extra v1 success fields `parseMs` and `readerMs` are measurements excluded from revision identity, snapshots and metadata.
+- [Normalization](../src/org/normalize.ts) validates field paths, owners, original byte slices and temporal bounds, then derives civil slots and attaches origins. The host keeps original bytes private. File-local revisions include the raw byte digest, normalized settings and parser versions. Reading again always makes a fresh batch. An unsaved editor buffer is outside this contract.
+- [The workflow fixture](../examples/org/workflow.json) permits a shared DONE state across three sequences. CATEGORY uses explicit drawer and file declarations under the inheritance setting. This avoids synthesizing a category from a temporary buffer name. The DEADLINE heading's keyword and planning token have separate paths and spans.
+- The profile accepts simple data-only settings, single-character priority triples, and native file directives. Standard state lines are recognized in ordinary logs and drawers. Nonstandard text retains parsed stamps. Unknown cookie syntax retains raw text with a diagnostic. Malformed clock totals keep their source evidence, civil calculation when available and unknown aggregate minutes. Leap days use Gregorian calendar arithmetic. Civil minutes cannot infer DST changes.
+- The reader deliberately rejects lines matching a SETUPFILE directive before mode initialization, even in a literal example. Use a trusted Emacs installation. A private process and disabled document actions do not provide OS-level sandboxing. No claim is made about other Emacs builds until tested. The host accepts UTF-8 with LF or CRLF only. ID-less headings and temporal object IDs have revision-local identity.
 
 Stop at read-only snapshots, origin lookup against retained data and full projections. Agenda recurrence and completion behavior from [D](BEHAVIOR.md#repetition-is-separate-from-display), live buffers, edits and undo from [E](BEHAVIOR.md#e-two-files-one-edit), synchronization, persistent storage and UI remain outside this milestone.
+
+### End-to-end measurements
+
+Run `npm run bench:org` to reproduce one pass. On this Linux host with Node 26.15.0, Emacs 29.4.50 and Org 9.6.15, each sample launched a fresh process and read a generated UTF-8 file with one TODO, two tags, one scheduled date and a short Unicode body per heading. The view expands events and slots, sorts by day and formats the title. Each run checked the heading and leaf counts. File generation, compilation, printing and assertions are outside the timed interval. The benchmark allows 180 seconds for the child. The normal limit is 30 seconds.
+
+Median milliseconds across three passes, rounded independently.
+
+| Headings | Read and decode | Org parse | Emacs setup and extraction | Process and transport | JSON decode and key checks | Normalize and freeze | Projection | Total | Total range |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 4.0 | 13.7 | 435.0 | 228.0 | 8.6 | 14.7 | 18.6 | 733.0 | 720–755 |
+| 1,000 | 4.9 | 160.5 | 830.2 | 301.1 | 86.7 | 94.8 | 129.8 | 1,604.7 | 1,596–1,651 |
+| 10,000 | 29.6 | 1,434.6 | 6,202.7 | 6,643.8 | 491.4 | 731.4 | 1,035.2 | 16,578.1 | 16,519–16,635 |
+
+Org parse measures only `org-element-parse-buffer`. Emacs setup and extraction include mode initialization, tree traversal and creation of structured objects. Process and transport is the remaining wall time around that Emacs work, including startup, JSON serialization, pipes and cleanup. It cannot isolate pipe throughput. At 10,000 headings, 628,890 input bytes produced about 16.95 MB of JSON. A second template on retained snapshots pays only its own projection cost. These figures describe this workload. More clocks, nested properties, long ranges or extra expansion axes change the work and can hit independent limits.

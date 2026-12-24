@@ -1,0 +1,8 @@
+{
+  "todoSequences": [
+    {"open":["OPP_DUE","DEADLINE"],"done":["DONE"]},
+    {"open":["EVENT"],"done":["DONE","CANCELLED"]},
+    {"open":["TASK","TODO","NEXT","DEFERRED","DELEGATED","WAITING"],"done":["DONE"]}
+  ],
+  "inheritProperties":["CATEGORY"]
+}

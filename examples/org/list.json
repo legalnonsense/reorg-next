@@ -1,0 +1,4 @@
+{
+  "version":1,"id":"list","from":["a","b"],
+  "root":{"id":"list","format":["call","concat@1",["get","meta","source"]," · ",["get","r","title"]]}
+}
