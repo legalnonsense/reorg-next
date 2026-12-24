@@ -1,0 +1,10 @@
+(view index
+  (param separator String)
+  (from ["studio" "events"])
+  (expand tag (if (missing? .localTags.0) ["untagged"] .localTags))
+  (drill trail path .outlinePath (upper segment))
+  (order key)
+  (branch
+    (scope tags)
+    (format (concat .title (if (missing? separator) "    ·    " separator)
+                    route.1 " #" (text history.0.ordinal) "   " tag))))

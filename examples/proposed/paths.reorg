@@ -1,0 +1,16 @@
+(view paths
+  (from ["studio" "events"])
+  (where (not (missing? .todo)))
+  (group category .properties.CATEGORY)
+  (order key)
+  (format (concat .todo "    " .title))
+  (branch
+    (group source meta.source)
+    (hide)
+    (order key)
+    (branch
+      (drill trail path .outlinePath)
+      (branch
+        (expand tag .localTags)
+        (group tags tag)
+        (order key)))))

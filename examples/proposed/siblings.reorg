@@ -1,0 +1,12 @@
+(view priorities
+  (from ["queue"])
+  (sort .rank)
+  (format .title)
+  (branch
+    (group states .state)
+    (order (rank ["Wait" "New"] key))
+    (sort .title))
+  (section hot "Hot"
+    (where .hot)
+    (sort (desc .title))
+    (format (upper .title))))

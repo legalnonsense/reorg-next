@@ -1,0 +1,11 @@
+(view work
+  (from ["work"])
+  (section matrix "People and tags"
+    (expand person .people)
+    (expand tag .tags)
+    (sort person tag)
+    (format (concat person "/" tag)))
+  (section schedule "Dates"
+    (expand date .dates)
+    (sort date)
+    (format (concat date "  " .title))))

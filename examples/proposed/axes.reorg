@@ -1,0 +1,9 @@
+(view assignments
+  (from ["work"])
+  (expand person .people)
+  (expand tag .tags)
+  (expand date .dates)
+  (measure assignments (count rows))
+  (measure tasks (count records))
+  (sort date person tag)
+  (format (concat date "/" person "/" tag)))

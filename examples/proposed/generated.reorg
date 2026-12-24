@@ -1,0 +1,15 @@
+(view queues
+  (use studio-tools as tools)
+  (param states Strings ["NEXT" "WAITING" "TODO"])
+  (defbranch queue [status]
+    (section bucket (line status " · " (text total.n))
+      (where (= .todo status))
+      (measure n (count records))
+      (branch
+        (group category .properties.CATEGORY)
+        (order key))))
+  (from ["studio" "events"])
+  (sort .title)
+  (format (tools/task-row record))
+  (each-branch [status states] status
+    (mount queue status)))

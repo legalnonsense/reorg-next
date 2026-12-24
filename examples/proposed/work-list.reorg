@@ -1,0 +1,16 @@
+(view desk
+  (use studio-tools as tools)
+  (style alert :tone danger :weight bold)
+  (defn waiting? [task] (= task.todo "WAITING"))
+  (from ["studio" "events"])
+  (where (not (missing? .todo)))
+  (format (tools/task-row record))
+  (branch
+    (group status .todo)
+    (order (using tools/status-order key))
+    (sort .title))
+  (section blocked "Follow up"
+    (where (waiting? record))
+    (sort .properties.CATEGORY .title)
+    (format (lines (tools/task-row record)
+                   (line (span alert "Waiting") "  " (join ", " .localTags))))))

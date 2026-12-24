@@ -1,0 +1,83 @@
+{
+  "view": "agenda-cases",
+  "files": [["a","Acme, East.org"],["b","Beta.org"],["x","Paused.org"]],
+  "settings": "../../org/workflow.json",
+  "today": "2025-01-10",
+  "zone": "UTC",
+  "params": {"date":"2025-01-06"},
+  "selectedSources": ["a","b"],
+  "tree": [
+    ["Monday, Jan.  6, 2025", [
+      ["--DEADLINES--", ["A1","A6","B1"]],
+      ["--SCHEDULE--", ["A2","A5","B6","B1","A1"]],
+      ["--TASKS TODAY--", ["A1","A3","A7","A5","A4","B2","B1","B6"]],
+      ["--CARRIED OVER--", ["A1","A2","B2","B6"]]
+    ]],
+    ["Alpha", [
+      ["—TASKS—", ["A1","A3","A11","A2"]],
+      ["—CALENDAR—", ["A4","A6","A5"]],
+      ["—ARCHIVE—", ["A7","A9","A8"]]
+    ]],
+    ["beta", [
+      ["—TASKS—", ["B2","B3"]],
+      ["—CALENDAR—", ["B1"]],
+      ["—ARCHIVE—", ["B4","B5","B6"]]
+    ]]
+  ],
+  "leaves": 36,
+  "strikeInTasksToday": ["A7","B6"],
+  "scheduleTimes": ["10:30am","11:00am","8:00am","3:00pm","2:00pm"],
+  "archiveDateDays": ["06","05","04","02","08","06"],
+  "leafText": [
+    "↗ Acme                Send packet                                       ",
+    "→ Acme                Review offer                                      ",
+    "→ Beta                Public talk                                       ",
+    "10:30am................Confirm room Acme              ",
+    "11:00am................File brief Acme              ",
+    "8:00am.................Cancelled today Beta              ",
+    "3:00pm.................Public talk Beta              ",
+    "2:00pm.................Send packet Acme              ",
+    "↗ Acme                Send packet                                       ",
+    "↗ Acme                Await reply                                       ",
+    "↗ Acme                Completed                                         ",
+    "→ Acme                File brief                                        ",
+    "↘ Acme                Exhibition                                        ",
+    "↗ Beta                Backlog                                           ",
+    "→ Beta                Public talk                                       ",
+    "→ Beta                Cancelled today                                   ",
+    "↗ Acme                Send packet                                       ",
+    "→ Acme                Confirm room                                      ",
+    "↗ Beta.org            Backlog                                           ",
+    "→ Beta.org            Cancelled today                                   ",
+    "↗    TASK           Send packet.......................................Mon, Jan 06, 2025 at 8:00AM        ",
+    "↗    WAITING        Await reply                                   ",
+    "→    TASK           Renew permit......................................Sun, Jan 12, 2025                  ",
+    "→    DELEGATED      Confirm room......................................Mon, Jan 06, 2025 at 10:30AM       ",
+    "↘    EVENT          Exhibition........................................Sun, Jan 05, 2025                  ",
+    "→    OPP_DUE        Review offer......................................Mon, Jan 06, 2025                  ",
+    "→    DEADLINE       File brief........................................Mon, Jan 06, 2025 at 11:00AM       ",
+    "Jan  6, 2025        Completed                                         ",
+    "Jan  5, 2025        Cancelled meeting                                 ",
+    "Jan  4, 2025        Archived task with an exceptionally long hea...   ",
+    "↗    TASK           Backlog...........................................Fri, Jan 03, 2025                  ",
+    "→    WAITING        Follow up.........................................Sat, Jan 04, 2025                  ",
+    "→    EVENT          Public talk.......................................Mon, Jan 06, 2025 at 3:00PM        ",
+    "Jan  2, 2025        Filed                                             ",
+    "Jan  8, 2025        Signed                                            ",
+    "Jan  6, 2025        Cancelled today                                   "
+  ],
+  "variants": [
+    {"params":{"hide-archives":true},"omit":"—ARCHIVE—","leaves":30},
+    {"params":{"scheduled-field":true,"clock-field":true},
+     "due":["A1","A2","A6","B1"],"alphaArchive":["A7","A9","A8","A12"],
+     "clockSuffix":{"A7":"0:45"},"leaves":38},
+    {"key":"B","replaceFirst":["Sunday, Jan.  5, 2025",[
+      ["--TASKS TODAY--",["A1","A3","A4","B2"]],
+      ["--CARRIED OVER--",["A1","A2","B2"]]
+    ]],"leaves":23},
+    {"key":"F","replaceFirst":["Tuesday, Jan.  7, 2025",[
+      ["--TASKS TODAY--",["A1","A3","A4","B2"]],
+      ["--CARRIED OVER--",["A1","A2","B2"]]
+    ]],"leaves":23}
+  ]
+}

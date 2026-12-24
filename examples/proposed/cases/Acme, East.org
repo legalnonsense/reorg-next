@@ -1,0 +1,72 @@
+#+PROPERTY: STATUS active
+#+CATEGORY: Alpha
+* TASK [#A] Send packet
+DEADLINE: <2025-01-06 Mon 08:00> SCHEDULED: <2025-01-05 Sun>
+:PROPERTIES:
+:ID: A1
+:END:
+Calls <2025-01-06 Mon 14:00> and <2025-01-06 Mon 09:00>.
+Return <2025-01-10 Fri 12:00>.
+* DELEGATED [#B] Confirm room
+SCHEDULED: <2025-01-06 Mon 10:30>
+:PROPERTIES:
+:ID: A2
+:END:
+* WAITING [#A] Await reply
+:PROPERTIES:
+:ID: A3
+:END:
+* EVENT [#C] Exhibition
+:PROPERTIES:
+:ID: A4
+:END:
+<2025-01-05 Sun>--<2025-01-07 Tue>
+* DEADLINE [#B] File brief
+:PROPERTIES:
+:ID: A5
+:END:
+<2025-01-06 Mon 11:00>
+* OPP_DUE [#B] Review offer
+SCHEDULED: <2025-01-06 Mon> DEADLINE: <2025-01-06 Mon>
+:PROPERTIES:
+:ID: A6
+:END:
+* DONE [#A] Completed
+CLOSED: [2025-01-06 Mon 18:00]
+:PROPERTIES:
+:ID: A7
+:END:
+:LOGBOOK:
+CLOCK: [2025-01-03 Fri 08:00]--[2025-01-03 Fri 08:45] =>  0:45
+:END:
+Recorded [2025-01-03 Fri].
+* TASK [#A] Archived task with an exceptionally long heading for truncation :ARCHIVE:
+:PROPERTIES:
+:ID: A8
+:END:
+[2025-01-04 Sat]--[2025-01-05 Sun]
+* CANCELLED [#B] Cancelled meeting
+CLOSED: [2025-01-05 Sun 16:00]
+:PROPERTIES:
+:ID: A9
+:END:
+* TODO [#A] Unlisted
+:PROPERTIES:
+:ID: A10
+:END:
+<2025-01-06 Mon 16:00>
+* TASK Renew permit
+DEADLINE: <2025-01-12 Sun>
+:PROPERTIES:
+:ID: A11
+:END:
+Old note <2025-01-02 Thu>.
+* DONE Scheduled only
+SCHEDULED: <2025-01-06 Mon>
+:PROPERTIES:
+:ID: A12
+:END:
+* TASK [#A] No archive evidence :ARCHIVE:
+:PROPERTIES:
+:ID: A13
+:END:

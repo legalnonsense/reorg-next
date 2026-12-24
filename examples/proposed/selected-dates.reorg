@@ -1,0 +1,13 @@
+(view selected-dates
+  (use studio-tools as tools)
+  (from ["notes"])
+  (compute [planned (filter tools/planned? .events)
+            slots (flat-map (fn [e] e.slots) planned)
+            earliest (first (sort-by (fn [s] s.day) slots))])
+  (where (not (missing? earliest)))
+  (format (tools/stamp earliest))
+  (section first-date "Earliest stored day per record")
+  (section all-dates "Every stored agenda slot"
+    (expand selected slots)
+    (sort selected.day selected.time)
+    (format (tools/stamp selected))))

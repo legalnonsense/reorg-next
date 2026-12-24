@@ -1,0 +1,5 @@
+(view tasks
+  (from ["studio" "events"])
+  (where (= .todoType "todo"))
+  (sort .title)
+  (format .title))

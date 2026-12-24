@@ -1,0 +1,14 @@
+(view category
+  (from ["studio" "events"])
+  (where (not (missing? .todo)))
+  (group category .properties.CATEGORY)
+  (measure n (count rows))
+  (order key)
+  (heading (concat key "   ·   " (text total.n)))
+  (sort .title)
+  (format .title)
+  (branch
+    (group status .todo)
+    (measure n (count rows))
+    (order key)
+    (heading (concat key "   ·   " (text total.n)))))

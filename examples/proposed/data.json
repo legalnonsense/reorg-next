@@ -1,0 +1,28 @@
+{
+  "work": {
+    "adapter": "memory", "key": "assignments", "revision": "1",
+    "records": [
+      {"id": "P", "fields": {"people": ["Bo","Ada"], "tags": ["z","a","m"],
+        "dates": ["2025-01-05","2025-01-04"], "points": 5, "title": "Review"}}
+    ]
+  },
+  "routes": {
+    "adapter": "memory", "key": "trails", "revision": "1",
+    "records": [
+      {"id": "p", "fields": {"path": ["A","B","C"], "kind": "red"}},
+      {"id": "q", "fields": {"path": ["A","B"], "kind": "blue"}},
+      {"id": "r", "fields": {"path": ["A"], "kind": "red"}},
+      {"id": "s", "fields": {"path": [], "kind": "blue"}}
+    ]
+  },
+  "queue": {
+    "adapter": "memory", "key": "queue", "revision": "1",
+    "records": [
+      {"id": 1, "fields": {"state":"New", "rank":2, "title":"aa", "hot":true}},
+      {"id": 2, "fields": {"state":"Wait", "rank":1, "title":"zz", "hot":true}},
+      {"id": 3, "fields": {"state":"New", "rank":1, "title":"cc"}},
+      {"id": 4, "fields": {"state":"New", "rank":1, "title":"bb"}},
+      {"id": 5, "fields": {"rank":1, "title":"dd", "hot":true}}
+    ]
+  }
+}

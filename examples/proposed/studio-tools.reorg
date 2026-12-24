@@ -1,0 +1,22 @@
+(library studio-tools
+  (export planned? stamp status-order task-row)
+
+  (defn planned? [event]
+    "Keep stored agenda points and active ranges."
+    (in? event.kind ["scheduled" "deadline" "active" "range"]))
+
+  (defn stamp [slot]
+    "Display the selected day and its own time."
+    (concat slot.day " " (coalesce slot.time "—")))
+
+  (defn status-order [a b]
+    "Rank known states first and alphabetize the remainder."
+    (let [states ["NEXT" "TODO" "WAITING" "DONE"]
+          result (compare (rank states a) (rank states b))]
+      (if (= result 0) (compare a b) result)))
+
+  (defn task-row [task]
+    (row
+      (cell 10 left clip (span (if (= task.todo "NEXT") emphasis muted) task.todo))
+      (cell 14 right ellipsis task.properties.CATEGORY)
+      (cell (flex 1 10) left ellipsis task.title))))

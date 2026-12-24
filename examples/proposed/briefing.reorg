@@ -1,0 +1,18 @@
+(view briefing
+  (from ["studio"])
+  (sort .title)
+  (branch
+    (where (= .todo "WAITING"))
+    (group blocked "Waiting for replies")
+    (format .title))
+  (branch
+    (append ["events"])
+    (where (= .todo "NEXT"))
+    (compute [line-text (concat prefix .title)
+              prefix (if (= meta.source "events") "Public   ·   " "Studio   ·   ")])
+    (group next "Next actions")
+    (measure tasks (count records))
+    (heading (concat key "   ·   " (text total.tasks)))
+    (reset-sort)
+    (sort line-text)
+    (format line-text)))

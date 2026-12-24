@@ -1,0 +1,154 @@
+(view agenda-cases
+  ; Source and placement are requests to the authorized host.
+  (prefer side)
+  (observe capture)
+  (param hide-archives Bool false)
+  (param date Date (today))
+  (param files Sources (sources "org"))
+  ; The two unprefixed field registrations are commented out in the reference.
+  (param scheduled-field Bool false)
+  (param clock-field Bool false)
+  (state now Date date)
+  (def real-today (today))
+  (def week-ago (add-days now -7)) ; Unused in the original, no seven-day cutoff.
+  (def daily-states ["TASK" "DELEGATED" "EVENT" "OPP_DUE" "WAITING" "DEADLINE"])
+  (def task-states ["TASK" "DELEGATED" "WAITING"])
+  (def calendar-states ["EVENT" "DEADLINE" "OPP_DUE"])
+  (def carry-exclusions ["EVENT" "DEADLINE" "OPP_DUE" "WAITING" "DONE"])
+  (style date-title :scale 1.5)
+  (style tag :tone accent)
+  (style todo-face :weight bold :tone accent)
+  (style finished :strike true)
+  (command backward "Previous day" (set now (add-days now -1)))
+  (command forward "Next day" (set now (add-days now 1)))
+
+  (defn active-file? [alias]
+    (let [info (source-info alias)]
+      (and (= info.adapter "org") (= info.properties.STATUS "active"))))
+  (defn before-comma [s] (first (split s ",")))
+  (defn nonempty-part [s] (coalesce (find (fn [x] (!= x "")) (split s ",")) ""))
+  (defn arrow [p]
+    (if (= p "A") "↗" (if (= p "B") "→" (if (= p "C") "↘" "  "))))
+  (defn ci [s] (lower (coalesce s "")))
+  (defn task-text [p name title]
+    (concat (arrow p) " " (pad-right name 20) (pad-right title 50)))
+
+  ; Planning, ordinary one-token stamps and pairs are different selectors.
+  (defn planning [events role]
+    (let [event (find (fn [e] (= e.kind role)) events)] event.tokens.0))
+  (defn ordinary? [e]
+    (and (!= e.context.place "planning") (not (in? e.kind ["clock" "diary"]))))
+  (defn matches? [e active pair]
+    (and (ordinary? e) (= e.tokens.0.active active) (= (= e.form "pair") pair)))
+  (defn singles [events active]
+    (map (fn [e] e.tokens.0) (filter (fn [e] (matches? e active false)) events)))
+  (defn pairs [events active]
+    (filter (fn [e] (matches? e active true)) events))
+  (defn raw [token]
+    (if (missing? token) missing (slice token.raw 1 (- (length token.raw) 1))))
+  (defn on-day? [token d] (= token.day d))
+  (defn timed-now? [token]
+    (and (on-day? token now) (not (missing? token.time))))
+  (defn one [token] (if (missing? token) [] [token]))
+  (defn agenda-key [candidates range-days]
+    (let [texts (join-lists (map raw candidates) range-days)]
+      (ci (find (fn [s] (starts? s real-today)) texts))))
+  (defn long-date [token]
+    (if (missing? token) ""
+        (concat (format-date token.day "%a, %b %d, %Y")
+                (if (missing? token.time) ""
+                    (concat " at " (format-time token.time "%-l:%M%p"))))))
+  (defn clock-label [events]
+    (if clock-field
+        (let [clocks (filter (fn [e] (= e.kind "clock")) events)
+              mins (fold (fn [n e] (+ n (coalesce e.minutes 0))) 0 clocks)
+              part (mod mins 60)]
+          (if (= mins 0) ""
+              (concat (text (/ (- mins part) 60)) ":" (pad-left (text part) 2 "0"))))
+        ""))
+
+  (from (filter active-file? files))
+  (compute [info (source-info meta.source)
+            filename info.name
+            stem (sans-extension filename)
+            short (before-comma stem)
+            category-name (coalesce .properties.CATEGORY info.properties.CATEGORY stem)
+            priority .effectivePriority
+            done (= .todoType "done")
+            deadline (planning .events "deadline")
+            planned (planning .events "scheduled")
+            scheduled (if scheduled-field planned missing)
+            closed (planning .events "closed")
+            active (singles .events true)
+            inactive (singles .events false)
+            ranges (pairs .events true)
+            past-ranges (pairs .events false)
+            active-first (first active)
+            inactive-first (coalesce (first inactive) past-ranges.0.tokens.0)
+            range-first ranges.0.tokens.0
+            single (coalesce deadline active-first planned)])
+
+  (branch
+    (where (and (not .archived)
+                (or (in? .todo daily-states) (and done (on-day? closed now)))))
+    (compute [candidates (join-lists active (one deadline) (one planned))
+              range-days (flat-map (fn [e] (map (fn [slot] slot.day) e.slots)) ranges)
+              timed (find timed-now? candidates)])
+    (group daily now)
+    (keep-empty)
+    (heading (span date-title (format-date key "%A, %b. %e, %Y")))
+    (bind-heading "B" backward)
+    (bind-heading "F" forward)
+
+    (section due "--DEADLINES--"
+      (where (or (on-day? deadline now) (on-day? scheduled now)))
+      (format (task-text priority short .title)))
+
+    (section schedule "--SCHEDULE--"
+      (where (not (missing? timed)))
+      (sort (agenda-key candidates range-days))
+      (format (line (pad-right (lower (format-time timed.time "%-l:%M%p")) 23 ".")
+                    .title " " (span tag (pad-right (nonempty-part stem) 18)))))
+
+    (section tasks-today "--TASKS TODAY--"
+      (where (and (not .archived)
+                  (or (any? (fn [t] (on-day? t now)) active)
+                      (in? now range-days) (= priority "A"))))
+      (sort (ci filename) (ci priority))
+      (format (span (if done finished normal) (task-text priority short .title))))
+
+    (section carry "--CARRIED OVER--"
+      (where (and (not (missing? single)) (< (raw single) real-today)
+                  (not (missing? .todo)) (not .archived)
+                  (not (in? .todo carry-exclusions))))
+      (sort (ci filename) (ci priority))
+      (format (task-text priority (before-comma filename) .title))))
+
+  (branch
+    (group category category-name)
+    (keep-empty)
+    (order (ci key))
+    (format (let [stamp (coalesce single range-first)]
+              (line (pad-right (arrow priority) 5)
+                    (span todo-face (pad-right (coalesce .todo "") 15))
+                    (if (missing? stamp) .title (pad-right .title 50 "."))
+                    (pad-right (long-date stamp) 35))))
+
+    (section tasks "—TASKS—"
+      (where (and (in? .todo task-states) (not .archived)))
+      (sort (ci priority) (rank task-states .todo)))
+
+    (section calendar "—CALENDAR—"
+      (where (and (in? .todo calendar-states) (not .archived)))
+      (sort (ci (raw single))))
+
+    (section archive "—ARCHIVE—"
+      (where (and (not hide-archives)
+                  (or .archived (= .todo "DONE") (= .todo "CANCELLED"))
+                  (not (missing? (coalesce closed active-first deadline scheduled inactive-first)))))
+      (compute [shown (coalesce closed active-first deadline inactive-first)
+                ordered (coalesce closed deadline active-first (first inactive))])
+      (sort (desc (ci (raw ordered))))
+      (format (line (pad-right (if (missing? shown) " " (format-date shown.day "%b %e, %Y")) 20)
+                    (pad-right (truncate .title 47 "...") 50)
+                    (clock-label .events))))))

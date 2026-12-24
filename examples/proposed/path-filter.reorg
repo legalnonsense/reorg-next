@@ -1,0 +1,7 @@
+(view deep
+  (defn deep-kind [prefix kind]
+    (if (>= (length prefix) 2) (upper kind) missing))
+  (from ["routes"])
+  (drill trail prefix .path)
+  (format (text meta.id))
+  (branch (group kind (deep-kind prefix .kind))))
