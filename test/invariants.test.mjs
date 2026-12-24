@@ -99,6 +99,57 @@ test('work budget includes intermediate seeds, empty roots and drill depth bound
   bad(() => view(input, root, { cancelled: () => true }), 'CANCELLED')
 })
 
+test('sibling output can exceed the work budget, and drill depth includes the root', () => {
+  const input = [record('P', { xs: ['a', 'b'] })]
+  const root = { steps: [expand('x', r('xs'))], children: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }
+  const rows = leaves(view(input, root, { maxRows: 3 }).tree)
+  assert.equal(rows.length, 6)
+  assert.equal(new Set(rows.map(row => row.id)).size, 6)
+  bad(() => view(input, root, { maxRows: 2 }), 'ROW_LIMIT')
+  const drill = n => view([record('P', { path: Array(n).fill('same') })],
+    { drill: { as: 'path', path: r('path') } })
+  const [leaf] = leaves(drill(63).tree)
+  assert.equal(leaf.depth, 64)
+  assert.equal(leaf.history.length, 63)
+  bad(() => drill(64), 'DEPTH_LIMIT', { path: ['root', 'drill'] })
+})
+
+test('cancellation during final formatting discards the projection and allows a clean rerun', () => {
+  const input = [record('P', { xs: ['one', 'two'] })]
+  const root = { steps: [expand('x', r('xs'))], format: call('observe', b('x')) }
+  let seen = false
+  const functions = { 'observe@1': {
+    args: ['string'], returns: 'string', run: text => { seen = true; return text }
+  } }
+  bad(() => view(input, root, { functions, cancelled: () => seen }), 'CANCELLED')
+  assert.equal(seen, true)
+  assert.deepEqual(lines(view(input, root, { functions }).tree), ['one', 'two'])
+})
+
+test('a hidden heading promotes duplicate-looking leaves without losing their group or identity', () => {
+  const input = Array.from({ length: 200 }, (_, i) => record(i + 1, { xs: ['same', 'same'] }))
+  const run = (show, format, ...steps) => view(input, {
+    steps: [expand('x', r('xs')), ...steps], group: { by: get('meta', 'id'), show }, format
+  }).tree
+  const shown = run(true, b('x')), hidden = run(false, 'changed')
+  assert.equal(shown.length, 200)
+  assert.ok(hidden.every(group => !group.show))
+  const before = leaves(shown), after = leaves(hidden)
+  assert.equal(new Set(before.map(row => row.id)).size, 400)
+  assert.deepEqual(after.map(row => row.id), before.map(row => row.id))
+  const selected = after[199]
+  assert.equal(selected.depth, 1)
+  assert.equal(selected.groups.root.key, 100)
+  assert.equal(selected.history[0].index, 1)
+  assert.equal(selected.text, 'changed')
+  const filtered = run(true, 'changed', { id: 'onlyFirstAt100', where: [
+    'if', call('equal', get('meta', 'id'), 100), call('equal', get('history', 0, 'index'), 0), true
+  ] })
+  assert.equal(filtered[99].id, shown[99].id)
+  assert.deepEqual(filtered[99].children.map(row => row.id), [before[198].id])
+  assert.equal(leaves(filtered).length, 399)
+})
+
 test('drill stops at null, never calls key at exhaustion and warns on unreachable suffix', () => {
   const source = [record('a', { path: ['x', null, 'y'] }), record('b', { path: [] })]
   const result = view(source, { drill: { path: r('path'), as: 'parts', by: call('upper', get('segment')) } })

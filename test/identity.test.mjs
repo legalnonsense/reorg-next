@@ -12,6 +12,23 @@ const save = expr => ({ id: 'save', compute: { saved: expr } })
 const replay = expand('entry', c('saved'))
 const count = { unique: ['count', ['object', 'entry']], rows: ['count', 'occurrence'] }
 
+test('an edited derived collection can change the value at the same producer position', () => {
+  const input = [record('P', {})]
+  const run = (items, expr) => leaves(view(input, {
+    steps: [expand('item', expr ?? ['lit', items])], format: b('item')
+  }, { params: { items } }).tree)
+  for (const expr of [undefined, get('param', 'items')]) {
+    const [before] = run(['red', 'blue'], expr)
+    const [after] = run(['blue', 'red'], expr)
+    assert.deepEqual(before.record, after.record)
+    assert.equal(before.revision, after.revision)
+    assert.equal(before.history[0].index, after.history[0].index)
+    assert.equal(after.history[0].origin, undefined)
+    assert.deepEqual([before.bindings.item, after.bindings.item], ['red', 'blue'])
+    assert.deepEqual([before.text, after.text], ['red', 'blue'])
+  }
+})
+
 test('saved history counts the same 45-minute entry once across two tags', () => {
   const minutes = b('entry', 'value', 'minutes')
   const root = {

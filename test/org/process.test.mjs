@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { project } from '../../dist/index.js'
 import { read, path, json, errorCode, samples } from './support.mjs'
-import { lines } from '../helpers.mjs'
+import { bad, expand, leaves, lines, r, template } from '../helpers.mjs'
 
 function workspace(t) {
   const dir=mkdtempSync(join(tmpdir(),'reorg-proc-'))
@@ -26,11 +26,27 @@ test('one isolated batch for multiple files and many template evaluations',async
     const child=require('node:child_process').spawnSync(${JSON.stringify(process.env.EMACS??'emacs')},process.argv.slice(2),{stdio:'inherit'})
     process.exit(child.status??1)
   `)
-  const {snapshots}=await read({a:path('a.org'),b:path('b.org')},{emacs})
-  for (let i=0;i<3;i++) {
-    assert.deepEqual(lines(project(snapshots,json('list.json')).tree),['a · Review','b · Review'])
-    assert.equal(lines(project(snapshots,json('reviews.json')).tree).length,3)
+  const {snapshots}=await read({a:path('a.org'),b:path('b.org'),notes:path('dates.org'),again:path('a.org')},{emacs})
+  const copied=structuredClone(snapshots)
+  assert.equal(copied.a,copied.again)
+  assert.notEqual(copied.a,snapshots.a)
+  const reviews=json('reviews.json')
+  const expected=project(snapshots,reviews)
+  assert.deepEqual(lines(expected.tree),[['blue','A','B'],['red','A','B'],['Open','Review','Review']])
+  for (const sources of [snapshots,copied,snapshots,copied]) {
+    assert.deepEqual(lines(project(sources,json('list.json')).tree),['a · Review','b · Review'])
+    assert.deepEqual(project(sources,reviews),expected)
   }
+  const hidden=structuredClone(reviews)
+  hidden.root.children[0].group.show=false
+  const {tree}=project(copied,hidden)
+  assert.deepEqual(lines(tree),['A','B','A','B',['Open','Review','Review']])
+  const rows=leaves(tree)
+  assert.deepEqual(rows.map(row=>row.id),leaves(expected.tree).map(row=>row.id))
+  assert.deepEqual(rows.slice(0,4).map(row=>row.groups.tags.key),['blue','blue','red','red'])
+  assert.deepEqual(rows.slice(-2).map(row=>row.record[1]),[snapshots.a.key,snapshots.b.key])
+  bad(()=>project(copied,{...reviews,from:['missing']}),'SOURCE',{path:['from']})
+  assert.deepEqual(copied,snapshots)
   const call=JSON.parse(readFileSync(calls,'utf8'))
   assert.deepEqual(call.args.slice(0,3),['-Q','--batch','-l'])
   assert.equal(call.args.length,4)
@@ -38,6 +54,41 @@ test('one isolated batch for multiple files and many template evaluations',async
   assert.equal(call.env.TZ,'UTC')
   assert.equal(call.env.EMACSLOADPATH,undefined)
   assert.throws(()=>readdirSync(call.cwd),{code:'ENOENT'})
+})
+
+test('a retained batch owns its bytes across failed, cancelled and successful rereads',async t=>{
+  const file=join(workspace(t),'temporary.org')
+  const input='\uFEFF#+TITLE: α😀\r\n* Review :red:blue:\r\n:PROPERTIES:\r\n:ID: A\r\n:END:\n'+
+    ':LOGBOOK:\n:END:\n** Child\n<2025-01-04 Sat 17:00> <2025-01-04 Sat 17:00>'
+  writeFileSync(file,input)
+  const first=await read({main:file})
+  const snap=first.snapshots.main
+  const [parent,child]=snap.records
+  const preamble=first.metadata[snap.key].preamble.text
+  const get=(row,target=[])=>first.lookup(['org',snap.key,row.id],snap.revision,target)
+  assert.equal(parent.fields.drawers.length,2)
+  const entries=snap.records.map(row=>get(row).slices[0].toString()).join('')
+  assert.equal(preamble+entries.replaceAll('\r\n','\n'),input.slice(1).replaceAll('\r\n','\n'))
+  const time=['events',1,'tokens',0,'time']
+  const offset=Buffer.byteLength(input.slice(0,input.lastIndexOf('17:00')))
+  assert.deepEqual(get(child,time).origin.spans,[[offset,offset+5]])
+  const tags=template({steps:[expand('tag',r('localTags'))]})
+  const [old]=leaves(project(first.snapshots,tags).tree)
+
+  const replacement=input.replace('red:blue','blue:red').replace('17:00> <','09:00> <')
+  writeFileSync(file,replacement)
+  await assert.rejects(read({main:file,other:join(file,'absent')}),errorCode('SOURCE'))
+  await assert.rejects(read({main:file},{signal:AbortSignal.abort()}),errorCode('CANCELLED'))
+  const second=await read({main:file})
+  const [current]=leaves(project(second.snapshots,tags).tree)
+  assert.deepEqual(old.record,current.record)
+  assert.notEqual(old.revision,current.revision)
+  assert.deepEqual([old.bindings.tag,current.bindings.tag],['red','blue'])
+  assert.equal(second.lookup(old.record,old.revision,['localTags',0]).status,'stale')
+  assert.equal(second.lookup(['org',snap.key,child.id],snap.revision,time).status,'stale')
+  assert.equal(get(parent,['localTags',0]).slices[0].toString(),'red')
+  assert.equal(get(child,['events',0,'tokens',0,'time']).slices[0].toString(),'17:00')
+  assert.equal(readFileSync(file,'utf8'),replacement)
 })
 
 test('inert file directives, code and local variables, guarded setup and no writes',async t=>{
