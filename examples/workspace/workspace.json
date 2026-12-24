@@ -1,0 +1,15 @@
+{
+  "name": "Open studio",
+  "org": {
+    "studio": {"file":"studio.org","settings":{"inheritProperties":["CATEGORY"]}},
+    "events": {"file":"events.org","settings":{"inheritProperties":["CATEGORY"]}}
+  },
+  "templates": [
+    {"name":"Chronological agenda","file":"agenda.json"},
+    {"name":"Tasks by status","file":"status.json"},
+    {"name":"Category and status","file":"category.json"},
+    {"name":"Yearly calendar","file":"calendar.json"},
+    {"name":"Clocked time by category","file":"hours.json"},
+    {"name":"Project paths and tags","file":"paths.json"}
+  ]
+}

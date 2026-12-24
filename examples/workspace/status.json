@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "id": "status",
+  "from": [
+    "studio",
+    "events"
+  ],
+  "root": {
+    "id": "status",
+    "aggregate": {
+      "n": ["count","occurrence"]
+    },
+    "group": {
+      "by": ["get","r","todo"],
+      "sort": [
+        [
+          ["get","g","status","key"],
+          "asc"
+        ]
+      ],
+      "label": [
+        "call",
+        "concat@1",
+        ["get","g","status","key"],
+        "   ·   ",
+        [
+          "call",
+          "text@1",
+          ["get","g","status","summary","n"]
+        ]
+      ]
+    },
+    "steps": [
+      {
+        "id": "tasks",
+        "where": [
+          "if",
+          [
+            "call",
+            "missing@1",
+            ["get","r","todo"]
+          ],
+          false,
+          true
+        ]
+      }
+    ],
+    "sort": [
+      [
+        ["get","r","title"],
+        "asc"
+      ]
+    ],
+    "format": [
+      "call",
+      "concat@1",
+      ["get","r","title"],
+      "    ·    ",
+      ["get","r","properties","CATEGORY"]
+    ]
+  }
+}

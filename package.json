@@ -4,16 +4,25 @@
   "type": "module",
   "scripts": {
     "build": "tsc && tsc -p tsconfig.org.json",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.org.json --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.org.json --noEmit && tsc -p tsconfig.workspace.json --noEmit && svelte-check --tsconfig ./tsconfig.web.json",
     "test": "npm run build && node --test --test-isolation=none test/*.test.mjs",
     "demo": "npm run build --silent && node demo.mjs",
     "test:org": "npm run build --silent && node --test --test-isolation=none test/org/*.test.mjs",
     "test:backend": "npm run build --silent && node --test --test-isolation=none test/org/backend.test.mjs",
     "demo:org": "npm run build --silent && node org-demo.mjs",
-    "bench:org": "npm run build --silent && node test/org/benchmark.mjs"
+    "bench:org": "npm run build --silent && node test/org/benchmark.mjs",
+    "build:workspace": "tsc -p tsconfig.workspace.json && vite build",
+    "workspace": "npm run build:workspace --silent && node dist/workspace/launch.js",
+    "test:workspace": "npm run build:workspace --silent && node --test --test-isolation=none test/workspace/*.test.mjs",
+    "bench:workspace": "npm run build:workspace --silent && node test/workspace/benchmark.mjs"
   },
   "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^26.6.12",
-    "typescript": "5.9.3"
+    "puppeteer-core": "^26.3.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "5.9.3",
+    "vite": "^8.4.6"
   }
 }

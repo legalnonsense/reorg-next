@@ -1,0 +1,51 @@
+#+TITLE: Public programme
+#+TODO: TODO NEXT WAITING | DONE
+* Open studio weekend
+:PROPERTIES:
+:CATEGORY: Events
+:END:
+** Public programme
+*** Guided walks
+**** NEXT Walk the north loop with the guides :outdoors:
+SCHEDULED: <2026-09-14 Mon 11:00>
+:LOGBOOK:
+CLOCK: [2026-09-09 Wed 09:30]--[2026-09-09 Wed 11:00] =>  1:30
+:END:
+**** TODO Check radio batteries :equipment:
+SCHEDULED: <2026-09-17 Thu 08:15>
+*** Main hall
+**** TODO Meet the installation team :gallery:
+SCHEDULED: <2026-09-15 Tue 13:00>
+**** NEXT Rehearse artist introductions :speakers:
+SCHEDULED: <2026-09-16 Wed 15:30>
+**** WAITING Confirm sign language interpreters :speakers:
+DEADLINE: <2026-09-14 Mon 16:00>
+**** TODO Host the print demonstration :workshop:
+Sessions <2026-09-19 Sat 11:00> and <2026-09-20 Sun 14:00>.
+** Visitor desk
+*** NEXT Print volunteer schedules :volunteers:print:
+DEADLINE: <2026-09-18 Fri 12:00>
+*** TODO Open the information desk :volunteers:
+<2026-09-19 Sat>--<2026-09-20 Sun>
+*** DONE Book folding chairs :equipment:
+:LOGBOOK:
+CLOCK: [2026-09-10 Thu 11:00]--[2026-09-10 Thu 11:25] =>  0:25
+:END:
+* Dispatches
+:PROPERTIES:
+:CATEGORY: Editorial
+:END:
+** Autumn bulletin
+*** NEXT Interview the visiting illustrator :copy:
+SCHEDULED: <2026-09-16 Wed 09:00>
+*** TODO Send the subscriber preview :mail:
+SCHEDULED: <2026-09-17 Thu 14:30>
+*** DONE Draft a welcome letter :copy:
+:LOGBOOK:
+CLOCK: [2026-09-09 Wed 14:15]--[2026-09-09 Wed 15:00] =>  0:45
+:END:
+** Winter bulletin
+*** TODO Publish winter workshop dates :mail:
+DEADLINE: <2026-12-01 Tue>
+*** WAITING Collect residency photographs :rights:
+DEADLINE: <2026-10-15 Thu>

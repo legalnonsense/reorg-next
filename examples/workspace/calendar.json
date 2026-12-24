@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "id": "calendar",
+  "from": [
+    "studio",
+    "events"
+  ],
+  "root": {
+    "steps": [
+      {
+        "id": "select-event",
+        "as": "event",
+        "expand": ["get","r","events"]
+      },
+      {
+        "id": "active",
+        "where": [
+          "call",
+          "include@1",
+          ["get","b","event","kind"]
+        ]
+      },
+      {
+        "id": "select-slot",
+        "as": "slot",
+        "expand": ["get","b","event","slots"]
+      }
+    ],
+    "sort": [
+      [
+        ["get","b","slot","time"],
+        "asc"
+      ],
+      [
+        ["get","r","title"],
+        "asc"
+      ]
+    ],
+    "format": [
+      "call",
+      "concat@1",
+      [
+        "if",
+        [
+          "call",
+          "missing@1",
+          ["get","b","slot","time"]
+        ],
+        "  —  ",
+        ["get","b","slot","time"]
+      ],
+      "    ",
+      ["get","r","title"],
+      "    ·    ",
+      ["get","r","properties","CATEGORY"]
+    ],
+    "id": "calendar",
+    "children": [
+      {
+        "id": "year",
+        "group": {
+          "by": [
+            "call",
+            "year@1",
+            ["get","b","slot","day"]
+          ],
+          "sort": [
+            [
+              ["get","g","year","key"],
+              "asc"
+            ]
+          ]
+        },
+        "children": [
+          {
+            "id": "month",
+            "group": {
+              "by": [
+                "call",
+                "month@1",
+                ["get","b","slot","day"]
+              ],
+              "sort": [
+                [
+                  ["get","g","month","key"],
+                  "asc"
+                ]
+              ],
+              "label": [
+                "call",
+                "monthName@1",
+                ["get","g","month","key"]
+              ]
+            },
+            "children": [
+              {
+                "id": "day",
+                "group": {
+                  "by": [
+                    "call",
+                    "day@1",
+                    ["get","b","slot","day"]
+                  ],
+                  "sort": [
+                    [
+                      ["get","g","day","key"],
+                      "asc"
+                    ]
+                  ],
+                  "label": [
+                    "call",
+                    "concat@1",
+                    "Day ",
+                    [
+                      "call",
+                      "text@1",
+                      ["get","g","day","key"]
+                    ]
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

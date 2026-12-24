@@ -1,6 +1,6 @@
 # Milestone 3 · Interactive workspace
 
-**Design for review.** Serve one compiled web application from a local Node process. Open it in Firefox. Evaluate on retained snapshots in a Node worker. Keep navigation, folding, selection and editing local to the window. A template change can start a projection. **Only initial source loading and explicit source reload can start Emacs.**
+**Approved design.** Serve one compiled web application from a local Node process. Open it in Firefox. Evaluate on retained snapshots in a Node worker. Keep navigation, folding, selection and editing local to the window. A template change can start a projection. **Only initial source loading and explicit source reload can start Emacs.** See [Milestone 3A](#milestone-3a-implementation) for the implemented subset.
 
 The product surface is the outline. The user can work with just that outline, compare an occurrence with its source, or change the template beside the same view. The [execution model](TEMPLATE-SEMANTICS.md#execution-order), [identity model](ARCHITECTURE.md#identity-and-immutable-data) and [read-only snapshot contract](ORG-ADAPTER.md#implementation-notes) stand. No engine or adapter changes are prerequisites.
 
@@ -261,3 +261,27 @@ These are test specifications for implementation. Provide a single future `npm r
 4. Add lazy inspection and revision-aware read-only source browsing. Verify all byte and ownership cases.
 5. Add JSON editing, live preview, error navigation, library saving and conflict handling. Exercise races and draft retention.
 6. Run the full acceptance suite, accessibility check and benchmark. Record measured costs and remaining limits. Stop with the shared local web workspace. Desktop packaging, source changes, synchronization, visual construction and incremental evaluation stay deferred.
+
+## Milestone 3A implementation
+
+[Launch instructions and keys](../README.md#launch-the-firefox-workspace) cover the read-only outline. The two-pane sketches and editing commands above remain design material. Enter and `i` are reserved in the tree. The command list, search, source summary and template picker are transient. Themes and bookmarks are window-local. There is no source viewer, inspector, editor, persistent preferences file, recurrence generation or desktop shell.
+
+The [launcher](../src/workspace/launch.ts) reads a trusted manifest and the exact template texts once. Names are searchable. Restart after changing the library. The [host](../src/workspace/server.ts) serves the compiled assets, uses `X-Reorg: 1` and accepts only a numeric library index for selection. It has no template or source write API. Pairing is single-use with five attempts and one active bearer. Session expiry is one hour since the last authenticated request. This assumes trusted local directories and executables, including parent directories. No protection against a malicious local account racing filesystem changes is claimed.
+
+The [coordinator](../src/workspace/coordinator.ts) stages a fresh pair of workers for a reload so the previous generation remains available until commit. This increases peak memory. It keeps two encoded results per generation. Entry index suffices as an exact key because text, options and catalog are fixed for that process. There are no live drafts. Timeout recovery reconnects a projection worker to the retained source worker. Only compact results are retained after projection. Logical detail lookups and access to the full tree will be needed when adding inspection.
+
+[Row indexing](../src/workspace/table.ts) uses exclusive subtree ends and parent indices. Visible groups always contain descendants, so the interval also identifies branch rows. The [viewport](../web/Tree.svelte) renders one line at a time and keeps the active path mounted. [Navigation](../src/workspace/outline.ts) uses the resulting order with no adapter-specific sorting or grouping. Across reloads only unexpanded leaves with confirmed durable Org IDs can follow a changed revision. Otherwise restoration falls back to surviving ancestors, immediate neighbors and the first row. Cross-draft regrouping is deferred. The initial limits are fixed in the host, including 150,000 outline rows, 16 MiB encoded output and 15 seconds for projection and packing. The catalog adds `include@1`, `year@1`, `month@1`, `day@1`, `dateLabel@1`, `monthName@1` and `duration@1` for the [examples](../examples/workspace/workspace.json).
+
+### Verification and measurements
+
+The [Firefox tests](../test/workspace/browser.test.mjs) use the installed browser in headless mode with a temporary profile. They exercise the two-file demo, a 100,000-row JSON view, keyboard and picker operation, virtual scrolling, folded search, reload, cancellation, empty/error states and literal markup. The [host tests](../test/workspace/host.test.mjs) cover request rejection, path changes, stale jobs, cache eviction and worker recovery. [Outline tests](../test/workspace/outline.test.mjs) compare direct engine order and cover hidden groups, typed keys, depth and output limits. The earlier 44-test selection at `f29b378` comprised branches, identity and invariants (35) plus Org time and files (9). The complete suites were 45 and 15. Review commit `285db4b` added four engine tests and one Org test.
+
+One [benchmark pass](../test/workspace/benchmark.mjs) on Linux, Ryzen 7 3700X, Node 26.15.0, Firefox 162.0.1 and the existing Emacs backend used the Milestone 2 synthetic shape. Cold time starts at submitting the pairing code and includes the batch. Clone includes worker startup/handshake. The last timing column uses an uncached reverse ordering on the retained snapshots. Times are milliseconds.
+
+| Headings | Cold | Clone | First projection | Table + encode | Uncached switch | Outline bytes |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 944 | 43 | 21.7 | 1.3 | 41 | 6,424 |
+| 1,000 | 1,863 | 97.9 | 148.1 | 8.5 | 145 | 65,826 |
+| 10,000 | 18,209 | 976 | 1,272.7 | 69.3 | 1,232 | 677,828 |
+
+At 10,000 headings, 30 cached switches measured 44 ms median and 45 ms p95. During an explicit reload, 100 Down keys measured 30 ms median and 31 ms p95. Switch and movement timings run from keydown through the second animation frame following the corresponding DOM update. They include browser scheduling, with transfer and decode included in switches. These are estimates of frame delivery. Physical display latency and separate browser decode cost were not measured. Node process peak RSS reached about 1,085 MiB during the run with overlapping generations, excluding Firefox and Emacs. No screen-reader session or cross-platform compatibility pass was performed.

@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "id": "hours",
+  "from": [
+    "studio",
+    "events"
+  ],
+  "root": {
+    "id": "category",
+    "group": {
+      "by": ["get","r","properties","CATEGORY"],
+      "sort": [
+        [
+          ["get","g","category","key"],
+          "asc"
+        ]
+      ],
+      "label": [
+        "call",
+        "concat@1",
+        ["get","g","category","key"],
+        "   ·   ",
+        [
+          "call",
+          "duration@1",
+          ["get","g","category","summary","minutes"]
+        ]
+      ]
+    },
+    "steps": [
+      {
+        "id": "select-event",
+        "as": "event",
+        "expand": ["get","r","events"]
+      },
+      {
+        "id": "clocks",
+        "where": [
+          "call",
+          "equal@1",
+          ["get","b","event","kind"],
+          "clock"
+        ]
+      }
+    ],
+    "aggregate": {
+      "minutes": [
+        "sum",
+        [
+          "object",
+          "event"
+        ],
+        ["get","b","event","minutes"]
+      ]
+    },
+    "sort": [
+      [
+        ["get","b","event","slots",0,"day"],
+        "desc"
+      ]
+    ],
+    "format": [
+      "call",
+      "concat@1",
+      [
+        "call",
+        "duration@1",
+        ["get","b","event","minutes"]
+      ],
+      "    ",
+      ["get","r","title"]
+    ]
+  }
+}

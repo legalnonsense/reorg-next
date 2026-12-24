@@ -1,8 +1,43 @@
 # Reorg Next
 
-A headless TypeScript library for projecting immutable, structured records into recursive views. One record can appear in multiple branches with different selected values, ordering and text. The engine only consumes data supplied by the caller.
+A keyboard-driven local workspace and a headless TypeScript library for projecting immutable, structured records into recursive views. One record can appear in multiple branches with different selected values, ordering and text.
 
-## Run locally
+## Launch the Firefox workspace
+
+Use Node.js 26, npm, Firefox and Emacs with bundled Org and native JSON support. From the checkout run `npm ci` once to install development tools. Then run
+
+```sh
+npm run workspace
+```
+
+Open the printed loopback URL in Firefox and paste the separate pairing code. Keep the terminal open. Each code works once for two minutes. Press Enter in the terminal for a fresh code after a page refresh or an hour of API inactivity. Pairing another window revokes the previous session. Stop with Ctrl+C.
+
+The [demo library](examples/workspace/workspace.json) loads two synthetic Org files. Try the chronological agenda, tasks by status, category and status, yearly calendar, clock totals and project paths. The last example hides the intermediate source headings. Each view uses a portable JSON template.
+
+| With the outline focused | Action |
+|---|---|
+| `t`, then type and press Enter | Choose a template by name |
+| `[` / `]` | Previous / next template |
+| Up, Down, Home, End, Page Up, Page Down | Move through visible rows |
+| Left / Right, Space | Fold or visit parent, open or visit child, toggle |
+| Shift+Left / Shift+Right, `-` / `+`, `*` | Fold/open subtree, fold/open all, open siblings |
+| `/`, Enter / Shift+Enter, Escape | Search all rows, reveal next / previous match, leave search |
+| `f`, `r`, Escape | List sources and warnings, reload sources, cancel pending work |
+| `d`, F8 | Switch light/dark theme, search commands |
+
+Enter and `i` are reserved in the outline. Shortcuts live in [commands.ts](web/commands.ts). Selection, folds and scroll stay with each template in the current window. Only initial load and explicit source reload read Org. The two most recent successful outlines are cached. Other switches reuse the same snapshots. There is no automatic file watcher.
+
+Pass a trusted local manifest to choose different files. This example needs no Emacs.
+
+```sh
+npm run workspace -- examples/workspace/catalog-workspace.json
+```
+
+Paths are relative to the manifest. Supply a `name` and a `templates` array of saved `{name,file}` entries. Use `org` for an alias map of paths or `{file,key?,settings?}` objects and/or `snapshots` for an array of JSON files containing [alias-to-snapshot maps](examples/items.json). Aliases must be unique. Specify settings per Org file. Use trusted local directories. Restart to change the manifest, template files or configured settings. Source reload replaces the complete data generation only after a successful read.
+
+Run `npm run test:workspace` for outline, host and real headless Firefox tests. Run `npm run bench:workspace` for synthetic Firefox timings. Both require loopback access. Set `FIREFOX` to the browser executable if it is outside `/usr/bin/firefox`. See [workspace implementation and limitations](docs/WORKSPACE.md#milestone-3a-implementation).
+
+## Headless library
 
 Use Node.js 26 and npm. TypeScript and the Node type declarations are development dependencies. The compiled engine has no runtime dependencies.
 

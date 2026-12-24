@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "id": "paths",
+  "from": [
+    "studio",
+    "events"
+  ],
+  "root": {
+    "id": "category",
+    "group": {
+      "by": ["get","r","properties","CATEGORY"],
+      "sort": [
+        [
+          ["get","g","category","key"],
+          "asc"
+        ]
+      ]
+    },
+    "steps": [
+      {
+        "id": "tasks",
+        "where": [
+          "if",
+          [
+            "call",
+            "missing@1",
+            ["get","r","todo"]
+          ],
+          false,
+          true
+        ]
+      }
+    ],
+    "format": [
+      "call",
+      "concat@1",
+      ["get","r","todo"],
+      "    ",
+      ["get","r","title"]
+    ],
+    "children": [
+      {
+        "id": "source",
+        "group": {
+          "by": ["get","meta","source"],
+          "show": false,
+          "sort": [
+            [
+              ["get","g","source","key"],
+              "asc"
+            ]
+          ]
+        },
+        "children": [
+          {
+            "id": "trail",
+            "drill": {
+              "path": ["get","r","outlinePath"],
+              "as": "path"
+            },
+            "children": [
+              {
+                "id": "tags",
+                "group": {
+                  "by": ["get","b","tag"],
+                  "sort": [
+                    [
+                      ["get","g","tags","key"],
+                      "asc"
+                    ]
+                  ]
+                },
+                "steps": [
+                  {
+                    "id": "select-tag",
+                    "as": "tag",
+                    "expand": ["get","r","localTags"]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

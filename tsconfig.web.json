@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".", "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["svelte", "vite/client"], "moduleResolution": "Bundler",
+    "verbatimModuleSyntax": true, "noEmit": true, "skipLibCheck": true
+  },
+  "include": ["web/**/*.ts", "web/**/*.svelte"]
+}

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "id": "agenda",
+  "from": [
+    "studio",
+    "events"
+  ],
+  "root": {
+    "id": "date",
+    "group": {
+      "by": ["get","b","slot","day"],
+      "sort": [
+        [
+          ["get","g","date","key"],
+          "asc"
+        ]
+      ],
+      "label": [
+        "call",
+        "dateLabel@1",
+        ["get","g","date","key"]
+      ]
+    },
+    "steps": [
+      {
+        "id": "select-event",
+        "as": "event",
+        "expand": ["get","r","events"]
+      },
+      {
+        "id": "active",
+        "where": [
+          "call",
+          "include@1",
+          ["get","b","event","kind"]
+        ]
+      },
+      {
+        "id": "select-slot",
+        "as": "slot",
+        "expand": ["get","b","event","slots"]
+      }
+    ],
+    "sort": [
+      [
+        ["get","b","slot","time"],
+        "asc"
+      ],
+      [
+        ["get","r","title"],
+        "asc"
+      ]
+    ],
+    "format": [
+      "call",
+      "concat@1",
+      [
+        "if",
+        [
+          "call",
+          "missing@1",
+          ["get","b","slot","time"]
+        ],
+        "  —  ",
+        ["get","b","slot","time"]
+      ],
+      "    ",
+      ["get","r","title"],
+      "    ·    ",
+      ["get","r","properties","CATEGORY"]
+    ]
+  }
+}

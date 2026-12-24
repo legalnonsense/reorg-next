@@ -1,0 +1,5 @@
+{
+  "name": "Reference collection",
+  "snapshots": ["../items.json"],
+  "templates": [{"name":"Catalog by label","file":"../catalog.json"}]
+}

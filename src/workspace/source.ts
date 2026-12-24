@@ -1,0 +1,53 @@
+import { parentPort, workerData, type MessagePort } from "node:worker_threads"
+import { parseDocument, ProjectionError, type Snapshot } from "../index.js"
+import { snapshots as validate } from "../data.js"
+import { readOrg, OrgError } from "../org/index.js"
+import { checked, Problem, readText, requireInput, type Inputs } from "./config.js"
+
+const port = parentPort!
+const controller = new AbortController()
+async function load(inputs: Inputs) {
+  const sources: Record<string, Snapshot> = Object.create(null)
+  let remaining = 16 << 20
+  for (const pin of inputs.snapshots) {
+    const raw = await readText(pin,remaining)
+    remaining -= Buffer.byteLength(raw)
+    const data = parseDocument(raw)
+    requireInput(data && typeof data === "object" && !Array.isArray(data), "Expected an alias-to-snapshot object")
+    for (const [alias,snap] of Object.entries(data)) {
+      requireInput(!Object.hasOwn(sources,alias), "Duplicate source alias")
+      sources[alias] = snap as Snapshot
+    }
+  }
+  // Reuse the same validation as project before committing a whole generation.
+  validate(sources,new Set(Object.keys(sources)),new WeakMap())
+  const entries = await Promise.all(inputs.org.map(async ({file,alias,settings,key}) => {
+    requireInput(!Object.hasOwn(sources,alias), "Duplicate source alias")
+    return [alias,{file:await checked(file),settings,key}] as const
+  }))
+  const batch = entries.length ? await readOrg(Object.fromEntries(entries),
+    {signal:controller.signal,emacs:process.env.EMACS}) : undefined
+  Object.assign(sources,batch?.snapshots)
+  requireInput(Object.keys(sources).length, "No snapshots supplied")
+  const info = Object.entries(sources).map(([alias,s])=>({alias,adapter:s.adapter,revision:s.revision,count:s.records.length}))
+  // Retain the read-only batch here. Only data goes over the worker port.
+  const durable = new Set<string>()
+  for (const [,s] of Object.entries(batch?.snapshots ?? {}))
+    for (const row of s.records) if (row.fields.orgId) durable.add(JSON.stringify([s.adapter,s.key,row.id]))
+  return {sources, durable, batch, info}
+}
+
+let retained: Awaited<ReturnType<typeof load>> | undefined
+port.on("message", (target: MessagePort | "cancel") => {
+  if (target === "cancel") controller.abort()
+  else if (retained) {
+    target.postMessage({sources:retained.sources,durable:retained.durable,start:performance.now()})
+    target.close()
+  }
+})
+load(workerData).then(result => {
+  retained = result
+  port.postMessage({info:result.info, timings:result.batch?.timings,
+    warnings:result.batch?.warnings.map(d=>d.code+" · "+d.message) ?? []})
+}).catch(error => port.postMessage({error:error instanceof OrgError || error instanceof ProjectionError ?
+  error.diagnostic.code+" · "+error.message : error instanceof Problem ? error.message : "Cannot load source files"}))

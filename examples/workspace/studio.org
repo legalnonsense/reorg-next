@@ -1,0 +1,57 @@
+#+TITLE: Studio notebook
+#+TODO: TODO NEXT WAITING | DONE
+* Field guide
+:PROPERTIES:
+:CATEGORY: Editorial
+:END:
+** First edition
+*** Essays
+**** NEXT Edit the river walk introduction :copy:
+SCHEDULED: <2026-09-14 Mon 09:00>
+:PROPERTIES:
+:ID: river-walk
+:END:
+:LOGBOOK:
+CLOCK: [2026-09-11 Fri 08:45]--[2026-09-11 Fri 10:00] =>  1:15
+:END:
+**** WAITING Confirm image credits with contributors :rights:print:
+DEADLINE: <2026-09-15 Tue>
+**** TODO Review accessibility notes :copy:
+SCHEDULED: <2026-09-16 Wed 11:30>
+*** Maps
+**** NEXT Check trail names against the survey :research:
+SCHEDULED: <2026-09-15 Tue 09:30>
+**** DONE Trace contour lines :illustration:
+:LOGBOOK:
+CLOCK: [2026-09-10 Thu 10:00]--[2026-09-10 Thu 12:30] =>  2:30
+:END:
+**** TODO Send map corrections to the editor :copy:
+DEADLINE: <2026-09-18 Fri 15:00>
+** Reprint
+*** TODO Check winter stock :print:
+SCHEDULED: <2027-01-08 Fri 10:30>
+* Print workshop
+:PROPERTIES:
+:CATEGORY: Production
+:END:
+** Press room
+*** Paper tests
+**** NEXT Compare uncoated paper samples :print:
+SCHEDULED: <2026-09-14 Mon 13:30>
+:LOGBOOK:
+CLOCK: [2026-09-11 Fri 14:00]--[2026-09-11 Fri 14:45] =>  0:45
+:END:
+**** TODO Order stock for the first run :paper:orders:
+DEADLINE: <2026-09-17 Thu>
+*** Binding
+**** WAITING Collect the stitched proof :print:
+SCHEDULED: <2026-09-15 Tue 16:00>
+**** TODO Prepare bindery instructions :print:
+SCHEDULED: <2026-09-18 Fri 09:00>
+** Packing
+*** TODO Label the library copies :dispatch:
+SCHEDULED: <2026-10-02 Fri 10:00>
+*** DONE Measure book mailers :dispatch:
+:LOGBOOK:
+CLOCK: [2026-09-10 Thu 13:20]--[2026-09-10 Thu 14:00] =>  0:40
+:END:

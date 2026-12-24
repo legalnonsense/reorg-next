@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.org.json",
+  "compilerOptions": { "lib": ["ES2024"] },
+  "include": ["src/workspace/*.ts"]
+}

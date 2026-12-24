@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "id": "category",
+  "from": [
+    "studio",
+    "events"
+  ],
+  "root": {
+    "id": "category",
+    "aggregate": {
+      "n": ["count","occurrence"]
+    },
+    "group": {
+      "by": ["get","r","properties","CATEGORY"],
+      "sort": [
+        [
+          ["get","g","category","key"],
+          "asc"
+        ]
+      ],
+      "label": [
+        "call",
+        "concat@1",
+        ["get","g","category","key"],
+        "   ·   ",
+        [
+          "call",
+          "text@1",
+          ["get","g","category","summary","n"]
+        ]
+      ]
+    },
+    "steps": [
+      {
+        "id": "tasks",
+        "where": [
+          "if",
+          [
+            "call",
+            "missing@1",
+            ["get","r","todo"]
+          ],
+          false,
+          true
+        ]
+      }
+    ],
+    "sort": [
+      [
+        ["get","r","title"],
+        "asc"
+      ]
+    ],
+    "format": ["get","r","title"],
+    "children": [
+      {
+        "id": "status",
+        "aggregate": {
+          "n": ["count","occurrence"]
+        },
+        "group": {
+          "by": ["get","r","todo"],
+          "sort": [
+            [
+              ["get","g","status","key"],
+              "asc"
+            ]
+          ],
+          "label": [
+            "call",
+            "concat@1",
+            ["get","g","status","key"],
+            "   ·   ",
+            [
+              "call",
+              "text@1",
+              ["get","g","status","summary","n"]
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}

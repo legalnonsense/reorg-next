@@ -1,0 +1,83 @@
+* { box-sizing:border-box }
+body { margin:0; font:14px/1.45 system-ui, sans-serif; font-variant-numeric:tabular-nums }
+.shell {
+  --paper:#fff; --surface:#f6f8f8; --rule:#dce2e2; --ink:#20282c; --sub:#526168;
+  --hint:#728288; --hover:#edf1f1; --selected:#daf0e9; --accent:#12685c;
+  --active:#073f36; --error:#a53820; --dot:#a2afb1;
+  display:flex; flex-direction:column; height:100dvh; background:var(--paper); color:var(--ink)
+}
+.shell.dark {
+  color-scheme:dark;
+  --paper:#191e21; --surface:#20272a; --rule:#354043; --ink:#e0e7e8; --sub:#afbfc2;
+  --hint:#99aaad; --hover:#293236; --selected:#1e433e; --accent:#79d3bd;
+  --active:#d6fff4; --error:#ffa88e; --dot:#657679
+}
+button,input { font:inherit; color:inherit; border:0; background:none; border-radius:5px }
+button { display:inline-flex; gap:7px; align-items:center; justify-content:center; cursor:pointer; padding:5px 8px; min-height:30px }
+button:hover { background:var(--hover); color:var(--ink) }
+button:focus-visible,input:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+button svg { flex:none }
+button.icon { width:30px; padding:0 }
+input { border:1px solid var(--rule); padding:7px 9px; width:100%; background:var(--paper) }
+.line,.brand,header,footer,.menu-head,.message,.hints { display:flex; align-items:center; gap:8px }
+.grow { flex:1 }
+.brand { color:var(--ink); font-size:17px; letter-spacing:-.6px; font-weight:680; padding-right:4px }
+header, footer, .message, .find { flex:none; color:var(--sub); font-size:13px; background:var(--surface) }
+header { height:48px; border-bottom:1px solid var(--rule); gap:2px; padding:0 12px 0 18px }
+.divider { width:1px; height:19px; background:var(--rule); margin:0 8px }
+.picker { color:var(--ink); font-size:14px; font-weight:600; min-width:0; gap:12px }
+.picker span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.picker svg { color:var(--sub); width:14px }
+.message, .find { border-bottom:1px solid var(--rule); padding:5px 18px; gap:7px; min-height:40px }
+.message { overflow-wrap:anywhere }
+.message button { color:var(--accent); flex-shrink:0 }
+.message.failure,[role="alert"] { color:var(--error) }
+.find input { width:min(40vw,360px); padding:4px 8px }
+.find span { min-width:85px; text-align:center }
+.find button { padding:4px }
+.panes { flex:1; display:grid; min-height:0; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); outline:0 }
+.tree { overflow:auto; scrollbar-gutter:stable; line-height:1.5625rem; outline:none; overflow-anchor:none }
+.canvas { position:relative }
+.row { position:absolute; min-width:100%; width:max-content; height:1lh; display:flex; align-items:center; padding-right:22px; gap:4px; white-space:pre }
+.row-text { white-space:pre; overflow:hidden; max-height:1lh; tab-size:4 }
+.branch { font-weight:620; color:var(--active); background:color-mix(in srgb,var(--surface) 70%,transparent) }
+.marker { display:flex; width:20px; height:100%; align-items:center; justify-content:center; color:var(--hint) }
+.branch .marker { cursor:pointer; color:var(--accent) }
+.dot { width:4px; height:4px; background:var(--dot); border-radius:50% }
+.row:hover { background:var(--hover) }
+.chosen, .chosen:hover { background:var(--selected); color:var(--active) }
+.tree:focus .chosen { box-shadow:inset 3px 0 var(--accent) }
+.tree:focus-visible .chosen .dot { background:var(--accent); width:6px; height:6px }
+.tree:not(:focus) .chosen { background:var(--hover) }
+.tree:focus:has(.blank) { outline:2px solid var(--accent); outline-offset:-2px }
+.blank { color:var(--sub); margin:18px }
+footer { padding:0 16px; height:32px; border-top:1px solid var(--rule); font-size:12px; gap:18px }
+.hints { gap:5px }
+kbd { font:12px ui-monospace,monospace; color:var(--sub); background:var(--paper); border:1px solid var(--rule); min-width:18px; text-align:center; padding:1px 4px; border-radius:4px; margin-left:10px }
+dialog { padding:10px; background:var(--paper); color:var(--ink); width:min(440px,95vw); border:1px solid var(--rule); border-radius:9px;
+  box-shadow:0 14px 55px #10182026; margin:12vh auto auto; max-height:80vh }
+dialog::backdrop { background:rgba(20,30,35,.22) }
+.menu-head { padding:0 0 8px 7px; justify-content:space-between }
+.choices { max-height:52vh; overflow-y:auto; margin-top:7px; padding:2px }
+.choices button { width:100%; justify-content:space-between; min-height:34px; text-align:left }
+.choices button.current { color:var(--active); background:var(--selected) }
+.choices p { font-size:13px; overflow-wrap:anywhere; padding-left:8px }
+.source { display:flex; gap:10px; border-bottom:1px solid var(--rule); padding:8px; font-size:13px; flex-wrap:wrap; overflow-wrap:anywhere }
+.source span:last-child { margin-left:auto }
+.gate { display:grid; place-items:center; height:100% }
+.gate form { width:min(90vw,390px); margin-bottom:12vh }
+.gate h1 { font-size:23px; font-weight:620; letter-spacing:-.6px; margin:32px 0 8px }
+.gate label { color:var(--sub) }
+.gate .line { margin-top:14px }
+.primary { background:var(--accent); color:var(--paper); padding:7px 14px; font-weight:600 }
+.primary:hover { background:var(--active); color:var(--paper) }
+@media(max-width:740px){
+  .optional,.hints,header .brand,.divider { display:none }
+  header { padding:0 6px }
+}
+@media(max-width:490px){
+  header button:nth-of-type(n+4):nth-of-type(-n+9) { display:none }
+}
+@media(forced-colors:active){
+  .chosen, .current { outline:2px solid Highlight; outline-offset:-2px }
+}
