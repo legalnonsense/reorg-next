@@ -1,8 +1,8 @@
 # Reorg template language design
 
-**Recommendation for review.** Author views as a small Lisp with a fixed vocabulary for the tree, ordinary lexical functions for calculations, and explicit commands for changing view state. Keep the projection engine. Give JSON v1 and the new syntax a common checked execution plan. Keep each document in the form the author wrote.
+**Approved architecture.** Author views as a small Lisp with a fixed vocabulary for the tree, ordinary lexical functions for calculations, and explicit commands for changing view state. Keep the projection engine. Give JSON v1 and the new syntax a common checked execution plan. Keep each document in the form the author wrote.
 
-Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the proposed specification](LANGUAGE-SPEC.md). The examples are complete design fixtures. The current workspace still runs JSON only.
+Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the specification](LANGUAGE-SPEC.md). The examples double as design fixtures. Stage 3D.1 executes a structural subset headlessly. The current workspace still runs JSON only.
 
 ## What the language should make easy
 
@@ -185,9 +185,9 @@ Use [workspace.json](../examples/workspace/workspace.json)'s two synthetic Org f
 | [Distinct clock report](../examples/proposed/clocks.reorg) | notes | 4 leaves, 2 clocks, 180 displayed vs 90 distinct minutes. Each tag has 90 |
 | [Complete agenda cases](../examples/proposed/agenda-cases.reorg) | [cases](../examples/proposed/cases/expected.json) | [Full oracle](LANGUAGE-CAPABILITIES.md#synthetic-equivalence-oracle), including all seven sections, formatting, navigation and alternate field interpretations |
 
-## Proposed implementation sequence and executable gates
+## Implementation sequence and executable gates
 
-These are future tests. Add each gate to the automated suite with its implementation. Use the existing strict TypeScript, Node test harness, isolated Org batch and Firefox harness. Each increment must leave `npm test`, `npm run test:org`, `npm run test:workspace` and `npm run typecheck` passing. No production interpreter, editor change or package installation is part of this design.
+Gate 1 is implemented in [the language suite](../test/language/). Add the remaining gates with their implementations. Use the existing strict TypeScript, Node test harness, isolated Org batch and Firefox harness. Each increment must leave `npm test`, `npm run test:org`, `npm run test:workspace` and `npm run typecheck` passing. Run `npm run test:language` separately for native source and differential coverage.
 
 ### 1. Headless structural subset
 
@@ -221,16 +221,18 @@ These are future tests. Add each gate to the automated suite with its implementa
 
 **Priority.** Stages 1–4 deliver the author's essential agenda and an editable, safe language. Stage 5 adds the recommended construction facilities and bundle exchange. Defer a graphical builder, automatic JSON conversion, custom bullets, locale packs, capture host integration, incremental projection and any source-editing API. No dependency on a particular desktop package or an occurrence-inspector pane.
 
-## Decisions for author approval
+## Decisions approved for 3D
 
-| Decision | Recommended default and tradeoff |
-|---|---|
-| Authoring and compatibility | Adopt the structural Lisp and lossless native source with continuing JSON v1 support. Two frontends, one interpreter for the new expressions and one projection traversal |
-| Function freedom | Permit bounded pure recursion, closures, comparators and allowlisted shared libraries. No runtime loading, unrestricted eval or code-generating macros. Use keyed declarative construction for dynamic views |
-| Identity | Preserve original selections through selectors. Treat `map` as constructing new positions. Affects distinct totals and makes intent reviewable. Keep persistent edit sites out of portable text |
-| Legacy field ambiguity | Default unprefixed scheduled and clock fields to absent, offer the two explicit switches. Confirm whether the author's real clock total includes descendants and whether scheduled-only entries should count |
-| Date behavior | Preserve the real-day sort and carry cutoff, separate from the requested day. Use English civil formatting and local cursor changes retaining archive preference. Confirm the external navigation target's intended behavior |
-| Authority and interaction | Grant access only to approved aliases, display names and declared metadata. Commands change window-local state only. Treat sidebar and capture requests as optional host hints. Keep uppercase B/F local to the date heading |
-| Delivery | Start with stage 1 differential tests before committing to a full evaluator or UI work. Measure proposed budgets before fixing release thresholds |
+Native `.reorg` source is the canonical authoring format. Keep JSON v1 compatible. Preserve source text independently of the execution plan. No arbitrary Elisp execution from templates or unrestricted host-language evaluation. Approve bounded recursion, lexical closures, higher-order functions, shared libraries and keyed dynamic subtree construction, with the execution limits above. Defer macros.
 
-Stop for review here. The choices above are proposals. The approved engine, adapter, workspace and existing templates remain the compatibility baseline.
+**Stage 3D.1 stops at gate 1.** Stage 3D.2 will provide a standard Org library with explicitly selectable local and subtree clock totals. Keep these policies outside the projection engine.
+
+**Modern agenda policy.** A future modern example enables scheduled and clock fields by default, orders schedules by displayed occurrence time, allows selection of the carry-over cutoff date and retains a date section for navigation even when no records qualify. Use a retained section with membership filters, since an absent group cannot supply a heading. These decisions supersede the original defaults only for that modern example. Preserve [agenda-cases](../examples/proposed/agenda-cases.reorg) and its [oracle](../examples/proposed/cases/expected.json) separately as legacy equivalence fixtures.
+
+### Stage 3D.1 implementation boundary
+
+The [reader tests](../test/language/reader.test.mjs) check recovery by requesting a list-head completion after a missing bracket. This uses the syntax tree alone. Field completion and the Firefox editor remain later work. The [compiler tests](../test/language/compiler.test.mjs) cover native source ranges and validation without rows. Native validation supplies the known types of record IDs and history metadata to the expression compiler. JSON v1 retains its original checks. The [differential tests](../test/language/differential.test.mjs) pair the six original studio views, briefing and catalog with JSON, aligning structural handles and briefing's `line` to `line-text` rename on a copy.
+
+The [reader](../src/language/reader.ts) retains the token stream and nested forms. The [compiler](../src/language/index.ts) resolves lexical slots directly to typed v1 expressions and template nodes. A separate interpreter and second permanent AST are unnecessary for this subset. Validate using the v1 planner with alias placeholders, then resolve the actual snapshots through the ordinary engine. Duplicate or unavailable aliases expose an optional operand path on the thrown error, preserving the original JSON diagnostic. The [shared demo profile](../src/demo-functions.ts) retains v1 helper semantics. Full civil validation, computed collection constructors, richer function metering and state are outside gate 1.
+
+Handles are deterministic across equivalent runs, comments, spacing and changes to presentation. Repeated names are qualified in the v1 route and anonymous sites use structural order. A structural edit that renumbers like sites can change their handles. Persistent edit reconciliation and a visual site map belong to later editor work. The reader bounds a document at 1 MiB UTF-8, 256 levels and 250,000 tokens including trivia. Projection uses the existing engine limits. There is no standalone worker watchdog in this headless CLI.

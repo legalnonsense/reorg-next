@@ -1,6 +1,6 @@
-# Proposed Reorg language, edition 1
+# Reorg language, edition 1
 
-**For review.** The current application accepts JSON. Files ending in `.reorg` under [examples/proposed](../examples/proposed/) illustrate the proposed reader. They are inert design fixtures. [Design](LANGUAGE-DESIGN.md) covers implementation and decisions. [Capabilities](LANGUAGE-CAPABILITIES.md) records evidence and differences.
+**Approved design.** The [examples](../examples/proposed/) cover multiple implementation stages. The Stage 3D.1 headless reader accepts all of them. Compilation supports the [structural subset](../README.md#native-reorg-templates). [Design](LANGUAGE-DESIGN.md) covers implementation and decisions. [Capabilities](LANGUAGE-CAPABILITIES.md) records evidence and differences.
 
 Preserve the [projection contract](TEMPLATE-SEMANTICS.md) for existing documents. This specification adds a notation, a pure expression language, controlled construction of branches, presentation values and a separate state transition mechanism. It does not change the meaning of any JSON v1 token.
 

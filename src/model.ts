@@ -73,7 +73,8 @@ export type Diagnostic = {
   positions?: number[]
 }
 export class ProjectionError extends Error {
-  constructor(readonly diagnostic: Diagnostic) {
+  // Optional operand location for source maps. Keep the v1 diagnostic path intact.
+  constructor(readonly diagnostic: Diagnostic, readonly operandPath?: Path) {
     super(diagnostic.message)
     this.name = "ProjectionError"
   }

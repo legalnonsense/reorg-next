@@ -7,6 +7,8 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.org.json --noEmit && tsc -p tsconfig.workspace.json --noEmit && svelte-check --tsconfig ./tsconfig.web.json",
     "test": "npm run build && node --test --test-isolation=none test/*.test.mjs",
     "demo": "npm run build --silent && node demo.mjs",
+    "test:language": "npm run build --silent && node --test --test-isolation=none test/language/*.test.mjs",
+    "demo:language": "npm run build --silent && node language-demo.mjs",
     "test:org": "npm run build --silent && node --test --test-isolation=none test/org/*.test.mjs",
     "test:backend": "npm run build --silent && node --test --test-isolation=none test/org/backend.test.mjs",
     "demo:org": "npm run build --silent && node org-demo.mjs",

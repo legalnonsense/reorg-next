@@ -164,7 +164,8 @@ function reference(ns: string, path: Path, scope: Scope, site: Site, locations: 
   }
 }
 
-export function compiler(catalog: Map<string, PureFunction>, locations: Locations): Compile {
+export function compiler(catalog: Map<string, PureFunction>, locations: Locations,
+  infer?: (namespace: string, path: Path) => Type): Compile {
   function expression(raw: Json, scope: Scope, site: Site, required: Type): Expr {
     const literal = (v: Json): Expr => ({
       type: typeOf(v), selected: false, site,
@@ -176,8 +177,12 @@ export function compiler(catalog: Map<string, PureFunction>, locations: Location
     }
     const [tag, arg, ...rest] = raw
     if (tag === "lit" && raw.length === 2) return literal(arg)
-    if (tag === "get" && rest.every(x => typeof x === "string" || isIndex(x)))
-      return reference(name(arg, site), rest as Path, scope, site, locations)
+    if (tag === "get" && rest.every(x => typeof x === "string" || isIndex(x))) {
+      const ns = name(arg, site)
+      const ref = reference(ns, rest as Path, scope, site, locations)
+      if (infer && ref.type === "any") ref.type = infer(ns, rest as Path)
+      return ref
+    }
     if (tag === "if" && raw.length === 4) {
       const test = compile(arg, scope, at(site, 1), "boolean")
       const yes = compile(rest[0], scope, at(site, 2), required)

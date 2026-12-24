@@ -1,4 +1,4 @@
-import { at, fail, object, scalarOrder } from "./model.js"
+import { at, diagnostic, fail, object, ProjectionError, scalarOrder } from "./model.js"
 import type { Fields, Json, Site } from "./model.js"
 import { list, name, shape } from "./data.js"
 import type { Compile, Expr, Scope } from "./expressions.js"
@@ -68,11 +68,13 @@ export function plan(raw: Json, sources: Fields, compile: Compile, maxDepth: num
     const seen = new Set<string>()
     return list(value, site).map((s, i) => {
       const key = name(s, at(site, i))
-      if (!Object.hasOwn(sources, key)) fail(site, "SOURCE", "Unknown source " + key)
+      if (!Object.hasOwn(sources, key))
+        throw new ProjectionError(diagnostic(site, "SOURCE", "Unknown source " + key), [...site.path, i])
       const data = shape(sources[key], site)
       const identity = JSON.stringify([name(data.adapter, site), name(data.key, site)])
       selected.add(key)
-      if (seen.has(identity)) fail(site, "SOURCE", "Duplicate source " + key)
+      if (seen.has(identity))
+        throw new ProjectionError(diagnostic(site, "SOURCE", "Duplicate source " + key), [...site.path, i])
       seen.add(identity)
       return key
     })
