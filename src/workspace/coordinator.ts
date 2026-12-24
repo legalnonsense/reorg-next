@@ -2,7 +2,9 @@ import { Worker, MessageChannel } from "node:worker_threads"
 import { randomUUID } from "node:crypto"
 import type { Library, Inputs } from "./config.js"
 import { Problem, requireInput } from "./config.js"
-import type { Operation, State, Status } from "./protocol.js"
+import type { DraftInput, Mutation, Operation, State, Status } from "./protocol.js"
+import { standard } from "../expressions.js"
+import { functions } from "./table.js"
 
 function worker(url: string, data: unknown, transferList: MessageChannel["port1"][] = []) {
   const thread = new Worker(new URL(url,import.meta.url), {
@@ -20,9 +22,9 @@ function receive<T>(thread: Worker, timeout: number): Promise<T> {
       thread.off("message",done)
     }
     const failed = () => { cleanup(); reject(new Problem("Worker stopped unexpectedly")) }
-    const done = (value:T & {error?:string}) => {
+    const done = (value:T & {error?:string,diagnostic?:Status["diagnostic"]}) => {
       cleanup()
-      if (value.error) reject(new Problem(value.error))
+      if (value.error) reject(Object.assign(new Problem(value.error),{diagnostic:value.diagnostic}))
       else resolve(value)
     }
     const timer = setTimeout(()=>{
@@ -100,7 +102,7 @@ class Job {
   readonly done=Promise.withResolvers<void>()
   status:Status
   bytes?:Uint8Array
-  constructor(readonly serial:number, generation:number,readonly entry:number) {
+  constructor(readonly serial:number, generation:number,readonly draft?:DraftInput) {
     this.status={state:"pending",generation}
   }
   finish(state:Status["state"],message?:string) {
@@ -109,7 +111,11 @@ class Job {
     this.status={state,generation:this.status.generation,message}
     this.done.resolve()
   }
-  fail(e:unknown) { this.finish("error",e instanceof Problem ? e.message : "Workspace operation failed") }
+  fail(e:unknown) {
+    if(this.status.state!=="pending") return
+    this.finish("error",e instanceof Problem ? e.message : "Workspace operation failed")
+    if(e instanceof Problem && "diagnostic" in e) this.status.diagnostic=e.diagnostic as Status["diagnostic"]
+  }
 }
 
 export class Coordinator {
@@ -118,23 +124,29 @@ export class Coordinator {
   private jobs: Partial<Record<Operation,Job>>={}
   private latest={reload:0,view:0}
   private running=false
-  // Templates, functions and options are immutable during launch. Reset the
-  // complete LRU at generation commit, so entry index is an exact cache key.
-  private cache = new Map<number,Uint8Array>()
+  // Generation commits clear this LRU. Capture exact text before queueing.
+  private cache = new Map<string,Uint8Array>()
   readonly state:State
   readonly metrics = {loads:0,projections:0,hits:0,cloneMs:0,projectionMs:0,tableMs:0,encodeMs:0,
     source:undefined as Info["timings"]}
   constructor(private library: Library, private timeout=15_000) {
-    this.state={generation:0,sources:[],warnings:[],templates:library.templates.map(t=>t.name),name:library.name}
+    this.state={generation:0,sources:[],warnings:[],templates:library.templates,name:library.name,
+      functions:Object.entries({...standard,...functions}).map(([name,f])=>({name,description:f.description,
+        signature:name+"("+[...f.args,...(f.rest?["..."+f.rest]:[])].join(", ")+") → "+f.returns}))}
   }
-  start(kind:Operation,serial:number,generation:number,entry=-1) {
+  start(kind:Operation,serial:number,generation:number,entry=-1,draft?:DraftInput) {
     requireInput(serial>this.latest[kind],"Superseded request")
     requireInput(generation===this.state.generation,"Source generation changed")
-    if (kind==="view") requireInput(this.active && this.library.templates[entry],"Unavailable view")
+    if (kind==="view") {
+      const saved=this.library.templates[entry]
+      requireInput(this.active && (draft || saved),"Unavailable view")
+      draft ??= {id:saved.id,text:saved.text,version:0}
+      requireInput(Buffer.byteLength(draft.text)<=1<<20,"Template exceeds 1 MiB")
+    }
     else requireInput(!this.staged,"Reload already running")
     this.latest[kind]=serial
     this.jobs[kind]?.finish("cancelled")
-    const job=this.jobs[kind]=new Job(serial,generation,entry)
+    const job=this.jobs[kind]=new Job(serial,generation,draft)
     if (kind==="reload") void this.reload(job)
     else void this.pump()
     return {job:job.id}
@@ -168,7 +180,8 @@ export class Coordinator {
     try {
       while (this.jobs.view?.status.state==="pending" && this.active) {
         const job=this.jobs.view
-        const {entry}=job
+        const {id,text}=job.draft!
+        const entry=JSON.stringify([id,text])
         try {
           let bytes=this.cache.get(entry)
           if (bytes) {
@@ -176,7 +189,7 @@ export class Coordinator {
             this.cache.delete(entry)
           } else {
             this.metrics.projections++
-            const result=await this.active.evaluate(this.library.templates[entry].text,job.flag,this.timeout)
+            const result=await this.active.evaluate(text,job.flag,this.timeout)
             if (job.status.state!=="pending" || this.jobs.view!==job) continue
             const {bytes:data,...timings}=result
             Object.assign(this.metrics,timings)
@@ -216,6 +229,17 @@ export class Coordinator {
     const job=this.jobs.view
     requireInput(job?.id===id && job.bytes,"Expired view")
     return job.bytes
+  }
+  mutate(request:Mutation) {
+    let text:string|undefined
+    if(request.action==="save"){
+      const job=this.jobs.view
+      requireInput(job && job.id===request.job && job.status.state==="ready" &&
+        job.draft && job.draft.id===request.id && job.draft.version===request.version,
+        "This draft needs a successful current preview before saving")
+      text=job.draft.text
+    }
+    return this.library.store.mutate(request,text)
   }
   disconnect() {
     for (const kind of ["view","reload"] as const) this.cancel(kind,this.latest[kind])

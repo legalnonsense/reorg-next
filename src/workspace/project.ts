@@ -29,7 +29,7 @@ input.once("message", ({sources,durable,start}: {
         const d = e.diagnostic
         error = [d.code,d.path.join("."),d.message].filter(Boolean).join(" · ")
       }
-      port.postMessage({error:error.slice(0,2000)})
+      port.postMessage({error:error.slice(0,2000),diagnostic:e instanceof ProjectionError?e.diagnostic:undefined})
     }
   })
 })

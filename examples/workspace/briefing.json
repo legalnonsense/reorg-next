@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "id": "briefing",
+  "note": "Independent queues share a sort. Only the second branch adds the events notebook and replaces the inherited ordering.",
+  "from": ["studio"],
+  "root": {
+    "id": "desk",
+    "sort": [[["get","r","title"],"asc"]],
+    "children": [
+      {
+        "id": "blocked",
+        "steps": [
+          {"id":"waiting","where":["call","equal@1",["get","r","todo"],"WAITING"]}
+        ],
+        "group": {"by":"Waiting for replies"},
+        "format": ["get","r","title"]
+      },
+      {
+        "id": "next",
+        "append": ["events"],
+        "steps": [
+          {"id":"ready","where":["call","equal@1",["get","r","todo"],"NEXT"]},
+          {
+            "id": "caption",
+            "note": "The display field depends on another field in the same step.",
+            "compute": {
+              "line": ["call","concat@1",["get","c","prefix"],["get","r","title"]],
+              "prefix": ["if",["call","equal@1",["get","meta","source"],"events"],"Public   ·   ","Studio   ·   "]
+            }
+          }
+        ],
+        "aggregate": {"tasks":["count","record"]},
+        "group": {
+          "by": "Next actions",
+          "label": ["call","concat@1",["get","g","next","key"],"   ·   ",["call","text@1",["get","g","next","summary","tasks"]]]
+        },
+        "resetSort": true,
+        "sort": [[["get","c","line"],"asc"]],
+        "format": ["get","c","line"]
+      }
+    ]
+  }
+}

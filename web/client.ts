@@ -1,4 +1,6 @@
-import type { Operation, Session, State, Status, Table, Ticket } from "../src/workspace/protocol.js"
+import type { Operation, Session, State, Status, Table, Ticket, DraftInput, Mutation, Saved } from "../src/workspace/protocol.js"
+
+export class Rejected extends Error {}
 
 export class Client {
   private token = ""
@@ -6,15 +8,15 @@ export class Client {
   idleMs = 0
   last = 0
   constructor(private expired:()=>void) {}
-  private async post<T>(action:string, data:object):Promise<T> {
+  private async post<T>(action:string, data:object,signal?:AbortSignal):Promise<T> {
     const token=this.token
     const res=await fetch("/api/"+action,{
-      method:"POST",headers:{"Content-Type":"application/json","X-Reorg":"1",
+      method:"POST",signal,headers:{"Content-Type":"application/json","X-Reorg":"1",
         ...(token ? {Authorization:"Bearer "+token} : {})},body:JSON.stringify(data)
     })
     if(token!==this.token) throw new Error("Session changed")
     if(res.status===401) this.expired()
-    if(!res.ok) throw new Error((await res.json()).error)
+    if(!res.ok) throw new Rejected((await res.json()).error)
     this.last=Date.now()
     return res.json()
   }
@@ -24,20 +26,25 @@ export class Client {
     this.idleMs=session.idleMs
   }
   state() { return this.post<State>("state",{}) }
-  start(kind:Operation,generation:number,entry?:number) {
+  mutate(request:Mutation) { return this.post<Saved|null>("templates",request) }
+  start(kind:Operation,generation:number,draft?:DraftInput) {
     const serial=++this.next
-    const job=this.post<Ticket>(kind,{serial,generation,entry})
+    const controller=new AbortController()
+    const job=this.post<Ticket>(kind,{serial,generation,draft},controller.signal)
     const done=async()=>{
       const ticket=await job
       for(;;) {
-        const status=await this.post<Status>("wait",ticket)
+        const status=await this.post<Status>("wait",ticket,controller.signal)
         if (status.state==="pending") continue
-        if (status.state==="error") throw new Error(status.message)
+        if (status.state==="error") throw Object.assign(new Error(status.message),{diagnostic:status.diagnostic})
         if (status.state==="cancelled") return
-        if(kind==="view") return this.post<Table>("result",ticket)
+        if(kind==="view") return this.post<Table>("result",ticket,controller.signal)
         return
       }
     }
-    return {done:done(), cancel:()=>this.post<{generation:number}>("cancel",{serial,kind})}
+    return {done:done(), job, cancel:()=>{
+      controller.abort()
+      return this.post<{generation:number}>("cancel",{serial,kind})
+    }}
   }
 }

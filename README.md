@@ -12,7 +12,7 @@ npm run workspace
 
 Open the printed loopback URL in Firefox and paste the separate pairing code. Keep the terminal open. Each code works once for two minutes. Press Enter in the terminal for a fresh code after a page refresh or an hour of API inactivity. Pairing another window revokes the previous session. Stop with Ctrl+C.
 
-The [demo library](examples/workspace/workspace.json) loads two synthetic Org files. Try the chronological agenda, tasks by status, category and status, yearly calendar, clock totals and project paths. The last example hides the intermediate source headings. Each view uses a portable JSON template.
+The [demo library](examples/workspace/workspace.json) loads two synthetic Org files. Try the chronological agenda, tasks by status, category and status, yearly calendar, clock totals and project paths. Project paths hides the intermediate source headings. [Briefing](examples/workspace/briefing.json) shows computed fields, conditional formatting and independent branches. [Tag index](examples/workspace/tag-index.json) combines expansion, drill-down, history and a fallback for untagged headings.
 
 | With the outline focused | Action |
 |---|---|
@@ -27,15 +27,36 @@ The [demo library](examples/workspace/workspace.json) loads two synthetic Org fi
 
 Enter and `i` are reserved in the outline. Shortcuts live in [commands.ts](web/commands.ts). Selection, folds and scroll stay with each template in the current window. Only initial load and explicit source reload read Org. The two most recent successful outlines are cached. Other switches reuse the same snapshots. There is no automatic file watcher.
 
+### Edit a template
+
+Press **F2** to edit the selected template. Try **Manage → Duplicate template**, give the draft a name and change a label. The right pane updates after 180 ms of inactivity. Click Live to pause. If evaluation fails, the previous successful outline stays visible with a stale marker. The Problems panel selects the offending JSON. Warnings still allow preview and save.
+
+| In Edit | Action |
+|---|---|
+| Ctrl+Space, arrows, Enter | Complete a key or expression token, including function signatures and field paths |
+| Ctrl+F, Ctrl+Z, Ctrl+Shift+Z | Search and replace JSON, undo, redo |
+| Ctrl+Enter, Ctrl+Shift+Enter | Run immediately, validate and save |
+| F4, Shift+F4 | Select the next or previous problem |
+| Tab, Shift+Tab | Move between controls, editor, splitter and outline |
+| Left / Right on splitter, Shift for larger steps | Resize panes. Home and End move to bounds. Enter maximizes the preview. |
+| F8 | Find commands including Focus outline, Restore equal panes and Template language |
+| F2 | Return to Work without losing the draft |
+
+Drag the divider or use either pane’s maximize button. **Reference** lists properties, functions and available source fields. **Manage** creates, duplicates, renames, deletes, reverts or copies a draft. New and duplicate entries are unsaved. Save As validates a new copy and keeps the original draft. A dot marks unsaved changes. Switching templates preserves invalid drafts too. Save or copy them before closing or refreshing the window.
+
+### Where templates live
+
+The first save, persisted rename or delete seeds a private directory next to the manifest. The default is `examples/workspace/.reorg-workspace.json.templates/`. The terminal prints the exact directory. Its `index.json` maps names to opaque IDs, with raw UTF-8 templates in `<id>.json`. Subsequent launches use that library. The original example files and source data stay untouched. A conflicting disk change blocks replacement. Use **Save As** to keep both versions or **Revert to disk** to discard the draft after confirmation.
+
 Pass a trusted local manifest to choose different files. This example needs no Emacs.
 
 ```sh
 npm run workspace -- examples/workspace/catalog-workspace.json
 ```
 
-Paths are relative to the manifest. Supply a `name` and a `templates` array of saved `{name,file}` entries. Use `org` for an alias map of paths or `{file,key?,settings?}` objects and/or `snapshots` for an array of JSON files containing [alias-to-snapshot maps](examples/items.json). Aliases must be unique. Specify settings per Org file. Use trusted local directories. Restart to change the manifest, template files or configured settings. Source reload replaces the complete data generation only after a successful read.
+Paths are relative to the manifest. Supply a `name` and a `templates` array of saved `{name,file}` entries. Use `org` for an alias map of paths or `{file,key?,settings?}` objects and/or `snapshots` for an array of JSON files containing [alias-to-snapshot maps](examples/items.json). Aliases must be unique. Specify settings per Org file. Use trusted local directories. Restart after changing the manifest or configured settings. Template files in the manifest seed the library once. Source reload replaces the complete data generation only after a successful read.
 
-Run `npm run test:workspace` for outline, host and real headless Firefox tests. Run `npm run bench:workspace` for synthetic Firefox timings. Both require loopback access. Set `FIREFOX` to the browser executable if it is outside `/usr/bin/firefox`. See [workspace implementation and limitations](docs/WORKSPACE.md#milestone-3a-implementation).
+Run `npm run test:workspace` for outline, host and real headless Firefox tests. Run `npm run bench:workspace` for synthetic Firefox timings. Both require loopback access. Set `FIREFOX` to the browser executable if it is outside `/usr/bin/firefox`. See [workspace implementation and limitations](docs/WORKSPACE.md#milestone-3c-implementation).
 
 ## Headless library
 

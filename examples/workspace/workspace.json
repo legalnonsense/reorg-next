@@ -10,6 +10,8 @@
     {"name":"Category and status","file":"category.json"},
     {"name":"Yearly calendar","file":"calendar.json"},
     {"name":"Clocked time by category","file":"hours.json"},
-    {"name":"Project paths and tags","file":"paths.json"}
+    {"name":"Project paths and tags","file":"paths.json"},
+    {"name":"Briefing · computed fields and branches","file":"briefing.json"},
+    {"name":"Tag index · drill and fallback","file":"tag-index.json"}
   ]
 }

@@ -4,8 +4,7 @@ import {writeFileSync,renameSync,symlinkSync} from 'node:fs'
 import {join} from 'node:path'
 import {serve} from '../../dist/workspace/server.js'
 import {Coordinator} from '../../dist/workspace/coordinator.js'
-import {library} from '../../dist/workspace/config.js'
-import {jsonLibrary, result} from './fixtures.mjs'
+import {demoLibrary,jsonLibrary, result} from './fixtures.mjs'
 import {request} from 'node:http'
 
 test('loopback, authority, pairing, session ownership and closed file boundary',async t=>{
@@ -44,6 +43,10 @@ test('loopback, authority, pairing, session ownership and closed file boundary',
   assert.equal((await post('view',{entry:'../x',generation:0,serial:2},auth)).status,400)
   assert.equal((await post('state',{x:'X'.repeat(4096)},auth)).status,400)
   await result(app.coordinator,-1,1)
+  const draft={id:lib.templates[0].id,version:1,text:lib.templates[0].text}
+  assert.equal((await post("view",{serial:2,generation:1,draft:{...draft,file:"a"}},auth)).status,400)
+  assert.equal((await post("templates",{action:"save",id:draft.id,name:"a",revision:"",file:"a"},auth)).status,400)
+  assert.equal((await post("view",{serial:2,generation:1,draft:{...draft,text:" ".repeat((1<<20)+1)}},auth)).status,400)
   const ticket=await (await post('view',{entry:0,serial:2,generation:1},auth)).json()
   assert.equal((await post('wait',ticket,auth)).status,200)
   const fresh=await (await post('pair',{code:app.pair()})).json()
@@ -110,7 +113,7 @@ test('newest job wins, including out-of-order starts, cancellation and exact LRU
 })
 
 test('a projection timeout recovers from retained Org data without another batch',async t=>{
-  const lib=await library('examples/workspace/workspace.json')
+  const lib=await demoLibrary(t)
   const host=new Coordinator(lib,0)
   t.after(()=>host.close())
   await result(host,-1,1)

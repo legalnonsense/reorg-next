@@ -1,4 +1,4 @@
-import {mkdtempSync, writeFileSync, rmSync} from 'node:fs'
+import {readFileSync,mkdtempSync, writeFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {library} from '../../dist/workspace/config.js'
@@ -41,4 +41,15 @@ export async function result(host,entry,serial) {
   while(status.state==='pending')
   if(status.state!=='ready') throw new Error(status.message??status.state)
   return entry===-1?status:host.result(ticket.job)
+}
+
+// A user's saved demo library must never become test input.
+export function demoLibrary(t) {
+  const dir=directory(t)
+  const manifest=JSON.parse(readFileSync('examples/workspace/workspace.json','utf8'))
+  for(const entry of [...Object.values(manifest.org),...manifest.templates])
+    entry.file=join(process.cwd(),'examples/workspace',entry.file)
+  const file=join(dir,'workspace.json')
+  writeFileSync(file,JSON.stringify(manifest))
+  return library(file)
 }

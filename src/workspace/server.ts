@@ -5,6 +5,7 @@ import { extname } from "node:path"
 import { Coordinator } from "./coordinator.js"
 import { Problem, requireInput, type Library } from "./config.js"
 import { parseDocument } from "../index.js"
+import type { Mutation } from "./protocol.js"
 
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 const mime:Record<string,string>={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
@@ -24,11 +25,11 @@ function equal(a:unknown,b:string) {
   const bytes=Buffer.from(a)
   return bytes.length===Buffer.byteLength(b) && timingSafeEqual(bytes,Buffer.from(b))
 }
-async function body(req:IncomingMessage) {
+async function body(req:IncomingMessage,limit=4096) {
   let size=0
   const chunks:Buffer[]=[]
   for await (const chunk of req) {
-    if ((size+=chunk.length)>4096) throw new Problem("Request too large")
+    if ((size+=chunk.length)>limit) throw new Problem("Request too large")
     chunks.push(chunk)
   }
   const data=parseDocument(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks)))
@@ -68,7 +69,13 @@ export async function serve(library:Library) {
       if (h.host!==authority || req.headersDistinct.host?.length!==1) return deny()
       if (req.method==="GET") {
         const file=files.get(route)
-        return file ? send(file.bytes,200,file.type) : send({},404)
+        if(!file) return send({},404)
+        if(route==="/"){
+          const nonce=randomBytes(24).toString("base64")
+          res.setHeader("Content-Security-Policy",policy.replace("style-src 'self'","style-src 'self' 'nonce-"+nonce+"'"))
+          return send(Buffer.from(file.bytes.toString().replace("<head>",'<head><meta name="style-nonce" content="'+nonce+'">')),200,file.type)
+        }
+        return send(file.bytes,200,file.type)
       }
       if (req.method!=="POST" || h.origin!=="http://"+authority || req.headersDistinct.origin?.length!==1 ||
         h["content-type"]!=="application/json" || h["x-reorg"]!=="1" ||
@@ -76,7 +83,7 @@ export async function serve(library:Library) {
       const pairing=route==="/api/pair"
       const authenticated=()=>token && equal(h.authorization,"Bearer "+token) && Date.now()-last<idleMs
       if (!pairing && !authenticated()) return send({error:"Session expired. Request a new code in the terminal."},401)
-      const data=await body(req)
+      const data=await body(req,route==="/api/view" ? 6*(1<<20)+4096 : 4096)
       const only=(...keys:string[])=>requireInput(Object.keys(data).every(k=>keys.includes(k)),"Unknown parameter")
       if (pairing) {
         only("code")
@@ -91,6 +98,12 @@ export async function serve(library:Library) {
       last=Date.now()
       switch(route) {
         case "/api/state": only(); return send(coordinator.state)
+        case "/api/templates": {
+          only("action","id","revision","name","job","version")
+          requireInput(["save","rename","delete","revert"].some(a=>a===data.action))
+          requireInput(typeof data.id==="string" && typeof data.name==="string" && typeof data.revision==="string")
+          return send(coordinator.mutate(data as Mutation))
+        }
         case "/api/cancel":
           only("kind","serial")
           integer(data.serial)
@@ -99,9 +112,17 @@ export async function serve(library:Library) {
         case "/api/reload":
         case "/api/view": {
           const view=route==="/api/view"
-          only("serial","generation",...(view ? ["entry"] : []))
+          only("serial","generation",...(view ? ["entry","draft"] : []))
           integer(data.serial)
           integer(data.generation)
+          if(view && data.draft!==undefined) {
+            const d=data.draft
+            requireInput(data.entry===undefined && d && typeof d==="object" && !Array.isArray(d) &&
+              Object.keys(d).every(k=>["text","id","version"].includes(k)) &&
+              typeof d.text==="string" && typeof d.id==="string" && d.id.length>0 && d.id.length<=64,"Invalid draft")
+            integer(d.version)
+            return send(coordinator.start("view",data.serial,data.generation,-1,{id:d.id,text:d.text,version:d.version}))
+          }
           const entry=view ? data.entry : 0
           integer(entry)
           return send(coordinator.start(view?"view":"reload",data.serial,data.generation,entry))

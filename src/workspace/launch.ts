@@ -2,7 +2,9 @@ import { library, Problem } from "./config.js"
 import { serve } from "./server.js"
 
 try {
-  const app=await serve(await library(process.argv[2] ?? "examples/workspace/workspace.json"))
+  const config=await library(process.argv[2] ?? "examples/workspace/workspace.json")
+  const app=await serve(config)
+  console.log("Managed templates   "+config.store.dir)
   console.log("\nReorg   Open "+app.url+" in Firefox")
   const invite=()=>console.log("Pairing code (2 minutes)   "+app.pair())
   invite()

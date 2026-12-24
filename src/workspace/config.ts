@@ -1,6 +1,8 @@
 import { constants } from "node:fs"
 import { open, realpath, stat } from "node:fs/promises"
-import { resolve, dirname } from "node:path"
+import { resolve, dirname, basename } from "node:path"
+import { requireInput } from "./problem.js"
+import { Store } from "./store.js"
 import { parseDocument } from "../index.js"
 import type { Settings } from "../org/index.js"
 
@@ -10,13 +12,10 @@ export type Inputs = {
   snapshots: Pin[]
 }
 export type Library = {
-  name: string, inputs: Inputs, templates: { name: string, text: string }[]
+  name: string, inputs: Inputs, templates: Store["entries"], store:Store
 }
 
-export class Problem extends Error {}
-export function requireInput(ok: unknown, message = "Invalid workspace configuration"): asserts ok {
-  if (!ok) throw new Problem(message)
-}
+export {Problem,requireInput} from "./problem.js"
 function object(v: unknown): v is Record<string,unknown> {
   return typeof v === "object" && !!v && !Array.isArray(v)
 }
@@ -60,7 +59,7 @@ export async function library(path: string): Promise<Library> {
   const config = parseDocument(await readText(file,1<<20))
   requireInput(object(config) && typeof config.name === "string" && config.name.trim())
   const {org = {}, snapshots = [], templates} = config
-  requireInput(object(org) && Array.isArray(snapshots) && Array.isArray(templates) && templates.length)
+  requireInput(object(org) && Array.isArray(snapshots) && Array.isArray(templates))
   const inputs: Inputs = {org:[], snapshots:[]}
   for (const [alias,raw] of Object.entries(org)) {
     const spec = typeof raw === "string" ? {file:raw} : raw
@@ -70,10 +69,18 @@ export async function library(path: string): Promise<Library> {
   }
   for (const name of snapshots) inputs.snapshots.push(await pin(base,name))
   requireInput(inputs.snapshots.length || inputs.org.length, "No sources configured")
-  const entries: Library["templates"] = []
+  const dir=resolve(base,".reorg-"+basename(file.canonical)+".templates")
+  const outside=(p:Pin)=>requireInput(!p.canonical.startsWith(dir+"/") && !p.path.startsWith(dir+"/"),
+    "Keep inputs and imported templates outside the managed library")
+  for(const {file} of inputs.org) outside(file)
+  inputs.snapshots.forEach(outside)
+  const entries = []
   for (const spec of templates) {
     requireInput(object(spec) && typeof spec.name === "string" && spec.name.trim())
-    entries.push({name:spec.name, text:await readText(await pin(base,spec.file),1<<20)})
+    const source=await pin(base,spec.file)
+    outside(source)
+    entries.push({name:spec.name, text:await readText(source,1<<20)})
   }
-  return {name:config.name, inputs, templates:entries}
+  const store=new Store(dir,entries)
+  return {name:config.name, inputs, templates:store.entries, store}
 }

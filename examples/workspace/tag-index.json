@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "index",
+  "note": "Select tags before drilling so the first history entry gives the tag ordinal. Use a literal fallback for untagged headings. An optional host parameter overrides the separator.",
+  "from": ["studio","events"],
+  "root": {
+    "id": "trail",
+    "steps": [
+      {
+        "id": "tag-or-default",
+        "expand": ["if",["call","missing@1",["get","r","localTags",0]],["lit",["untagged"]],["get","r","localTags"]],
+        "as": "tag"
+      }
+    ],
+    "drill": {
+      "path": ["get","r","outlinePath"],
+      "as": "trail",
+      "by": ["call","upper@1",["get","segment"]],
+      "sort": [[["get","g","trail","key"],"asc"]]
+    },
+    "children": [
+      {
+        "id": "tags",
+        "format": [
+          "call","concat@1",["get","r","title"],
+          ["if",["call","missing@1",["get","param","separator"]],"    ·    ",["get","param","separator"]],
+          ["get","route",1]," #",["call","text@1",["get","history",0,"ordinal"]],"   ",["get","b","tag"]
+        ]
+      }
+    ]
+  }
+}

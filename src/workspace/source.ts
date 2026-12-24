@@ -1,11 +1,32 @@
 import { parentPort, workerData, type MessagePort } from "node:worker_threads"
 import { parseDocument, ProjectionError, type Snapshot } from "../index.js"
 import { snapshots as validate } from "../data.js"
-import { readOrg, OrgError } from "../org/index.js"
+import { readOrg, OrgError, describe } from "../org/index.js"
 import { checked, Problem, readText, requireInput, type Inputs } from "./config.js"
 
 const port = parentPort!
 const controller = new AbortController()
+// Describe observed paths without sending field values. An empty component
+// denotes an array element. Bound the vocabulary of unstructured inputs.
+function fieldPaths(s:Snapshot, org:boolean) {
+  const paths=new Set<string>()
+  function visit(value:unknown, path:string[]) {
+    if(!value || typeof value!=="object" || path.length>16 || paths.size>=4096) return
+    if(Array.isArray(value)){
+      const next=[...path,""]
+      paths.add(JSON.stringify(next))
+      for(const v of value) visit(v,next)
+    } else for(const [key,v] of Object.entries(value)){
+      if(paths.size>=4096) break
+      const next=[...path,key]
+      paths.add(JSON.stringify(next))
+      visit(v,next)
+    }
+  }
+  if(org) visit(describe.fields,[])
+  for(const item of s.records) visit(item.fields,[])
+  return Array.from(paths,str=>JSON.parse(str) as string[])
+}
 async function load(inputs: Inputs) {
   const sources: Record<string, Snapshot> = Object.create(null)
   let remaining = 16 << 20
@@ -29,7 +50,8 @@ async function load(inputs: Inputs) {
     {signal:controller.signal,emacs:process.env.EMACS}) : undefined
   Object.assign(sources,batch?.snapshots)
   requireInput(Object.keys(sources).length, "No snapshots supplied")
-  const info = Object.entries(sources).map(([alias,s])=>({alias,adapter:s.adapter,revision:s.revision,count:s.records.length}))
+  const info = Object.entries(sources).map(([alias,s])=>({alias,adapter:s.adapter,revision:s.revision,
+    count:s.records.length, fields:fieldPaths(s,!!batch && Object.hasOwn(batch.snapshots,alias))}))
   // Retain the read-only batch here. Only data goes over the worker port.
   const durable = new Set<string>()
   for (const [,s] of Object.entries(batch?.snapshots ?? {}))

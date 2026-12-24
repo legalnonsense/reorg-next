@@ -1,12 +1,30 @@
 <script lang="ts">
   import { onMount, tick } from "svelte"
-  import { Client } from "./client.js"
+  import { Client, Rejected } from "./client.js"
   import Tree from "./Tree.svelte"
   import Icon from "./Icon.svelte"
   import { commands, actions, shortcut, type Command } from "./commands.js"
   import { Outline, type Bookmark } from "../src/workspace/outline.js"
-  import type { State, Operation } from "../src/workspace/protocol.js"
+  import type { State, Operation, Mutation, Saved, Table } from "../src/workspace/protocol.js"
+  import {draft,edit,snapshot,current,dirty,normalized,acknowledge,Debounce,type Draft,type Edit} from "../src/workspace/drafts.js"
+  import {locate,reference,syntaxIssues} from "../src/workspace/language.js"
+  import type Editor from "./Editor.svelte"
+  import type { Diagnostic } from "../src/model.js"
+  import type {Session} from "./editor.js"
 
+  type Management="create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
+  let starter:Draft|undefined
+  let drafts=$state<Draft[]>([]), editing=$state(false), paused=$state(false), split=$state(50)
+  let maximized=$state<""|"editor"|"preview">(""), editor=$state.raw<Editor>()
+  let operation=$state<Management>("create"), name=$state(""), problem=$state(""), committing=$state(false)
+  let EditorComponent=$state.raw<typeof Editor>()
+  async function ensureEditor(){
+    try { EditorComponent=(await import("./Editor.svelte")).default;return true }
+    catch {error="Could not load the local editor. Check the launcher and retry.";return false}
+  }
+  const sessions=new Map<string,Session>()
+  const lastGood=new Map<string,Table>()
+  const debounce=new Debounce()
   let workspace=$state.raw<State>(), entry=$state(0), code=$state(""), pairing=$state(false)
   let error=$state(""), notice=$state(""), warning=$state(""), busy=$state<Operation>()
   let dark=$state(matchMedia("(prefers-color-scheme: dark)").matches)
@@ -14,17 +32,25 @@
   let position=$state(0), total=$state(0)
   let pending:ReturnType<Client["start"]>|undefined
   let cancelling=$state(false)
-  let menu=$state<"picker"|"help"|"sources">(), dialog=$state.raw<HTMLDialogElement>()
+  let menu=$state<"picker"|"help"|"sources"|"reference"|"manage"|"library">(), dialog=$state.raw<HTMLDialogElement>()
   let query=$state(""), cursor=$state(0), finding=$state(false), text=$state(""), match=$state(-1)
   let input=$state.raw<HTMLInputElement>(), searchBox=$state.raw<HTMLInputElement>(), main=$state.raw<HTMLElement>()
-  const bookmarks=new Map<number,Bookmark>()
+  const bookmarks=new Map<string,Bookmark>()
   const client=new Client(expired)
   const hits=$derived(outline?.matches(text) ?? [])
-  const menuItems=$derived((menu==="picker" ? (workspace?.templates ?? []).map((name,index)=>({name,index,action:undefined}))
+  const menuItems=$derived((menu==="picker" ? drafts.map(({name},index)=>({name,index,action:undefined}))
     : actions.map((action,index)=>({index,action,name:commands[action][1]})))
     .filter(item=>item.name.toLowerCase().includes(query.trim().toLowerCase())))
 
+  const activeDraft=$derived(drafts[entry])
+  const stale=$derived(outline && (activeDraft.valid!==activeDraft.version || activeDraft.generation!==workspace?.generation))
+  const title=$derived(menu==="manage"?commands[operation][1]:menu==="help"?"Commands":menu==="sources"?"Sources":
+    menu==="reference"?"Template language":"Templates")
+  const management:Management[]=["create","duplicate","saveAs","rename","revert","delete"]
+
   function expired(){
+    remember()
+    debounce.cancel()
     workspace=undefined
     pending=undefined
     busy=undefined
@@ -41,8 +67,24 @@
       warning=remaining<120000?"Session expires soon. Open Sources to stay connected.":""
       if(remaining<=0) expired()
     },5000)
-    return ()=>clearInterval(timer)
+    function guard(e:BeforeUnloadEvent){
+      if(drafts.some(dirty)){e.preventDefault();e.returnValue=true}
+    }
+    window.addEventListener("beforeunload",guard)
+    window.addEventListener("keydown",capture,true)
+    return ()=>{
+      clearInterval(timer)
+      window.removeEventListener("beforeunload",guard)
+      window.removeEventListener("keydown",capture,true)
+    }
   })
+  function fresh(name:string,copy?:string) {
+    const source=workspace?.sources[0]
+    const text=copy??JSON.stringify({version:1,id:"template",from:source?[source.alias]:[],root:{
+      id:"rows",format:["call","text@1",["get","meta","id"]]
+    }},null,2)+"\n"
+    return draft({id:crypto.randomUUID(),name,text,revision:""})
+  }
   async function connect(e:SubmitEvent){
     e.preventDefault()
     if(pairing) return
@@ -52,6 +94,13 @@
       await client.pair(code)
       code=""
       workspace=await client.state()
+      if(!drafts.length){
+        drafts=workspace.templates.map(draft)
+        if(!drafts.length){
+          drafts=[fresh("Untitled")]
+          if(!workspace.generation) starter=drafts[0]
+        }
+      }
       if(workspace.generation) void load("view")
       else void load("reload")
     } catch {
@@ -59,22 +108,52 @@
     } finally {pairing=false}
   }
   function remember() {
-    if(tree && outline?.rows.length) bookmarks.set(entry,tree.save())
+    editor?.remember()
+    if(tree && outline?.rows.length) bookmarks.set(activeDraft.id,tree.save())
   }
   function focus() {
-    if(!menu && !finding) {
-      if(tree) tree.focus()
-      else main?.focus({preventScroll:true})
-    }
+    if(menu || finding) return
+    if(editing && maximized!=="preview" && editor) editor.focus()
+    else if(tree) tree.focus()
+    else main?.focus({preventScroll:true})
   }
   function message(e:unknown){return e instanceof Error ? e.message : "Request failed"}
-  async function load(kind:Operation, previousError="") {
-    if(!workspace) return
+  function supersede(){
+    debounce.cancel()
+    if(busy!=="view") return
+    void pending?.cancel().catch(()=>{})
+    pending=busy=undefined
+    cancelling=false
+  }
+  function schedule(){
+    if(!paused && !activeDraft.issues.length && workspace?.generation && busy!=="reload")
+      debounce.schedule(()=>void load("view"))
+  }
+  function change(edits:Edit[],composing:boolean){
+    supersede()
+    edit(activeDraft,edits)
+    error=notice=""
+    if(!composing) schedule()
+  }
+  function display(result:Table){
+    saved=bookmarks.get(activeDraft.id)
+    outline=new Outline(result,saved)
+    if(saved && !outline.restored && result.rows.length) notice="Previous selection unavailable"
+  }
+  async function load(kind:Operation, previousError="",save=false) {
+    if(!workspace || busy==="reload") return
+    supersede()
     const generation=workspace.generation
-    const active=pending=client.start(kind,generation,kind==="view"?entry:undefined)
-    busy=kind
+    const d=activeDraft, captured=snapshot(d)
     error=previousError
     notice=""
+    if(kind==="view"){
+      if(!generation){error="Load sources before running a template.";return}
+      const issues=syntaxIssues(normalized(d.text))
+      if(issues.length){d.issues=issues;error=previousError||issues[0].message;return}
+    }
+    const active=pending=client.start(kind,generation,kind==="view"?captured:undefined)
+    busy=kind
     try {
       const result=await active.done
       if(active!==pending || cancelling) return
@@ -82,28 +161,42 @@
         const next=await client.state()
         if(active!==pending || cancelling) return
         workspace=next
+        if(starter && starter===activeDraft && !starter.version && !starter.revision)
+          drafts[entry]=fresh(starter.name)
+        starter=undefined
+        busy=undefined
         if(next.generation===generation){notice="Reload cancelled";return}
-        remember()
-        outline=undefined
         return await load("view")
       }
       if(!result){notice="Projection cancelled";return}
-      saved=bookmarks.get(entry)
-      outline=new Outline(result,saved)
-      if(saved && !outline.restored && result.rows.length) notice="Previous selection unavailable"
-      await tick()
+      if(!current(activeDraft,captured) || workspace.generation!==generation) return
+      remember()
+      const treeFocused=document.activeElement?.getAttribute("role")==="tree"
+      lastGood.delete(d.id)
+      d.issues=locate(normalized(d.text),result.diagnostics??[],"warning",workspace)
+      d.valid=captured.version
+      d.generation=generation
+      display(result)
+      if(treeFocused) void tick().then(()=>{if(!menu && !finding) tree?.focus()})
+      if(save && !d.writing) {
+        const {job}=await active.job
+        void persist(d,{action:"save",name:d.name,id:d.id,revision:d.revision,job,version:captured.version},captured.text)
+      }
     } catch(e) {
       if(active!==pending || cancelling) return
-      // A template was chosen while the replacement batch was being staged.
-      // Keep that choice usable on the retained generation if loading failed.
-      if(kind==="reload" && generation && !outline) return await load("view",message(e))
+      if(kind==="reload" && generation && (!outline || stale)){
+        busy=undefined
+        return await load("view",message(e))
+      }
       error=message(e)
+      if(kind==="view" && e instanceof Error && "diagnostic" in e && e.diagnostic)
+        d.issues=locate(normalized(d.text),[e.diagnostic as Diagnostic],"error",workspace)
     } finally {
       if(active===pending && !cancelling){
         pending=undefined
         busy=undefined
         await tick()
-        focus()
+        if(!editing || maximized==="preview" || document.activeElement===document.body) focus()
       }
     }
   }
@@ -119,8 +212,6 @@
         const next=await client.state()
         if(active!==pending) return
         workspace=next
-        remember()
-        outline=undefined
       }
       notice="Cancelled"
     } catch(e) {
@@ -130,22 +221,104 @@
         cancelling=false
         pending=undefined
         busy=undefined
-        if(kind==="reload" && !outline && workspace?.generation) void load("view",error)
+        if(kind==="reload" && (!outline || stale) && workspace?.generation) void load("view",error)
         else focus()
       }
     }
   }
-  function choose(index:number){
-    if(!workspace || (index===entry && outline)) {focus();return}
+  function choose(index:number,save=false){
+    if(!workspace) return
+    supersede()
     remember()
+    // Park a table only for a draft that cannot reproduce it on demand.
+    if(stale && outline) lastGood.set(activeDraft.id,outline.table)
     entry=index
     outline=undefined
     finding=false
-    if(busy!=="reload" && workspace.generation) {
-      cancelling=false
-      void load("view")
-    }
+    error=notice=""
+    const d=activeDraft
+    const good=lastGood.get(d.id)
+    if(good) display(good)
+    if(busy!=="reload" && workspace.generation) void load("view","",save)
     void tick().then(focus)
+  }
+
+  async function persist(d:Draft, request:Mutation, savingText?:string){
+    const saving=request.action==="save"
+    d.saveError=""
+    d.writing=true
+    try {
+      let result:Saved|null
+      try { result=await client.mutate(request) }
+      catch(e){
+        if(e instanceof Rejected) throw e
+        // If a response was lost, reconcile only a matching committed change.
+        const state=await client.state().catch(()=>undefined)
+        const found=state?.templates.find(t=>t.id===d.id)
+        if(!state || !(saving && found && found.text===savingText && found.name===request.name ||
+          request.action==="rename" && found?.name===request.name && found.text===d.base ||
+          request.action==="delete" && !found)) throw e
+        result=found??null
+      }
+      if(!saving) dismiss()
+      if(!result) remove(d)
+      else if(request.action==="revert"){
+        const replacement=draft(result)
+        replacement.reset=d.reset+1
+        drafts[entry]=replacement
+        choose(entry)
+      } else {
+        acknowledge(d,result)
+        if(d===activeDraft) notice=saving?(dirty(d)?"Earlier version saved":"Saved"):"Renamed"
+      }
+    } catch(e){
+      if(!saving) problem=message(e)
+      else d.saveError=message(e)
+    } finally {d.writing=false}
+  }
+  function remove(d:Draft) {
+    supersede()
+    outline=undefined
+    bookmarks.delete(d.id)
+    lastGood.delete(d.id)
+    drafts.splice(entry,1)
+    if(!drafts.length) drafts.push(fresh("Untitled"))
+    choose(Math.min(entry,drafts.length-1))
+    void tick().then(()=>sessions.delete(d.id))
+  }
+  function manage(action:Management){
+    if(activeDraft.writing) return
+    operation=action
+    problem=""
+    name=action==="rename"?activeDraft.name:action==="create"?"":activeDraft.name+" copy"
+    void show("manage")
+  }
+  async function confirm(e:SubmitEvent){
+    e.preventDefault()
+    const d=activeDraft, action=operation
+    if(committing || d.writing) return
+    const destructive=action==="delete" || action==="revert"
+    const next=destructive?d.name:name.trim()
+    if(!destructive && (!next || drafts.some(t=>t.name===next && (action!=="rename" || t.id!==d.id)))){
+      problem="Choose a unique, non-empty template name."
+      return
+    }
+    if(action==="duplicate" || action==="create" || action==="saveAs"){
+      if(!EditorComponent && !await ensureEditor()){dismiss();return}
+      dismiss()
+      editing=true
+      maximized=""
+      drafts.push(fresh(next,action==="create"?undefined:d.text))
+      choose(drafts.length-1,action==="saveAs")
+    } else if(!d.revision){
+      dismiss()
+      if(action==="delete") remove(d)
+      else if(action==="rename") d.name=next
+    } else {
+      committing=true
+      await persist(d,{action,id:d.id,name:next,revision:d.revision})
+      committing=false
+    }
   }
   async function show(which:typeof menu){
     menu=which
@@ -155,8 +328,9 @@
     if(which==="sources") void client.state().catch(e=>{error=message(e)})
     await tick()
     if(!dialog) return
-    dialog.showModal()
-    if(which!=="sources") input?.focus()
+    if(!dialog.open) dialog.showModal()
+    if(which==="manage") input?.select()
+    else if(which!=="sources") input?.focus()
     scrollChoice()
   }
   function dismiss(){
@@ -192,14 +366,60 @@
     } else match=(match+(back?-1:1)+hits.length)%hits.length
     tree?.jump(hits[match])
   }
-  function dispatch(action:Command){
+  async function dispatch(action:Command){
+    if(!EditorComponent && ["edit","editor","preview","complete","replace","problem","prior","focusEditor"].includes(action))
+      if(!await ensureEditor()) return
     if(!workspace) return
-    const n=workspace.templates.length
+    const n=drafts.length
     switch(action){
+      case "edit":
+        editor?.remember()
+        editing=!editing
+        maximized=""
+        finding=false
+        void tick().then(focus)
+        break
+      case "editor":case "preview":
+        editing=true
+        maximized=maximized===action?"":action
+        void tick().then(focus)
+        break
+      case "focusEditor":case "focusTree":case "layout":
+        if(action==="focusEditor") editing=true
+        if(action==="layout") split=50
+        maximized=""
+        void tick().then(()=>action==="focusTree"?tree?.focus():focus())
+        break
+      case "run":case "save":
+        if(!activeDraft.writing || action==="run") void load("view","",action==="save")
+        break
+      case "pause":
+        paused=!paused
+        debounce.cancel()
+        if(!paused) schedule()
+        break
+      case "complete":case "replace":
+        editing=true
+        maximized=""
+        void tick().then(()=>action==="complete"?editor?.complete():editor?.search())
+        break
+      case "problem":case "prior":
+        editing=true
+        maximized=""
+        void tick().then(()=>editor?.navigate(action==="prior"?-1:1))
+        break
+      case "create":case "duplicate":case "delete":case "rename":case "revert":case "saveAs":
+        if(action!=="revert" || activeDraft.revision) manage(action)
+        break
+      case "copy":
+        void navigator.clipboard.writeText(activeDraft.text).then(()=>notice="Draft copied",()=>error="Select all in the editor and copy with Ctrl+C.")
+        break
+      case "reference":case "library":void show(action);break
       case "previous":case "next":choose((entry+(action==="next"?1:-1)+n)%n);break
       case "picker":case "sources":case "help":void show(action);break
       case "find":
         if(outline){
+          if(maximized==="editor") maximized=""
           finding=true
           text=""
           match=-1
@@ -211,7 +431,16 @@
         if(!cancelling && busy!=="reload"){finding=false;void load("reload")}
         break
       case "cancel":void cancel();break
-      default:tree?.act(action);focus()
+      default:tree?.act(action);tree?.focus()
+    }
+  }
+  function capture(e:KeyboardEvent){
+    if(!workspace || menu || e.isComposing || e.altKey || e.metaKey) return
+    const cmd=shortcut(e)
+    if(cmd && ["edit","run","save","problem","prior","help"].includes(cmd)){
+      e.preventDefault()
+      e.stopPropagation()
+      dispatch(cmd)
     }
   }
   function globalKey(e:KeyboardEvent){
@@ -220,15 +449,27 @@
     if(cmd==="cancel" && finding){
       finding=false
       focus()
-    } else if(cmd && (cmd==="cancel" || cmd==="help" || (!outline && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement)))){
+    } else if((e.target as Element).closest("input,textarea,.cm-editor,[contenteditable]")) return
+    else if(cmd && (cmd==="cancel" || cmd==="help" || (!outline && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement)))){
       e.preventDefault()
       dispatch(cmd)
     }
   }
+  function resize(percent:number){split=Math.max(20,Math.min(80,percent))}
+  function resizeKey(e:KeyboardEvent) {
+    const step=(e.shiftKey?40:8)*100/window.innerWidth
+    if(e.key==="Enter") void dispatch("preview")
+    else if(e.key==="Home") resize(20)
+    else if(e.key==="End") resize(80)
+    else if(e.key==="ArrowLeft") resize(split-step)
+    else if(e.key==="ArrowRight") resize(split+step)
+    else return
+    e.preventDefault()
+  }
 </script>
 
 <svelte:window onkeydown={globalKey}/>
-<svelte:head><title>{workspace ? workspace.templates[entry]+" · Reorg" : "Reorg"}</title></svelte:head>
+<svelte:head><title>{workspace ? activeDraft.name+" · Reorg" : "Reorg"}</title></svelte:head>
 
 {#snippet brand()}
   <strong class="brand"><img src="/icon.svg" width="22" height="22" alt="">Reorg</strong>
@@ -255,9 +496,13 @@
     {@render brand()}
     <span class="divider"></span>
     <button class="picker" aria-label="Choose template" title="Choose template (t)" onclick={()=>dispatch("picker")}>
-      <span>{workspace.templates[entry]}</span><Icon name="down"/>
+      <span>{activeDraft.name}{dirty(activeDraft)?" •":""}</span><Icon name="down"/>
     </button>
     {@render tool("previous","left")}{@render tool("next","right")}
+    <span class="divider"></span>
+    <button class="mode" aria-pressed={editing} title="Toggle Work and Edit (F2)" onclick={()=>dispatch("edit")}>
+      {editing?"Work":"Edit"} <kbd>F2</kbd>
+    </button>
     <span class="grow"></span>
     {@render tool("find","find")}
     {@render tool("collapse","collapse")}{@render tool("expand","expand")}
@@ -268,6 +513,14 @@
     {@render tool("reload","reload")}{@render tool("theme",dark?"light":"dark")}{@render tool("help","help")}
   </header>
 
+  {#if activeDraft.saveError}
+    <div class="message failure" role="alert">
+      {activeDraft.saveError}
+      <button onclick={()=>manage("saveAs")}>Save As</button>
+      {#if activeDraft.revision}<button onclick={()=>manage("revert")}>Revert to disk</button>{/if}
+      <button aria-label="Dismiss save error" onclick={()=>activeDraft.saveError=""}><Icon name="close"/></button>
+    </div>
+  {/if}
   {#if finding}
     <div class="find line">
       <Icon name="find"/>
@@ -279,7 +532,7 @@
       <button onclick={()=>{finding=false;focus()}} aria-label="Close search"><Icon name="close"/></button>
     </div>
   {/if}
-  {#if busy || error || notice || warning}
+  {#if (busy && (!editing || busy==="reload")) || error || notice || warning || (!editing && (stale || activeDraft.issues[0]?.severity==="error"))}
     <div class={["message",{failure:error!==""}]} role="status">
       {#if busy}
         {busy==="reload"?"Loading sources…":"Evaluating template…"}
@@ -287,26 +540,65 @@
         <button disabled={cancelling} onclick={cancel}>{cancelling?"Cancelling…":"Cancel"} <kbd>Esc</kbd></button>
       {:else if error}
         {error} {outline?"Showing the previous snapshot.":""}
-        <button onclick={()=>load(workspace?.generation && !outline?"view":"reload")}>Retry</button>
+        <button onclick={()=>load(workspace?.generation?"view":"reload")}>Retry</button>
       {:else}
-        {warning || notice}
+        {warning || notice || (stale?"Stale preview. Edit the draft or run it again.":activeDraft.issues[0]?.message)}
         {#if !outline}<button onclick={()=>load(workspace?.generation?"view":"reload")}>Retry</button>{/if}
       {/if}
     </div>
   {/if}
 
-  <main class="panes" bind:this={main} tabindex="-1">
+  <main class={["panes",{split:editing && !maximized}]} style:--split={split+"%"} bind:this={main} tabindex="-1">
+    {#if editing && EditorComponent}
+      <section id="editor" class={["editor-pane",{concealed:maximized==="preview"}]} inert={maximized==="preview"} aria-label="Template editor">
+        <div class="tools">
+          <button class="run" onclick={()=>dispatch("run")} title="Run preview (Ctrl+Enter)" disabled={busy==="reload"}>Run</button>
+          <button onclick={()=>dispatch("save")} title="Save template (Ctrl+Shift+Enter)" disabled={activeDraft.writing || busy==="reload"}>
+            {activeDraft.writing?"Saving…":dirty(activeDraft)?"Save •":"Save"}
+          </button>
+          <button onclick={()=>dispatch("library")}>Manage</button>
+          <span class="grow"></span>
+          <button onclick={()=>dispatch("replace")} title="Find and replace (Ctrl+F)" aria-label="Search and replace JSON"><Icon name="find"/></button>
+          <button onclick={()=>dispatch("reference")}>Reference</button>
+          <button onclick={()=>dispatch("editor")} title={commands.editor[1]} aria-label={commands.editor[1]}>{maximized?"Restore":"⤢"}</button>
+        </div>
+        {#key activeDraft.id+":"+activeDraft.reset}
+          <EditorComponent draft={activeDraft} language={workspace} {sessions} {change} composed={schedule} bind:this={editor}/>
+        {/key}
+      </section>
+      {#if !maximized}
+        <!-- A focusable, adjustable ARIA separator supports keyboard resizing. -->
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+        <div class="splitter" role="separator" tabindex="0" aria-label="Resize editor" aria-controls="editor"
+          aria-valuemin="20" aria-valuemax="80" aria-valuenow={Math.round(split)} aria-orientation="vertical"
+          onkeydown={resizeKey} onpointerdown={e=>e.currentTarget.setPointerCapture(e.pointerId)}
+          onpointermove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)) resize(e.clientX*100/window.innerWidth)}}
+        ></div>
+      {/if}
+    {/if}
+    <section class={["preview",{concealed:maximized==="editor"}]} aria-label="Projection" inert={maximized==="editor"}>
+      {#if editing}
+        <div class="tools">
+          <strong aria-live="polite" class={{stale}}>{stale?"Stale preview":outline?"Preview":"No preview"}</strong>
+          {#if busy==="view"}<button disabled={cancelling} onclick={cancel}>Evaluating… Cancel</button>{/if}
+          <span class="grow"></span>
+          <button title="Toggle automatic evaluation" aria-pressed={!paused} onclick={()=>dispatch("pause")}>{paused?"Paused":"Live"}</button>
+          <button onclick={()=>dispatch("preview")} aria-label={commands.preview[1]} title={commands.preview[1]}>{maximized?"Restore":"⤢"}</button>
+        </div>
+      {/if}
     {#if outline}
       {#key outline}
-        <Tree model={outline} label={workspace.templates[entry]} bookmark={saved} {dispatch} bind:this={tree}
+        <Tree model={outline} label={activeDraft.name} bookmark={saved} {dispatch} bind:this={tree}
           status={(i,n)=>{position=i;total=n}}/>
       {/key}
     {:else if !busy}
       <p class="blank">Choose a template with <kbd>t</kbd> or reload sources with <kbd>r</kbd>.</p>
     {/if}
+    </section>
   </main>
   <footer>
     <span class="optional">{workspace.name}</span>
+    {#if stale && (!editing || maximized==="editor")}<strong class="stale">Stale preview</strong>{/if}
     {#if outline}
       <span>{outline.table.occurrences.toLocaleString()} occurrences</span>
       <span>{position.toLocaleString()} / {total.toLocaleString()} visible</span>
@@ -315,13 +607,13 @@
       <button onclick={()=>show("sources")}>Warnings</button>
     {/if}
     <span class="grow"></span>
-    <span class="hints"><kbd>t</kbd> Templates <kbd>/</kbd> Find <kbd>F8</kbd> Commands</span>
+    <span class="hints">{#if editing}<kbd>Ctrl+Space</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
   </footer>
 
-  <dialog bind:this={dialog} oncancel={e=>{e.preventDefault();dismiss()}} aria-label={menu==="sources"?"Sources":menu==="help"?"Commands":"Templates"}>
+  <dialog bind:this={dialog} class={{manual:menu==="reference"}} oncancel={e=>{e.preventDefault();if(!committing)dismiss()}} aria-label={title}>
     <div class="menu-head">
-      <strong>{menu==="sources"?"Sources":menu==="help"?"Commands":"Templates"}</strong>
-      <button aria-label="Close" onclick={dismiss}><Icon name="close"/></button>
+      <strong>{title}</strong>
+      <button disabled={committing} aria-label="Close" onclick={dismiss}><Icon name="close"/></button>
     </div>
     {#if menu==="sources"}
       <div class="choices">
@@ -332,6 +624,47 @@
         {#each [...workspace.warnings,...(outline?.table.warnings??[])] as item}<p>{item}</p>{/each}
         <button onclick={()=>{dismiss();dispatch("reload")}}><Icon name="reload"/>Reload sources</button>
       </div>
+    {:else if menu==="library"}
+      <div class="choices">
+        {#each management as action}
+          <button onclick={()=>manage(action)} disabled={activeDraft.writing || action==="revert" && !activeDraft.revision ||
+            action==="saveAs" && busy==="reload"}>{commands[action][1]}</button>
+        {/each}
+        <button onclick={()=>{dismiss();dispatch("copy")}}>Copy draft</button>
+      </div>
+    {:else if menu==="manage"}
+      <form onsubmit={confirm} class="manage">
+        {#if operation==="delete" || operation==="revert"}
+          <p>{operation==="delete"?"Delete":"Reload"} “{activeDraft.name}”?
+            {dirty(activeDraft)?"Unsaved edits will be lost.":""} This cannot be undone.</p>
+        {:else}
+          <label>Template name<input bind:this={input} bind:value={name} maxlength="120" required/></label>
+        {/if}
+        {#if problem}<p role="alert">{problem}</p>{/if}
+        <div class="line"><span class="grow"></span>
+          <button type="button" disabled={committing} onclick={dismiss}>Cancel</button>
+          <button class="primary" disabled={committing}>{title}</button></div>
+      </form>
+    {:else if menu==="reference"}
+      <input bind:this={input} aria-label="Search reference" placeholder="Search properties, functions and fields…" bind:value={query}/>
+      <div class="choices" role="region" aria-label="Language reference">
+        <p>Start with <code>version</code>, <code>id</code>, <code>from</code> and <code>root</code>.
+          Steps run in order, then grouping or drilling, aggregation and independent children or sorted leaves.
+          Use Ctrl+Space inside JSON strings for suggestions. F4 visits problems.</p>
+        <p>For example, <code>["get","r","title"]</code> reads the original title.
+          A step <code>{'{"id":"pick","expand":["get","r","tags"],"as":"tag"}'}</code>
+          creates one row per tag. Try <code>["get","b","tag"]</code> in the leaf format or group key.
+          Use <code>["get","g","nodeId","summary","total"]</code> in a label.</p>
+        <button onclick={()=>show("picker")}>Browse templates and examples →</button>
+        <dl>
+          {#each [...Object.entries(reference),...workspace.functions.map(f=>[f.signature,f.description]),
+            ...workspace.sources.map(s=>[s.alias,s.fields.map(p=>p.join(".")).join(", ")])] as row}
+            {#if row.join(" ").toLowerCase().includes(query.trim().toLowerCase())}
+              <dt>{row[0]}</dt><dd>{row[1]}</dd>
+            {/if}
+          {/each}
+        </dl>
+      </div>
     {:else if menu}
       <input bind:this={input} aria-label={menu==="picker"?"Search templates":"Search commands"} placeholder="Type to filter…"
         role="combobox" aria-expanded="true" aria-controls="choices" aria-activedescendant={menuItems.length?"choice-"+cursor:undefined}
@@ -340,8 +673,8 @@
         {#each menuItems as item,i}
           <button id={"choice-"+i} role="option" aria-selected={cursor===i} tabindex="-1"
             class={{current:cursor===i}} onclick={()=>accept(i)}>
-            {item.name}
-            {#if item.action}<kbd>{commands[item.action][0]}</kbd>
+            {item.name}{!item.action && dirty(drafts[item.index])?" •":""}
+            {#if item.action}{#if commands[item.action][0]}<kbd>{commands[item.action][0]}</kbd>{/if}
             {:else if item.index===entry}<Icon name="check"/>{/if}
           </button>
         {:else}<p>No matches</p>{/each}

@@ -1,12 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {serve} from '../../dist/workspace/server.js'
-import {library} from '../../dist/workspace/config.js'
 import {firefox, ready, active} from './firefox.mjs'
-import {jsonLibrary} from './fixtures.mjs'
+import {demoLibrary,jsonLibrary} from './fixtures.mjs'
 
 test('Firefox demo, keyboard selection, search, template picker and reload',async t=>{
-  const lib=await library('examples/workspace/workspace.json')
+  const lib=await demoLibrary(t)
   const app=await serve(lib)
   t.after(()=>app.close())
   const page=await firefox(t,app)

@@ -1,0 +1,57 @@
+import {EditorState, StateEffect} from "@codemirror/state"
+import {EditorView, lineNumbers, keymap, highlightActiveLine, highlightActiveLineGutter} from "@codemirror/view"
+import {bracketMatching, foldGutter, foldKeymap, indentOnInput, HighlightStyle, syntaxHighlighting} from "@codemirror/language"
+import {defaultKeymap, history, historyKeymap} from "@codemirror/commands"
+import {search, searchKeymap, highlightSelectionMatches} from "@codemirror/search"
+import {autocompletion, closeBrackets, closeBracketsKeymap, insertCompletionText, type CompletionContext} from "@codemirror/autocomplete"
+import {json} from "@codemirror/lang-json"
+import {tags} from "@lezer/highlight"
+import {completions} from "../src/workspace/language.js"
+import type {Edit} from "../src/workspace/drafts.js"
+import type {Language} from "../src/workspace/protocol.js"
+
+export type Session={state:EditorState, scroll?:ReturnType<EditorView["scrollSnapshot"]>,reset:number}
+
+const colors=HighlightStyle.define([
+  {tag:tags.propertyName,color:"var(--key)"},
+  {tag:tags.string,color:"var(--accent)"},
+  {tag:[tags.number,tags.bool,tags.null],color:"var(--literal)"},
+  {tag:tags.punctuation,color:"var(--sub)"}
+])
+
+export function editor(parent:HTMLElement, text:string, previous:Session|undefined,
+  language:()=>Language, changed:(edits:Edit[],composing:boolean)=>void) {
+  function complete(context:CompletionContext) {
+    if(!context.explicit && !context.matchBefore(/["\w@.-]+$/)) return null
+    const source=context.state.doc.toString()
+    const {from,to,options}=completions(source,context.pos,language())
+    if(!options.length) return null
+    const start=Math.min(context.pos,from+Number(source[from]==='"'))
+    return {from:start,options:options.map(h=>({
+      label:h.label,detail:h.detail,info:h.info,
+      apply:(view:EditorView,_completion:unknown,_start:number,end:number)=>{
+        const finish=end+(to-context.pos)
+        view.dispatch(insertCompletionText(view.state,h.insert,from,finish))
+      }
+    }))}
+  }
+  const extensions=[
+    EditorView.cspNonce.of(document.querySelector<HTMLMetaElement>('meta[name="style-nonce"]')?.content??""),
+    EditorView.contentAttributes.of({"aria-label":"Template JSON",spellcheck:"false"}),
+    json(),history(),lineNumbers(),foldGutter(),highlightActiveLine(),highlightActiveLineGutter(),
+    indentOnInput(),bracketMatching(),syntaxHighlighting(colors),closeBrackets(),
+    search({top:true}),highlightSelectionMatches(),
+    autocompletion({override:[complete],interactionDelay:0}),
+    keymap.of([...closeBracketsKeymap,...searchKeymap,...historyKeymap,...foldKeymap,...defaultKeymap]),
+    EditorView.updateListener.of(update=>{
+      if(!update.docChanged) return
+      const edits:Edit[]=[]
+      update.changes.iterChanges((from,to,_a,_b,insert)=>edits.push({from,to,insert:insert.toString()}))
+      changed(edits,update.view.composing)
+    })
+  ]
+  const state=previous && previous.state.doc.toString()===text ?
+    previous.state.update({effects:StateEffect.reconfigure.of(extensions)}).state :
+    EditorState.create({doc:text,extensions})
+  return new EditorView({parent,state,scrollTo:previous?.scroll})
+}

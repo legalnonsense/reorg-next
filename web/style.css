@@ -81,3 +81,67 @@ dialog::backdrop { background:rgba(20,30,35,.22) }
 @media(forced-colors:active){
   .chosen, .current { outline:2px solid Highlight; outline-offset:-2px }
 }
+
+.shell { --key:#384ea0; --literal:#924514 }
+.shell.dark { --key:#a8baff; --literal:#f3b389 }
+[hidden] { display:none!important }
+.mode { gap:0; color:var(--accent); font-weight:600 }
+.mode kbd { margin-left:6px }
+.panes.split { grid-template-columns:calc(var(--split) - 3px) 6px minmax(0,1fr) }
+.preview,.editor-pane { display:flex; flex-direction:column; min-width:0; min-height:0 }
+.preview .tree,.code { flex:1; min-height:0 }
+.splitter { background:linear-gradient(to right,transparent 2px,var(--rule) 2px 4px,transparent 4px); touch-action:none; cursor:col-resize }
+.splitter:is(:focus-visible,:active,:hover) { outline:none; background:var(--accent) }
+.tools,.problems-bar { color:var(--sub); font-size:13px; background:var(--surface); padding:3px 8px; display:flex; align-items:center; gap:2px }
+.tools { border-bottom:1px solid var(--rule); min-height:37px; flex:none; overflow:auto }
+.tools button { white-space:nowrap; padding:4px 7px }
+.tools strong { padding-left:8px; white-space:nowrap }
+.run, .tools [aria-pressed=true] { color:var(--accent); font-weight:650 }
+button:disabled { opacity:.55; cursor:default }
+.problems-bar { justify-content:space-between; width:100%; border-top:1px solid var(--rule); border-radius:0 }
+.problems-list { max-height:21vh; overflow:auto }
+.problem { align-items:baseline; justify-content:start; text-align:left; width:100%; padding:5px 9px; overflow-wrap:anywhere; font-size:13px }
+.problem.active { background:var(--selected) }
+.problem span { min-width:0 }
+.problem code { color:var(--sub) }
+.error,.stale { color:var(--error) }
+.warning { color:var(--literal) }
+.manage { margin:8px }
+.manage input { margin:6px 0 18px }
+.manual { width:min(780px,94vw) }
+.manual dl { display:grid; grid-template-columns: minmax(95px,31%) 1fr; overflow-wrap:anywhere; margin:0; font-size:13px }
+.manual dt,.manual dd { margin:0; padding:7px 8px; border-top:1px solid var(--rule) }
+.manual dt, .manual code { font-family:ui-monospace,monospace; color:var(--accent) }
+.code { overflow:hidden; font-size:14px }
+.code .cm-editor { height:100%; background:var(--paper); color:var(--ink) }
+.code .cm-scroller { font-family:ui-monospace,monospace; line-height:1.58 }
+.code .cm-editor.cm-focused { outline:0 }
+.code .cm-content { caret-color:var(--ink); padding:8px 0 }
+.code .cm-line { padding:0 12px }
+.code .cm-gutters, .code .cm-panels, .code .cm-tooltip, .code .cm-foldPlaceholder {
+  color:var(--sub); background:var(--surface); border-color:var(--rule)
+}
+.code .cm-tooltip { box-shadow:0 3px 15px #0002; font-size:13px }
+.code .cm-tooltip-autocomplete > ul > li[aria-selected] { background:var(--selected); color:var(--active) }
+.code .cm-tooltip-autocomplete > ul { max-width:36vw }
+.code .cm-completionDetail { margin-left:12px; font-size:12px }
+.code .cm-activeLine, .code .cm-activeLineGutter { background:var(--surface) }
+.code .cm-activeLineGutter { color:var(--accent) }
+.code .cm-panels input,.code .cm-panels button { color:var(--ink); background:var(--paper); border:1px solid var(--rule); width:auto }
+.code .cm-panels .cm-search { display:flex; align-items:center; flex-wrap:wrap; gap:3px; padding-right:32px }
+.code .cm-panels .cm-search br { flex-basis:100% }
+.code .cm-selectionMatch,.code .cm-searchMatch { background:color-mix(in srgb,var(--literal) 19%,transparent) }
+.code .cm-searchMatch.cm-searchMatch-selected { outline:1px solid var(--literal) }
+@media(max-width:850px){
+  .tools { font-size:12px; padding-inline:2px }
+  .tools button { padding-inline:4px }
+  footer .hints { display:none }
+}
+
+/* CodeMirror's SVG data URLs are deliberately outside the host image policy. */
+.shell .code .cm-lintRange { background-image:none; text-decoration:underline wavy var(--error); text-underline-offset:3px }
+.shell .code .cm-lintRange-warning { text-decoration-color:var(--literal) }
+/* Keep scroll containers measured while the other pane fills the grid. */
+.panes { position:relative }
+.concealed { position:absolute; inset:0 auto 0 0; width:var(--split); visibility:hidden; pointer-events:none }
+.preview.concealed { width:calc(100% - var(--split)) }

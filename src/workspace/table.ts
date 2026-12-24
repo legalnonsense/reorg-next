@@ -60,5 +60,6 @@ export function flatten(projection: Projection, durable: Set<string>, template: 
     if (index !== parent) rows[index][2] = rows.length
   }
   for (const root of projection.tree) visit(root,-1)
-  return {rows, occurrences, warnings: projection.warnings.map(d=>d.code+" · "+d.message)}
+  return {rows, occurrences, warnings: projection.warnings.map(d=>d.code+" · "+d.message),
+    diagnostics:projection.warnings}
 }
