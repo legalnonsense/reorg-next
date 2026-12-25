@@ -1,6 +1,8 @@
 export const commands = {
   picker:["t","Choose template"], previous:["[","Previous template"], next:["]","Next template"],
   find:["/","Find in outline"], sources:["f","List sources"], reload:["r","Reload sources"],
+  editEntry:["Enter","Edit Org entry"], newEntry:["i","New Org entry"],
+  undoOrg:["Ctrl+z","Undo saved Org change"], redoOrg:["Ctrl+Shift+z","Redo saved Org change"],
   theme:["d","Switch theme"], help:["F8","Commands"],
   up:["ArrowUp","Previous row"], down:["ArrowDown","Next row"], first:["Home","First row"], last:["End","Last row"],
   back:["PageUp","Page up"], forward:["PageDown","Page down"],

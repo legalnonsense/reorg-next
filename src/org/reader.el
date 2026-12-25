@@ -349,8 +349,8 @@
     (puthash "inheritedProperties" inherited fields)
     providers))
 
-(defun ro-tags (h index fields parent file)
-  (let* ((local (ro-at h :tags)) (effective (org-get-tags))
+(defun ro-tags (h index fields parent file local)
+  (let* ((effective (org-get-tags))
          (sources (if parent (copy-hash-table (nth 2 parent)) (ro-map)))
          (start (ro-beg h)) (end (ro-line-end start)) (cursor end) spans)
     (cl-loop for (tag . span) in (nth 2 file) for i from 0 do
@@ -378,8 +378,13 @@
   (let* ((start (ro-beg h)) (line (ro-line-end start))
          (section (car (org-element-contents h)))
          (section (and (eq (org-element-type section) 'section) section))
-         (todo (ro-at h :todo-keyword)) (priority (ro-at h :priority))
-         (title (ro-text (or (ro-at h :raw-value) "")))
+         ;; Org 9.6 can put a lone keyword or a keyword's trailing tag
+         ;; in :raw-value. In untitled entries use the native heading API.
+         (parts (save-excursion (goto-char start) (org-heading-components)))
+         (empty (and parts (null (nth 4 parts))))
+         (todo (if empty (nth 2 parts) (ro-at h :todo-keyword)))
+         (priority (if empty (nth 3 parts) (ro-at h :priority)))
+         (title (if empty "" (ro-text (or (ro-at h :raw-value) ""))))
          (fields (ro-map "headingLine" (buffer-substring-no-properties start line)
                          "file" (car file) "level" (ro-at h :level) "title" title))
          (comment (nth 3 parent)) (archive (nth 4 parent)) (ro-origins nil)
@@ -391,7 +396,8 @@
     (ro-span ["level"] (ro-range start (point)))
     (when todo
       (puthash "todo" (ro-text todo) fields)
-      (puthash "todoType" (symbol-name (ro-at h :todo-type)) fields)
+      (puthash "todoType" (if empty (if (member todo org-done-keywords) "done" "todo")
+                            (symbol-name (ro-at h :todo-type))) fields)
       (let ((r (ro-bound todo (point) line)))
         (ro-span ["todo"] r) (ro-span ["todoType"] r) (goto-char (1+ (aref r 1)))))
     (when priority
@@ -413,7 +419,8 @@
     (skip-chars-forward " \t" line)
     (ro-span ["title"] (ro-bound title (point) line))
     (goto-char start)
-    (setq tags (ro-tags h index fields parent file))
+    (setq tags (ro-tags h index fields parent file
+                        (if empty (org-get-tags nil t) (ro-at h :tags))))
     (when (member org-archive-tag (ro-at h :tags)) (setq archive (gethash org-archive-tag tags)))
     (puthash "commented" (ro-bool comment) fields)
     (puthash "archived" (ro-bool archive) fields)
@@ -471,6 +478,9 @@
         (unless (equal text (buffer-substring-no-properties 1 (point-max)))
           (ro-fail "ORG_MUTATION" "Input text changed during parsing"))
         (ro-map "key" ro-key "properties" (gethash "properties" (car file))
+                "todoKeywords" (vconcat (mapcar #'ro-text org-todo-keywords-1))
+                "priorities" (vector (char-to-string org-priority-highest)
+                                     (char-to-string org-priority-lowest))
                 "preamble" (ro-map "events" pre "origins" (vconcat (nreverse ro-origins)))
                 "headings" (vconcat (nreverse result)))))))
 
@@ -492,7 +502,7 @@
                         ((symbol-function 'make-network-process) #'ro-deny)
                         ((symbol-function 'org-babel-execute-src-block) #'ro-deny))
                 (setq sources (vconcat (mapcar #'ro-parse (gethash "sources" input)))))
-              (ro-map "ok" t "backend" (ro-map "emacs" emacs-version "org" (org-version) "reader" "org-v1.0")
+              (ro-map "ok" t "backend" (ro-map "emacs" emacs-version "org" (org-version) "reader" "org-v1.1")
                       "sources" sources "warnings" (vconcat (nreverse ro-warnings))
                       "parseMs" (* 1000 ro-parse-time) "readerMs" (* 1000 (- (float-time) before)))))))
     (puthash "id" (gethash "id" input) result)

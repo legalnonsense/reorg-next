@@ -1,0 +1,23 @@
+#+TITLE: Design studio
+#+TODO: TODO NEXT WAITING | DONE
+
+* Print workshop :studio:
+:PROPERTIES:
+:AREA: Printmaking
+:END:
+** NEXT [#B] Test blue ink :proof:press:
+SCHEDULED: <2026-08-18 Tue 09:30 ++1w -2d> DEADLINE: <2026-08-20 Thu>
+:PROPERTIES:
+:ID: studio-ink
+:BATCH: 024
+:END:
+Compare the swatches in daylight.
+# Keep the original proof for the archive.
+:LOGBOOK:
+CLOCK: [2026-08-17 Mon 14:00]--[2026-08-17 Mon 14:25] =>  0:25
+:END:
+** TODO Cut paper :press:
+SCHEDULED: <2026-08-18 Tue 11:00>
+*** TODO Check grain direction
+* WAITING Collect frames :supplies:
+DEADLINE: <2026-08-21 Fri>

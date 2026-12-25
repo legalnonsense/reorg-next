@@ -14,6 +14,8 @@
   import type { State, Operation, Mutation, Saved, Table, Interaction, InputSpec } from "../src/workspace/protocol.js"
   import {draft,edit,snapshot,current,dirty,normalized,acknowledge,Debounce,type Draft,type Edit} from "../src/workspace/drafts.js"
   import {locate,reference,syntaxIssues} from "../src/workspace/language.js"
+  import type {OpenEntry,OrgResult} from "../src/org/entry-model.js"
+  import type Entry from "./Entry.svelte"
   import type Editor from "./Editor.svelte"
   import type { Diagnostic } from "../src/model.js"
   import type {Session} from "./editor.js"
@@ -112,9 +114,65 @@
   }
   const offered=$derived(info?.menus[outline?.rows[selected]?.[4]?.menu??info.root]??[])
   const interactive=$derived(native && !busy && !stale && !!resultJob && !!info)
+  const writable=$derived(workspace?.sources.filter(f=>f.editable)??[])
+  let openedOrg=$state.raw<OpenEntry>(),EntryDialog=$state.raw<typeof Entry>()
+  let newFile=$state(""),orgNotice=$state(""),orgBusy=$state(false)
+  let priorOrg=$state<string>(),orgDirty=false,orgText=""
+  const canEdit=$derived(!!outline?.rows[selected]?.[4]?.editable && !!resultJob && !stale && !busy && !orgBusy)
+  const orgCommands=new Set(["editEntry","newEntry","undoOrg","redoOrg"])
+  function closeOrg(){
+    openedOrg=undefined
+    orgDirty=false
+    orgText=""
+    void tick().then(()=>tree?.focus())
+  }
+  async function openOrg(create:boolean){
+    if(!workspace || busy || orgBusy || !writable.length) return
+    if(!create && !canEdit){orgNotice="Select an editable Org occurrence.";return}
+    orgBusy=true
+    orgNotice=error=""
+    const target=selection(),generation=workspace.generation
+    try {
+      EntryDialog=(await import("./Entry.svelte")).default
+      const opened=await client.openEntry(generation,create?(newFile || writable[0].alias):target)
+      if(workspace?.generation===generation && (create || target.base===resultJob && target.row===selected))
+        openedOrg=opened
+    } catch(e) {error=message(e)}
+    finally {orgBusy=false}
+  }
+  async function refreshed(r:OrgResult) {
+    orgNotice=r.message
+    remember()
+    lastGood.clear()
+    resultJob=""
+    if(workspace) workspace={...workspace,generation:r.generation,history:r.history}
+    try {
+      workspace=await client.state()
+      await load("view")
+    } catch {error="File saved. Reload sources to refresh the preview."}
+  }
+  async function finishOrg(r:OrgResult) {
+    orgBusy=true
+    closeOrg()
+    try {await refreshed(r)} finally {orgBusy=false}
+  }
+  async function historyOrg(direction:"undo"|"redo"){
+    if(!workspace?.history?.[direction] || busy || orgBusy) return
+    orgBusy=true
+    orgNotice=error=""
+    try {await refreshed(await client.history(workspace.generation,direction))}
+    catch(e) {error=message(e)}
+    finally {orgBusy=false}
+  }
+  function recoverOrg(text:string){
+    priorOrg=text
+    closeOrg()
+    orgNotice="Reopen the entry to compare your draft."
+    void load("reload")
+  }
   const menuItems=$derived.by(()=>{
     const items:{name:string,index:number,action?:Command,transition?:Action}[]=menu==="picker" ?
-      drafts.map(({name},index)=>({name,index})) : actions.filter(a=>native ||
+      drafts.map(({name},index)=>({name,index})) : actions.filter(a=>writable.length || !orgCommands.has(a)).filter(a=>native ||
         !["build","parameters","evaluate","definition"].includes(a)).map((action,index)=>({index,action,name:commands[action][1]}))
     if(menu==="help") for(const transition of offered)
       items.push({name:transition.label,index:items.length,transition})
@@ -125,6 +183,8 @@
   const management:Management[]=["visual","native","create","duplicate","saveAs","rename","revert","delete"]
 
   function expired(){
+    if(orgDirty) priorOrg=orgText
+    closeOrg()
     remember()
     debounce.cancel()
     workspace=undefined
@@ -144,7 +204,7 @@
       if(remaining<=0) expired()
     },5000)
     function guard(e:BeforeUnloadEvent){
-      if(drafts.some(dirty)){e.preventDefault();e.returnValue=true}
+      if(orgDirty || priorOrg!==undefined || drafts.some(dirty)){e.preventDefault();e.returnValue=true}
     }
     window.addEventListener("beforeunload",guard)
     window.addEventListener("keydown",capture,true)
@@ -493,6 +553,7 @@
     void load("view","",false,{...selection(),command:action.command})
   }
   function bound(e:KeyboardEvent) {
+    if(openedOrg || orgBusy) return
     if(e.isComposing || e.defaultPrevented || menu || finding || !interactive || e.metaKey || e.altKey || e.ctrlKey) return
     const key=e.key===" "?"Space":e.shiftKey && e.key.length>1?"Shift+"+e.key:e.key
     const action=offered.find(a=>a.key===key && !conflict(a))
@@ -536,11 +597,14 @@
     void load("view")
   }
   async function dispatch(action:Command){
+    if(openedOrg || orgBusy) return
     if(!EditorComponent && ["build","undo","redo","edit","editor","preview","complete","replace","problem","prior","focusEditor","definition","evaluate"].includes(action))
       if(!await ensureEditor()) return
     if(!workspace) return
     const n=drafts.length
     switch(action){
+      case "editEntry":case "newEntry":return openOrg(action==="newEntry")
+      case "undoOrg":case "redoOrg":return historyOrg(action==="undoOrg"?"undo":"redo")
       case "build":
         if(!native){manage("visual");return}
         building=!visual
@@ -635,7 +699,14 @@
     }
   }
   function capture(e:KeyboardEvent){
+    if(openedOrg || orgBusy) return
     if(!workspace || menu || e.isComposing || e.altKey || e.metaKey) return
+    if(!visual && writable.length && e.ctrlKey && ["z","y"].includes(e.key.toLowerCase()) &&
+       (e.target as Element).closest(".tree")){
+      e.preventDefault()
+      void historyOrg(e.shiftKey || e.key.toLowerCase()==="y"?"redo":"undo")
+      return
+    }
     if(visual && e.ctrlKey && ["z","y"].includes(e.key.toLowerCase()) &&
         !(e.target as Element).closest(".cm-editor,input,textarea,[contenteditable]")){
       e.preventDefault()
@@ -650,6 +721,7 @@
     }
   }
   function globalKey(e:KeyboardEvent){
+    if(openedOrg || orgBusy) return
     if(!workspace || menu || e.defaultPrevented || e.isComposing) return
     const cmd=shortcut(e)
     if(cmd==="cancel" && finding){
@@ -744,6 +816,25 @@
     {@render tool("reload","reload")}{@render tool("theme",dark?"light":"dark")}{@render tool("help","help")}
   </header>
 
+  {#if writable.length}
+    <div class="org-tools line" role="group" aria-label="Org files">
+      <button disabled={!canEdit} onclick={()=>openOrg(false)}>Edit entry <kbd>Enter</kbd></button>
+      <button disabled={!!busy || orgBusy} onclick={()=>openOrg(true)}>New entry <kbd>i</kbd></button>
+      {#if writable.length>1}
+        <select aria-label="New entry file" value={newFile || writable[0].alias} onchange={e=>newFile=e.currentTarget.value}>
+          {#each writable as file}<option>{file.alias}</option>{/each}
+        </select>
+      {/if}
+      <span class="divider"></span>
+      <button title={workspace.history?.undo} disabled={!workspace.history?.undo || !!busy || orgBusy} onclick={()=>historyOrg("undo")}>Undo save</button>
+      <button title={workspace.history?.redo} disabled={!workspace.history?.redo || !!busy || orgBusy} onclick={()=>historyOrg("redo")}>Redo save</button>
+      <span class="grow"></span>
+      <span role="status">{orgBusy?"Updating…":orgNotice}</span>
+      {#if priorOrg!==undefined}
+        <button onclick={()=>priorOrg=undefined}>Discard kept draft</button>
+      {/if}
+    </div>
+  {/if}
   {#if activeDraft.saveError}
     <div class="message failure" role="alert">
       {activeDraft.saveError}
@@ -875,6 +966,12 @@
     <span class="hints">{#if visual}<kbd>Insert</kbd> Add <kbd>Alt + arrows</kbd> Move <kbd>F3</kbd> Toggle builder{:else if editing}<kbd>Ctrl+Space</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
   </footer>
 
+  {#if openedOrg && EntryDialog}
+    {#key openedOrg.token}
+      <EntryDialog entry={openedOrg} {client} close={closeOrg} done={finishOrg} reload={recoverOrg}
+        prior={priorOrg} remember={(dirty,text)=>{orgDirty=dirty;orgText=text}}/>
+    {/key}
+  {/if}
   <dialog bind:this={dialog} class={{manual:menu==="reference"}} oncancel={e=>{e.preventDefault();if(!committing)dismiss()}} aria-label={title}>
     <div class="menu-head">
       <strong>{title}</strong>
@@ -917,7 +1014,7 @@
     {:else if menu==="sources"}
       <div class="choices">
         {#each workspace.sources as source}
-          <div class="source"><b>{source.alias}</b><span>{source.adapter}</span>
+          <div class="source"><b>{source.alias}</b><span>{source.adapter}{source.editable?" · editable":""}</span>
             <code title={source.revision}>{source.revision.slice(0,10)}</code><span>{source.count} records</span></div>
         {/each}
         {#each [...workspace.warnings,...(outline?.table.warnings??[])] as item}<p>{item}</p>{/each}

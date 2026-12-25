@@ -171,6 +171,7 @@
       reset()
     }
     update()
+    if(!command && event.detail===2 && model.rows[i][4]?.editable) dispatch("editEntry")
     if(command){
       const action=model.table.native?.menus[model.rows[i][4]?.menu??-1]?.find(a=>a.command===command && a.scope==="inline")
       if(action) activate(action)

@@ -23,7 +23,7 @@ All O references below are to `reorg-org.el` and R to `reorg.el` at read-only re
 3. **Org adapter in TypeScript.** Check the reply against the captured inputs, translate ranges, assign identities, normalize civil dates, durations and finite stored-range slots, and construct immutable snapshots. This is Org-specific host code outside the engine. It creates no view rows. The same snapshot serves every template, including those that never mention dates.
 4. **Engine.** Pass `project({notes: snapshotA, other: snapshotB}, template, options)` ordinary JSON values. Only the engine filters, expands, drills, groups, orders, aggregates and formats. Template changes reuse these snapshots without another parse.
 
-The [adapter operations](ARCHITECTURE.md#adapter-contract-and-write-boundary) for this reader are `describe` (namespace `org`, schema version 1, field shapes below, snapshot and read-only origin lookup) and `snapshot` (ordered resolved sources → snapshots plus separate diagnostics and per-file metadata). A lookup takes a qualified record, expected revision and field path or object ID against the retained snapshot. Return the recorded spans with their meaning, all contributing targets for a derived value, or stale, ambiguous or unavailable. Never rematch by title or read a newer file for an old location. There is no live locate command, write operation or generic RPC layer.
+The [adapter operations](ARCHITECTURE.md#adapter-contract-and-write-boundary) for this reader are `describe` (namespace `org`, schema version 1, field shapes below, snapshot and read-only origin lookup) and `snapshot` (ordered resolved sources → snapshots plus separate diagnostics and per-file metadata). A lookup takes a qualified record, expected revision and field path or object ID against the retained snapshot. Return the recorded spans with their meaning, all contributing targets for a derived value, or stale, ambiguous or unavailable. Never rematch by title or read a newer file for an old location. The snapshot reader itself has no file write operation. The [workspace edit provider](ORG-EDITING.md#write-boundary) uses these same snapshots, original bytes and origins for authorized edits. Reader v1.1 reports the effective TODO keywords and priority bounds and uses Org heading components for untitled tasks. This reader version participates in the revision.
 
 ### Batch first
 
@@ -69,8 +69,8 @@ One compact UTF-8 JSON object per LF-terminated frame on stdin and stdout, embed
 ```json
 {
   "v":1,"id":"r7","ok":true,
-  "backend":{"emacs":"29.4.50","org":"9.6.15","reader":"org-v1.0"},
-  "sources":[{"key":"a","preamble":{"events":[],"origins":[]},"headings":[]}],
+  "backend":{"emacs":"29.4.50","org":"9.6.15","reader":"org-v1.1"},
+  "sources":[{"key":"a","todoKeywords":["TODO","DONE"],"priorities":["A","C"],"preamble":{"events":[],"origins":[]},"headings":[]}],
   "warnings":[]
 }
 ```

@@ -7,7 +7,7 @@ export type InputSpec = {name:string, type:string, nullable:boolean, state:boole
 export type Configuration = {params?:Fields, state?:Fields, schema?:string, defaults?:Fields}
 export type Target = {base:string, row:number, key:string}
 export type Interaction = Target & ({command:string} | {cursor:number, end:number, sample?:{alias:string,index:number}})
-export type Detail = {kind:"heading"|"leaf", display?:Presentation, menu?:number}
+export type Detail = {kind:"heading"|"leaf", display?:Presentation, menu?:number,editable?:boolean}
 export type Row = [key:string,parent:number,end:number,text:string,detail?:Detail]
 export type Native = {
   // Normalized source offsets address only this successful draft. Hidden
@@ -17,7 +17,7 @@ export type Native = {
   config:Configuration, inputs:InputSpec[], values:Fields, menus:Action[][], root:number, issues:Issue[], rich:boolean
 }
 export type Table = { rows: Row[], occurrences: number, warnings: string[], diagnostics?:Diagnostic[], native?:Native, probe?:string }
-export type SourceInfo = { alias: string, adapter: string, revision: string, count: number, fields:string[][] }
+export type SourceInfo = { alias: string, adapter: string, editable?:boolean, revision: string, count: number, fields:string[][] }
 export type Saved = { id:string, name:string, text:string, revision:string, format?:Format }
 export type DraftInput = { id:string, text:string, version:number, format?:Format, config?:Configuration }
 export type Mutation = {
@@ -29,6 +29,8 @@ export type Language = {
   libraries?:Record<string,Library>, today?:string
 }
 export type State = Language & {
+  orgReceipt?:{request:string,result:import("../org/entry-model.js").OrgResult}
+  history?:import("../org/entry-model.js").EntryHistory
   name: string, templates: Saved[], generation: number, warnings: string[]
 }
 export type Operation = "reload" | "view"

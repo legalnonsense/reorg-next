@@ -1,5 +1,5 @@
 import type { Fields, Origin, RecordKey, Snapshot } from "../index.js"
-import { acquire, str, check, exchange, fail, OrgError } from "./wire.js"
+import { acquire, str, check, exchange, fail, OrgError, decode, digest, list, type Input } from "./wire.js"
 import type { Options, Source } from "./wire.js"
 import { normalize } from "./normalize.js"
 
@@ -28,7 +28,10 @@ export const describe = freeze({
   }
 })
 
-export async function readOrg(request: Record<string, Source>, options: Options = {}) {
+// Proposed bytes are supplied only by the authorized source provider. The
+// disk revision must still match before we even parse a candidate generation.
+export type Replacement={alias:string, before:Uint8Array, after:Uint8Array}
+export async function readOrg(request: Record<string, Source>, options: Options = {}, proposed:Replacement[] = []) {
   const start = performance.now()
   const {maxInputBytes = 16 * 1024 * 1024, maxSlots = 100_000, signal} = options
   for (const n of [maxInputBytes,maxSlots,options.maxReplyBytes ?? 0,options.timeoutMs ?? 0])
@@ -38,6 +41,17 @@ export async function readOrg(request: Record<string, Source>, options: Options 
     if (e instanceof OrgError) throw e
     return fail("SOURCE","Cannot open or read the requested local file")
   })
+  for(const change of proposed) {
+    const input=inputs.get(aliases.get(change.alias)!)
+    if(!input || !input.bytes.equals(change.before)) fail("STALE","Org file changed outside this session. Reload and review.")
+    const bytes=Buffer.from(change.after)
+    inputs.set(input.key,{...input,...decode(bytes,input.key),hash:digest(bytes)})
+  }
+  if([...inputs.values()].reduce((n,i)=>n+i.bytes.length,0)>maxInputBytes) fail("INPUT_LIMIT","Input byte limit exceeded")
+  return parseInputs(inputs,aliases,options,start,maxSlots)
+}
+
+async function parseInputs(inputs:Map<string,Input>,aliases:Map<string,string>,options:Options,start:number,maxSlots:number) {
   const acquired = performance.now()
   const {backend, results, warnings, parseMs, readerMs, received, replyBytes} = await exchange(inputs,options)
   const decoded = performance.now()
@@ -56,7 +70,8 @@ export async function readOrg(request: Record<string, Source>, options: Options 
   }
   const snapshots: Record<string,Snapshot> = Object.fromEntries(
     Array.from(aliases,([alias,key]) => [alias,files.get(key)!.snapshot]))
-  const metadata = Object.fromEntries(Array.from(inputs,([key,input]) => [key,{
+  const metadata = Object.fromEntries(Array.from(inputs,([key,input],i) => [key,{
+    todos:list(results[i].todoKeywords??[]).map(str), priorities:list(results[i].priorities??[]).map(str),
     settings:input.settings, hash:input.hash, preamble:files.get(key)!.preamble, properties:files.get(key)!.publicProperties
   }]))
   function lookup(record: RecordKey, revision: string, target: Origin["path"] | string = []) {
@@ -78,7 +93,12 @@ export async function readOrg(request: Record<string, Source>, options: Options 
   const timings = { inputMs:acquired-start, parseMs, extractMs:readerMs-parseMs,
     processAndTransportMs:received-acquired-readerMs, jsonMs:decoded-received,
     normalizeMs:performance.now()-decoded, replyBytes }
-  return {snapshots, metadata, backend:freeze(backend), warnings:freeze(warnings), timings, lookup}
+  // The source worker owns the bytes. Return copies, never mutable views.
+  function original(key:string,revision:string) {
+    if(files.get(key)?.snapshot.revision!==revision) fail("STALE","Entry revision expired")
+    return Buffer.from(inputs.get(key)!.bytes)
+  }
+  return {snapshots, metadata, backend:freeze(backend), warnings:freeze(warnings), timings, lookup, original}
 }
 
 // Opt-in enrichment of retained snapshots. Descendants are not available in

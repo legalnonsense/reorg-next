@@ -1,4 +1,5 @@
-import type { Operation, Session, State, Status, Table, Ticket, DraftInput, Mutation, Saved, Interaction } from "../src/workspace/protocol.js"
+import type {EntryChange,OpenEntry,EntryForm,OrgResult} from "../src/org/entry-model.js"
+import type { Target,Operation, Session, State, Status, Table, Ticket, DraftInput, Mutation, Saved, Interaction } from "../src/workspace/protocol.js"
 
 export class Rejected extends Error {}
 
@@ -26,6 +27,27 @@ export class Client {
     this.idleMs=session.idleMs
   }
   state() { return this.post<State>("state",{}) }
+  openEntry(generation:number,target:Target|string) {
+    return this.post<OpenEntry>("org/open",{generation,...(typeof target==="string"?{alias:target}:target)})
+  }
+  checkEntry(change:EntryChange){return this.post<EntryForm>("org/check",change)}
+  // Reconcile a missing acknowledgement. Never replay a mutation.
+  private async write(route:string,data:{generation:number},request:string) {
+    try {return await this.post<OrgResult>(route,data)}
+    catch(e){
+      if(e instanceof Rejected) throw e
+      const state=await this.state().catch(()=>undefined)
+      const receipt=state?.orgReceipt
+      if(receipt?.request===request && receipt.result.generation===data.generation+1 &&
+         receipt.result.generation===state?.generation) return receipt.result
+      throw new Error("Write outcome uncertain. Reload and compare before saving again.")
+    }
+  }
+  saveEntry(change:EntryChange){return this.write("org/save",change,change.token)}
+  history(generation:number,direction:"undo"|"redo"){
+    const data={generation,direction}
+    return this.write("org/history",data,direction)
+  }
   mutate(request:Mutation) { return this.post<Saved|null>("templates",request) }
   start(kind:Operation,generation:number,draft?:DraftInput,interaction?:Interaction) {
     const serial=++this.next

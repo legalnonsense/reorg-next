@@ -220,7 +220,7 @@ export async function exchange(inputs: Map<string, Input>, options: Options) {
   }
   if (!reply.ok) throw new OrgError(diagnostic(reply.error))
   const backend = map(reply.backend)
-  check(str(backend.emacs) && str(backend.org) && backend.reader === "org-v1.0", "Unsupported reader")
+  check(str(backend.emacs) && str(backend.org) && backend.reader === "org-v1.1", "Unsupported reader")
   const results = list(reply.sources).map(map)
   check(results.length === sources.length && results.every((r,i) => r.key === sources[i].key), "Unexpected source order")
   const parseMs = reply.parseMs, readerMs = reply.readerMs

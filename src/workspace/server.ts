@@ -5,6 +5,7 @@ import { extname } from "node:path"
 import { Coordinator } from "./coordinator.js"
 import { Problem, requireInput, type Library } from "./config.js"
 import { parseDocument } from "../index.js"
+import type {EntryOp} from "../org/entry-model.js"
 import type { Mutation, Configuration, Interaction } from "./protocol.js"
 
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
@@ -83,7 +84,7 @@ export async function serve(library:Library) {
       const pairing=route==="/api/pair"
       const authenticated=()=>token && equal(h.authorization,"Bearer "+token) && Date.now()-last<idleMs
       if (!pairing && !authenticated()) return send({error:"Session expired. Request a new code in the terminal."},401)
-      const data=await body(req,route==="/api/view" ? 8*(1<<20) : 4096)
+      const data=await body(req,route==="/api/view" || route==="/api/org/check" || route==="/api/org/save" ? 8*(1<<20) : 4096)
       const only=(...keys:string[])=>requireInput(Object.keys(data).every(k=>keys.includes(k)),"Unknown parameter")
       if (pairing) {
         only("code")
@@ -98,6 +99,48 @@ export async function serve(library:Library) {
       last=Date.now()
       switch(route) {
         case "/api/state": only(); return send(coordinator.state)
+        case "/api/org/open": {
+          integer(data.generation)
+          if(typeof data.alias==="string"){
+            only("generation","alias")
+            const entry=await coordinator.openEntry(data.generation,data.alias)
+            return authenticated()?send(entry):deny()
+          }
+          only("generation","base","row","key")
+          integer(data.row)
+          requireInput(typeof data.base==="string" && typeof data.key==="string")
+          const entry=await coordinator.openEntry(data.generation,{base:data.base,row:data.row,key:data.key})
+          return authenticated()?send(entry):deny()
+        }
+        case "/api/org/check":
+        case "/api/org/save": {
+          only("generation","token","op")
+          integer(data.generation)
+          const x=data.op
+          requireInput(typeof data.token==="string" && x && typeof x==="object" && !Array.isArray(x))
+          const create=x.kind==="create",edit=x.kind==="update",move=x.kind==="move"
+          requireInput(create || edit || move || x.kind==="delete")
+          const keys=["kind",...(create||edit?["text"]:[]),...(create||move?["to"]:[])]
+          requireInput(Object.keys(x).every(k=>keys.includes(k)))
+          if(create || edit) requireInput(typeof x.text==="string" && Buffer.byteLength(x.text)<=1<<20)
+          if(create || move){
+            const d=x.to
+            requireInput(d && typeof d==="object" && !Array.isArray(d) && typeof d.alias==="string" &&
+              typeof d.revision==="string" && ["end","before","after","child"].some(k=>d.where===k) &&
+              (d.where==="end"?d.anchor===undefined:typeof d.anchor==="string") &&
+              Object.keys(d).every(k=>["alias","revision","where","anchor"].includes(k)))
+          }
+          const change={token:data.token,generation:data.generation,op:x as EntryOp}
+          const response=route.endsWith("check")?await coordinator.checkEntry(change):await coordinator.saveEntry(change)
+          return authenticated()?send(response):deny()
+        }
+        case "/api/org/history": {
+          only("generation","direction")
+          integer(data.generation)
+          requireInput(data.direction==="undo" || data.direction==="redo")
+          const result=await coordinator.orgHistory(data.generation,data.direction)
+          return authenticated()?send(result):deny()
+        }
         case "/api/templates": {
           only("action","id","revision","name","job","version")
           requireInput(["save","rename","delete","revert"].some(a=>a===data.action))

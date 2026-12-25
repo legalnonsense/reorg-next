@@ -52,6 +52,8 @@ The same scope information can drive keyboard completion and previews of selecte
 
 ## Adapter contract and write boundary
 
+[Milestone 5](ORG-EDITING.md#write-boundary) implements these operations for explicitly writable local Org files, including revision-checked subtree transfers between two files. [Correctness review](ORG-EDITING-REVIEW.md) covers failure recovery and limits.
+
 | Operation | Contract |
 |---|---|
 | Describe | Declare namespace, field shapes, optional common mappings and capabilities such as locate, create or edit. Read-only is the default. |

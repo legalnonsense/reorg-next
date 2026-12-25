@@ -6,7 +6,7 @@ import { Budget, LanguageError } from "../language/runtime.js"
 import { Machine } from "../language/interpreter.js"
 import { Problem, requireInput } from "./problem.js"
 import { restorationSites } from "./sites.js"
-import { flatten } from "./table.js"
+import { flatten,type Capture } from "./table.js"
 import { probe, sample } from "./probe.js"
 import type { DraftInput, Interaction, Table, Native } from "./protocol.js"
 
@@ -45,7 +45,7 @@ function setup(program:Compilation,sources:Sources,options:RunOptions,paramsOnly
 }
 
 export function nativeTable(draft:DraftInput,batch:RetainedInputs,durable:Set<string>,host:RunOptions,
-  request?:Interaction,projected?:()=>void):Table {
+  request?:Interaction,projected?:()=>void,capture?:Capture):Table {
   const sources=batch.sources as Sources
   const text=draft.text.replace(/\r\n?/g,"\n")
   const program=compileReorg(text,host)
@@ -121,7 +121,7 @@ export function nativeTable(draft:DraftInput,batch:RetainedInputs,durable:Set<st
         row[4]={kind:item.kind==="leaf"?"leaf":"heading",display,menu:hasCommands?index:undefined}
       if (display || row[3].includes("\n")) controls.rich=true
       if (!(i%1024)) machine.b.poll()
-    },sites)
+    },sites,capture)
     table.native=controls
     table.warnings=controls.issues.map(d=>d.code+" · "+d.message)
     if (!interaction) return table

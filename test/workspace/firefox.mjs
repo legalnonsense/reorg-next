@@ -19,7 +19,11 @@ export async function firefox(t,app) {
   const page=await browser.newPage()
   page.setDefaultTimeout(8000)
   page.on('pageerror',e=>failures.push(e.message))
-  page.on('request',req=>{if(new URL(req.url()).origin!==app.url) failures.push('External request')})
+  page.on('request',req=>{
+    // Firefox's native date control loads an embedded font without network I/O.
+    if(req.url().startsWith('data:font/woff2;base64,')) return
+    if(new URL(req.url()).origin!==app.url) failures.push('External request')
+  })
   await page.goto(app.url)
   await page.waitForSelector('#code')
   await page.type('#code',app.pair())

@@ -5,6 +5,10 @@ import { basename } from "node:path"
 import { orgLibraryInputs, readOrg, OrgError, describe } from "../org/index.js"
 import { checked, Problem, readText, requireInput, type Inputs } from "./config.js"
 
+import {verifyLayout,type Plan} from "../org/entries.js"
+import {provide,type Request} from "./entry-provider.js"
+
+const {inputs,plan}=workerData as {inputs:Inputs,plan?:Plan}
 const port = parentPort!
 const controller = new AbortController()
 // Describe observed paths without sending field values. An empty component
@@ -48,28 +52,35 @@ async function load(inputs: Inputs) {
     return [alias,{file:await checked(file),settings,key}] as const
   }))
   const batch = entries.length ? await readOrg(Object.fromEntries(entries),
-    {signal:controller.signal,emacs:process.env.EMACS}) : undefined
+    {signal:controller.signal,emacs:process.env.EMACS},plan?.changes) : undefined
+  if(plan && batch) verifyLayout(batch,plan.layout)
   const native=batch && orgLibraryInputs(batch,Object.fromEntries(inputs.org.map(({alias,file})=>[alias,basename(file.path)])))
   Object.assign(sources,batch?.snapshots)
   requireInput(Object.keys(sources).length, "No snapshots supplied")
-  const info = Object.entries(sources).map(([alias,s])=>({alias,adapter:s.adapter,revision:s.revision,
+  const editable=new Set(inputs.org.filter(x=>x.editable).map(x=>x.alias))
+  const info = Object.entries(sources).map(([alias,s])=>({alias,adapter:s.adapter,revision:s.revision,editable:editable.has(alias),
     count:s.records.length, fields:fieldPaths(s,!!batch && Object.hasOwn(batch.snapshots,alias))}))
   // Retain the read-only batch here. Only data goes over the worker port.
   const durable = new Set<string>()
   for (const [,s] of Object.entries(batch?.snapshots ?? {}))
     for (const row of s.records) if (row.fields.orgId) durable.add(JSON.stringify([s.adapter,s.key,row.id]))
-  return {sources, durable, batch, info, native}
+  return {sources, durable, batch, info, native, editable}
 }
 
 let retained: Awaited<ReturnType<typeof load>> | undefined
-port.on("message", (target: MessagePort | "cancel") => {
+port.on("message", (target: MessagePort | "cancel" | {reply:MessagePort,request:Request}) => {
   if (target === "cancel") controller.abort()
-  else if (retained) {
-    target.postMessage({sources:retained.sources,native:retained.native,durable:retained.durable,start:performance.now()})
+  else if ("reply" in target) {
+    const {reply,request}=target
+    void provide(retained?.batch,inputs,request).then(value=>reply.postMessage({value}),
+      e=>reply.postMessage({error:e instanceof OrgError || e instanceof Problem?e.message:"Cannot inspect Org file. Check permissions and reload."}))
+      .finally(()=>reply.close())
+  } else if (retained) {
+    target.postMessage({editable:retained.editable,sources:retained.sources,native:retained.native,durable:retained.durable,start:performance.now()})
     target.close()
   }
 })
-load(workerData).then(result => {
+load(inputs).then(result => {
   retained = result
   port.postMessage({info:result.info, timings:result.batch?.timings,
     warnings:result.batch?.warnings.map(d=>d.code+" · "+d.message) ?? []})

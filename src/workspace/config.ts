@@ -11,7 +11,7 @@ import type { Settings } from "../org/index.js"
 
 export type Pin = { path: string, canonical: string }
 export type Inputs = {
-  org: { alias: string, file: Pin, settings?: Settings, key?: string }[]
+  org: { alias: string, file: Pin, settings?: Settings, key?: string, editable?:boolean }[]
   snapshots: Pin[]
 }
 export type Library = Pick<Language,"libraries"|"today"> & {
@@ -67,7 +67,14 @@ export async function library(path: string): Promise<Library> {
   for (const [alias,raw] of Object.entries(org)) {
     const spec = typeof raw === "string" ? {file:raw} : raw
     requireInput(alias && object(spec))
-    inputs.org.push({alias, file:await pin(base,spec.file), settings:spec.settings as Settings | undefined,
+    requireInput(spec.editable===undefined || typeof spec.editable==="boolean","Expected editable to be a boolean")
+    const source=await pin(base,spec.file)
+    if(spec.editable) {
+      const st=await stat(source.canonical)
+      requireInput(source.path===source.canonical && st.nlink===1 && st.uid===process.getuid?.() && !!(st.mode&0o200),
+        "Writable Org inputs must be direct, singly linked files owned and writable by this user")
+    }
+    inputs.org.push({alias, file:source, editable:spec.editable, settings:spec.settings as Settings | undefined,
       key:spec.key as string | undefined})
   }
   for (const name of snapshots) inputs.snapshots.push(await pin(base,name))
@@ -77,11 +84,17 @@ export async function library(path: string): Promise<Library> {
     "Keep inputs and imported templates outside the managed library")
   for(const {file} of inputs.org) outside(file)
   inputs.snapshots.forEach(outside)
+  const writable=inputs.org.filter(o=>o.editable).map(o=>o.file.canonical)
+  const separate=(p:Pin)=>requireInput(!writable.includes(p.canonical),"Keep writable Org files separate from other workspace inputs")
+  for(const path of writable) requireInput(inputs.org.filter(o=>o.file.canonical===path).length===1,"Use one alias per writable Org file")
+  separate(file)
+  inputs.snapshots.forEach(separate)
   const entries = []
   for (const spec of templates) {
     requireInput(object(spec) && typeof spec.name === "string" && spec.name.trim())
     const source=await pin(base,spec.file)
     outside(source)
+    separate(source)
     const format=spec.format??(source.path.endsWith(".reorg")?"reorg":"json")
     requireInput(format==="json" || format==="reorg","Unknown template format")
     entries.push({name:spec.name, format:format as Format,text:await readText(source,1<<20,format==="reorg")})
@@ -98,6 +111,7 @@ export async function library(path: string): Promise<Library> {
     requireInput(/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(id),"Invalid library alias")
     const source=await pin(base,path)
     outside(source)
+    separate(source)
     const text=await readText(source,Math.min(1<<20,remaining),true)
     remaining-=Buffer.byteLength(text)
     libraries[id]={text,revision:createHash("sha256").update(text).digest("hex")}

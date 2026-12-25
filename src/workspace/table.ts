@@ -9,10 +9,12 @@ function digest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("base64url")
 }
 
+export type Capture=(item:Leaf,row:Row)=>void
+
 export const maxTableBytes = 16 << 20
 
 export function flatten(projection: Projection, durable: Set<string>, template: string, maxRows=150_000, params?:Fields,
-  decorate?:(row:Row,item:Bucket|Leaf,route:string[],index:number)=>void, sites?:ReadonlyMap<string,string>): Table {
+  decorate?:(row:Row,item:Bucket|Leaf,route:string[],index:number)=>void, sites?:ReadonlyMap<string,string>,capture?:Capture): Table {
   const rows: Row[] = []
   const ids = new Set<string>()
   const context = digest([template,params])
@@ -46,6 +48,7 @@ export function flatten(projection: Projection, durable: Set<string>, template: 
       if (labelBytes > maxTableBytes) throw new Problem("Outline exceeds 16 MiB")
       index = rows.push([key,parent,0,label])-1
       decorate?.(rows[index],item,route,index)
+      if(leaf) capture?.(item,rows[index])
     }
     if (!leaf) for (const child of item.children) visit(child,index,route,bucket)
     if (index !== parent) rows[index][2] = rows.length

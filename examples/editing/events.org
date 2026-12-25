@@ -1,0 +1,9 @@
+#+TITLE: Open house
+#+TODO: TODO NEXT WAITING | DONE
+
+* Exhibition :gallery:
+** TODO Test blue ink :signs:
+SCHEDULED: <2026-08-19 Wed 12:00>
+Prepare the lettering for the shop window.
+** NEXT Hang prints
+SCHEDULED: <2026-08-20 Thu 16:00>

@@ -25,7 +25,21 @@ The [demo library](examples/workspace/workspace.json) loads two synthetic Org fi
 | `f`, `r`, Escape | List sources and warnings, reload sources, cancel pending work |
 | `d`, F8 | Switch light/dark theme, search commands |
 
-Enter and `i` are reserved in the outline. Shortcuts live in [commands.ts](web/commands.ts). Selection, folds and scroll stay with each template in the current window. Only initial load and explicit source reload read Org. The two most recent successful outlines are cached. Other switches reuse the same snapshots. There is no automatic file watcher.
+Shortcuts live in [commands.ts](web/commands.ts). Selection, folds and scroll stay with each template in the current window. Browsing, changing templates and running template commands reuse the loaded Org data. The two most recent successful outlines are cached. Other switches reuse the same snapshots. There is no automatic file watcher.
+
+### Edit Org entries
+
+Files open read-only by default. To try [entry editing](docs/ORG-EDITING.md) on Linux, use a temporary copy of the [synthetic workspace](examples/editing/workspace.json). Writes require `/usr/bin/python3` and a local filesystem supporting atomic rename exchange.
+
+```sh
+work=$(mktemp -d)
+cp examples/editing/* "$work/"
+npm run workspace -- "$work/workspace.json"
+```
+
+In Firefox, select a task and press **Enter**. **F6** switches between local fields and the CodeMirror Org draft. **Ctrl+S** saves to disk and refreshes the view. **i** starts an entry. Use **Undo save** to reverse a saved change. Use **F8** for commands.
+
+To use your own files, set `"editable": true` individually on their Org manifest entries. Read the [write requirements, conflict handling and cross-file limitations](docs/ORG-EDITING.md#write-boundary) first.
 
 ### Build a view visually
 
@@ -54,7 +68,7 @@ Drag the divider or use either pane’s maximize button. **Reference** lists pro
 
 ### Where templates live
 
-The first save, persisted rename or delete seeds a private directory next to the manifest. The default is `examples/workspace/.reorg-workspace.json.templates/`. The terminal prints the exact directory. Its `index.json` maps names to opaque IDs, with raw UTF-8 templates in `<id>.json` or `<id>.reorg`. Subsequent launches use that library. The original example files and source data stay untouched. A conflicting disk change blocks replacement. Use **Save As** to keep both versions or **Revert to disk** to discard the draft after confirmation.
+The first save, persisted rename or delete seeds a private directory next to the manifest. The default is `examples/workspace/.reorg-workspace.json.templates/`. The terminal prints the exact directory. Its `index.json` maps names to opaque IDs, with raw UTF-8 templates in `<id>.json` or `<id>.reorg`. Subsequent launches use that library. Template management leaves original example files and source data untouched. A conflicting disk change blocks replacement. Use **Save As** to keep both versions or **Revert to disk** to discard the draft after confirmation.
 
 Pass a trusted local manifest to choose different files. This example needs no Emacs.
 
@@ -62,7 +76,7 @@ Pass a trusted local manifest to choose different files. This example needs no E
 npm run workspace -- examples/workspace/catalog-workspace.json
 ```
 
-Paths are relative to the manifest. Supply a `name` and a `templates` array of saved `{name,file}` entries. Use `org` for an alias map of paths or `{file,key?,settings?}` objects and/or `snapshots` for an array of JSON files containing [alias-to-snapshot maps](examples/items.json). Aliases must be unique. Specify settings per Org file. Use trusted local directories. Restart after changing the manifest or configured settings. Template files in the manifest seed the library once. Source reload replaces the complete data generation only after a successful read.
+Paths are relative to the manifest. Supply a `name` and a `templates` array of saved `{name,file}` entries. Use `org` for an alias map of paths or `{file,key?,settings?,editable?}` objects and/or `snapshots` for an array of JSON files containing [alias-to-snapshot maps](examples/items.json). Aliases must be unique. Specify settings per Org file. Use trusted local directories. Restart after changing the manifest or configured settings. Template files in the manifest seed the library once. Source reload replaces the complete data generation only after a successful read.
 
 Run `npm run test:workspace` for outline, host and real headless Firefox tests. Run `npm run bench:workspace` for synthetic Firefox timings. Both require loopback access. Set `FIREFOX` to the browser executable if it is outside `/usr/bin/firefox`. See [workspace implementation and limitations](docs/WORKSPACE.md#milestone-3c-implementation).
 

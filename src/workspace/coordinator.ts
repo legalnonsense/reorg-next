@@ -4,6 +4,11 @@ import type { Library, Inputs } from "./config.js"
 import { Problem, requireInput } from "./config.js"
 import type { DraftInput, Mutation, Operation, State, Status, Interaction, Configuration, Language } from "./protocol.js"
 import { standard } from "../expressions.js"
+import type {Target} from "./protocol.js"
+import type {EntryRef,EntryChange,OpenEntry,EntryForm,OrgResult} from "../org/entry-model.js"
+import type {Plan} from "../org/entries.js"
+import type {Request} from "./entry-provider.js"
+import {writeOrg,writable} from "./write-org.js"
 import { functions } from "./table.js"
 
 function worker(url: string, data: unknown, transferList: MessageChannel["port1"][] = []) {
@@ -38,7 +43,10 @@ function receive<T>(thread: Worker, timeout: number): Promise<T> {
 }
 
 type Info = {info: State["sources"], warnings:string[], timings?: Record<string,number>}
-type Packed={bytes:Uint8Array,config?:Configuration}
+type Targets=({ref:EntryRef,handle:string}|null)[]
+type Packed={bytes:Uint8Array,config?:Configuration,targets?:Targets}
+type Publication={job:string,draft:DraftInput,targets?:Targets}
+type SavedEdit={changes:Plan["changes"],label:string}
 type Result = Packed & { projectionMs:number, tableMs:number, encodeMs:number}
 
 class Generation {
@@ -47,8 +55,22 @@ class Generation {
   private reading=true
   private retired=false
   cloneMs=0
-  constructor(inputs:Inputs) {
-    this.source=worker("./source.js",inputs)
+  constructor(inputs:Inputs,plan?:Plan) {
+    this.source=worker("./source.js",{inputs,plan})
+  }
+  provide<T>(request:Request):Promise<T> {
+    const {port1,port2}=new MessageChannel()
+    return new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>{port1.close();reject(new Problem("Entry check timed out"))},45000)
+      port1.once("message",({value,error})=>{
+        clearTimeout(timer)
+        port1.close()
+        if(error) reject(new Problem(error))
+        else resolve(value)
+      })
+      port1.once("close",()=>{clearTimeout(timer);reject(new Problem("Source worker expired"))})
+      this.source.postMessage({request,reply:port2},[port2])
+    })
   }
 
   async load() {
@@ -102,6 +124,7 @@ class Job {
   readonly flag=new Int32Array(new SharedArrayBuffer(4))
   readonly done=Promise.withResolvers<void>()
   status:Status
+  previous?:Publication
   bytes?:Uint8Array
   constructor(readonly serial:number, generation:number,readonly draft?:DraftInput,readonly interaction?:Interaction) {
     this.status={state:"pending",generation}
@@ -128,7 +151,13 @@ export class Coordinator {
   private running=false
   // Generation commits clear this LRU. Capture exact text before queueing.
   private cache = new Map<string,Packed>()
-  private published?:{job:string,draft:DraftInput}
+  private published?:Publication
+  private opened?:{alias:string,token:string,ref?:EntryRef}
+  private past:SavedEdit[]=[]
+  private future:SavedEdit[]=[]
+  private writing=false
+  private inspecting=false
+  private session=0
   readonly state:State
   readonly metrics = {loads:0,projections:0,hits:0,cloneMs:0,projectionMs:0,tableMs:0,encodeMs:0,
     source:undefined as Info["timings"]}
@@ -138,6 +167,7 @@ export class Coordinator {
         signature:name+"("+[...f.args,...(f.rest?["..."+f.rest]:[])].join(", ")+") → "+f.returns}))}
   }
   start(kind:Operation,serial:number,generation:number,entry=-1,draft?:DraftInput,interaction?:Interaction) {
+    requireInput(!this.writing,"Saving an Org edit")
     requireInput(serial>this.latest[kind],"Superseded request")
     requireInput(generation===this.state.generation,"Source generation changed")
     if (kind==="view") {
@@ -152,10 +182,12 @@ export class Coordinator {
       requireInput(Buffer.byteLength(draft.text)<=1<<20,"Template exceeds 1 MiB")
     }
     else requireInput(!this.staged,"Reload already running")
+    this.opened=undefined
     if (kind==="view" && !interaction) this.published=undefined
     this.latest[kind]=serial
     this.jobs[kind]?.finish("cancelled")
     const job=this.jobs[kind]=new Job(serial,generation,draft,interaction)
+    if(interaction) job.previous=this.published
     if (kind==="reload") void this.reload(job)
     else void this.pump()
     return {job:job.id}
@@ -166,22 +198,122 @@ export class Coordinator {
     try {
       const data=await next.load()
       if (this.staged!==next || job.status.state!=="pending") return
-      this.jobs.view?.finish("cancelled")
-      delete this.jobs.view
-      this.active?.dispose()
-      this.active=next
-      this.published=undefined
-      this.cache.clear()
-      this.metrics.cloneMs=next.cloneMs
-      this.metrics.source=data.timings
-      this.state.sources=data.info
-      this.state.warnings=data.warnings
-      job.status.generation=++this.state.generation
+      this.publish(next,data)
+      this.clearHistory()
+      job.status.generation=this.state.generation
       job.finish("ready")
     } catch(e) { job.fail(e) }
     finally {
       if (this.staged===next) this.staged=undefined
       if (this.active!==next) next.dispose()
+    }
+  }
+  private publish(next:Generation,data:Info) {
+    this.jobs.view?.finish("cancelled")
+    delete this.jobs.view
+    this.active?.dispose()
+    this.active=next
+    this.published=undefined
+    this.opened=undefined
+    this.cache.clear()
+    this.metrics.cloneMs=next.cloneMs
+    this.metrics.source=data.timings
+    this.state.sources=data.info
+    this.state.warnings=data.warnings
+    this.state.generation++
+  }
+  private clearHistory() {
+    this.past=[]
+    this.future=[]
+    this.state.history={}
+    this.state.orgReceipt=undefined
+  }
+  private available(generation:number) {
+    requireInput(!this.writing && !this.staged && this.jobs.view?.status.state!=="pending","Workspace is busy")
+    requireInput(generation===this.state.generation && this.active,"Source generation expired. Reload and review.")
+    return this.active
+  }
+  async openEntry(generation:number,target:Target|string):Promise<OpenEntry> {
+    const active=this.available(generation)
+    let ref:EntryRef|undefined
+    if(typeof target!=="string") {
+      const item=this.published?.targets?.[target.row]
+      requireInput(this.published?.job===target.base && item && item.handle===target.key,
+        "Select an editable Org occurrence in the current view.")
+      ref=item.ref
+    }
+    const alias=typeof target==="string"?target:ref!.alias
+    writable(this.library.inputs,alias)
+    const token=randomUUID()
+    this.opened={token,alias,ref}
+    const data=await active.provide<Pick<OpenEntry,"form"|"children"|"files">>({action:"open",ref,alias})
+    requireInput(this.opened?.token===token && active===this.active,"Entry selection expired")
+    return {token,generation,ref,alias,...data}
+  }
+  private ticket(change:EntryChange) {
+    const active=this.available(change.generation)
+    requireInput(this.opened && this.opened.token===change.token,"Entry selection expired. Reopen it.")
+    return {active,...this.opened}
+  }
+  async checkEntry(change:EntryChange) {
+    const {active,alias,ref}=this.ticket(change)
+    requireInput(!this.inspecting,"An entry is already being checked.")
+    this.inspecting=true
+    try {
+      const form=await active.provide<EntryForm>({action:"check",op:change.op,ref,alias})
+      this.ticket(change)
+      return form
+    } finally {this.inspecting=false}
+  }
+  async saveEntry(change:EntryChange) {
+    const {active,alias,ref}=this.ticket(change)
+    return this.commitOrg(change.generation,change.token,async()=>{
+      const plan=await active.provide<Plan>({action:"prepare",op:change.op,alias,ref})
+      requireInput(this.opened?.token===change.token,"Session changed")
+      const action={update:"edit",create:"new entry",delete:"subtree deletion",move:"subtree move"}[change.op.kind]
+      return {plan,label:action+" · "+plan.changes.map(c=>c.alias).join(", ")}
+    })
+  }
+  async orgHistory(generation:number,direction:"undo"|"redo") {
+    return this.commitOrg(generation,direction,async()=>{
+      const item=(direction==="undo"?this.past:this.future).at(-1)
+      requireInput(item,"No saved change to "+direction)
+      const changes=direction==="undo"?[...item.changes].reverse().map(({alias,before,after})=>
+        ({alias,before:after,after:before})):item.changes
+      return {plan:{changes,layout:{}},label:item.label}
+    },direction)
+  }
+  private async commitOrg(generation:number,request:string,prepare:()=>Promise<{plan:Plan,label:string}>,direction?:"undo"|"redo"):Promise<OrgResult> {
+    const active=this.available(generation),session=this.session
+    this.writing=true
+    let next:Generation|undefined
+    try {
+      const {plan,label}=await prepare()
+      requireInput(this.session===session && this.active===active,"Session changed")
+      for(const c of plan.changes) writable(this.library.inputs,c.alias)
+      requireInput(plan.changes.some(c=>!Buffer.from(c.before).equals(c.after)),"No change to save.")
+      // Parse and stage the entire replacement generation before touching disk.
+      next=new Generation(this.library.inputs,plan)
+      this.metrics.loads++
+      const data=await next.load()
+      requireInput(this.session===session && this.active===active && generation===this.state.generation,"Session changed")
+      writeOrg(this.library.inputs,plan.changes)
+      this.publish(next,data)
+      if(direction==="undo") this.future.push(this.past.pop()!)
+      else if(direction==="redo") this.past.push(this.future.pop()!)
+      else {
+        this.future=[]
+        this.past.push({changes:plan.changes,label})
+        const size=()=>this.past.reduce((n,h)=>n+h.changes.reduce((m,c)=>m+c.before.length+c.after.length,0),0)
+        while(this.past.length>20 || size()>64<<20) this.past.shift()
+      }
+      const history=this.state.history={undo:this.past.at(-1)?.label,redo:this.future.at(-1)?.label}
+      const result={generation:this.state.generation,history,message:(direction==="undo"?"Undid ":direction==="redo"?"Redid ":"Saved ")+label}
+      this.state.orgReceipt={request,result}
+      return result
+    } finally {
+      if(next && this.active!==next) next.dispose()
+      this.writing=false
     }
   }
   private async pump() {
@@ -204,9 +336,9 @@ export class Coordinator {
             const result=await this.active.evaluate(draft,job.flag,this.timeout,
               draft.format==="reorg"?{libraries,today}:{},job.interaction)
             if (job.status.state!=="pending" || this.jobs.view!==job) continue
-            const {bytes,config,...timings}=result
+            const {bytes,config,targets,...timings}=result
             Object.assign(this.metrics,timings)
-            packed={bytes,config}
+            packed={bytes,config,targets}
           }
           // A stateful view comes back with its effective configuration.
           // A command's input key must never cache its new state.
@@ -216,7 +348,7 @@ export class Coordinator {
             this.cache.set(stateful?key(config):entry,packed)
             if (this.cache.size>2) this.cache.delete(this.cache.keys().next().value!)
           }
-          if (packed.config) this.published={job:job.id,draft:{...draft,config:packed.config}}
+          if (packed.config || !job.interaction) this.published={job:job.id,targets:packed.targets,draft:{...draft,config:packed.config}}
           job.bytes=packed.bytes
           job.finish("ready")
         } catch(e) { job.fail(e) }
@@ -230,7 +362,7 @@ export class Coordinator {
     // still receiving the result. Keep the last acknowledged target usable.
     if (job?.serial===serial && job.interaction && "command" in job.interaction &&
         this.published?.job===job.id && job.draft) {
-      this.published={job:job.interaction.base,draft:job.draft}
+      this.published=job.previous
       job.bytes=undefined
     }
     if (job && job.serial<=serial && job.status.state==="pending") {
@@ -269,6 +401,9 @@ export class Coordinator {
     return this.library.store.mutate(request,text,request.action==="save"?this.jobs.view?.draft?.format:undefined)
   }
   disconnect() {
+    this.session++
+    this.opened=undefined
+    this.clearHistory()
     for (const kind of ["view","reload"] as const) this.cancel(kind,this.latest[kind])
     this.jobs={}
     this.published=undefined
