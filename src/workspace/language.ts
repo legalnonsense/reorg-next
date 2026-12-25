@@ -3,7 +3,7 @@ import type {SyntaxNode} from "@lezer/common"
 import type {Diagnostic,Path} from "../model.js"
 import type {Language} from "./protocol.js"
 
-export type Issue={from:number,to:number,message:string,severity:"error"|"warning",code:string}
+export type Issue={from:number,to:number,message:string,severity:"error"|"warning",code:string,module?:string,line?:number}
 export type Hint={label:string,info:string,detail?:string,insert?:string}
 type Range={from:number,to:number}
 type Item=Range & {value:unknown}

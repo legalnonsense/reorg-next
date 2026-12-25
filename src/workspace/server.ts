@@ -5,7 +5,7 @@ import { extname } from "node:path"
 import { Coordinator } from "./coordinator.js"
 import { Problem, requireInput, type Library } from "./config.js"
 import { parseDocument } from "../index.js"
-import type { Mutation } from "./protocol.js"
+import type { Mutation, Configuration, Interaction } from "./protocol.js"
 
 const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 const mime:Record<string,string>={".html":"text/html",".css":"text/css",".js":"text/javascript",".svg":"image/svg+xml"}
@@ -83,7 +83,7 @@ export async function serve(library:Library) {
       const pairing=route==="/api/pair"
       const authenticated=()=>token && equal(h.authorization,"Bearer "+token) && Date.now()-last<idleMs
       if (!pairing && !authenticated()) return send({error:"Session expired. Request a new code in the terminal."},401)
-      const data=await body(req,route==="/api/view" ? 6*(1<<20)+4096 : 4096)
+      const data=await body(req,route==="/api/view" ? 8*(1<<20) : 4096)
       const only=(...keys:string[])=>requireInput(Object.keys(data).every(k=>keys.includes(k)),"Unknown parameter")
       if (pairing) {
         only("code")
@@ -112,16 +112,46 @@ export async function serve(library:Library) {
         case "/api/reload":
         case "/api/view": {
           const view=route==="/api/view"
-          only("serial","generation",...(view ? ["entry","draft"] : []))
+          only("serial","generation",...(view ? ["entry","draft","interaction"] : []))
           integer(data.serial)
           integer(data.generation)
+          if(view && data.interaction!==undefined){
+            const x=data.interaction
+            requireInput(!data.draft && data.entry===undefined && x && typeof x==="object" && !Array.isArray(x) &&
+              typeof x.base==="string" && Number.isSafeInteger(x.row) && Number(x.row)>=-1 && typeof x.key==="string")
+            const keys=["base","row","key",...("command" in x?["command"]:["cursor","end","sample"])]
+            requireInput(Object.keys(x).every(k=>keys.includes(k)))
+            if ("command" in x) requireInput(typeof x.command==="string")
+            else {
+              integer(x.cursor)
+              integer(x.end)
+              requireInput(x.end>=x.cursor)
+              if (x.sample!==undefined) {
+                requireInput(x.sample && typeof x.sample==="object" && !Array.isArray(x.sample) && typeof x.sample.alias==="string")
+                requireInput(Object.keys(x.sample).every(k=>k==="alias" || k==="index"))
+                integer(x.sample.index)
+              }
+            }
+            return send(coordinator.start("view",data.serial,data.generation,-1,undefined,x as Interaction))
+          }
           if(view && data.draft!==undefined) {
             const d=data.draft
             requireInput(data.entry===undefined && d && typeof d==="object" && !Array.isArray(d) &&
-              Object.keys(d).every(k=>["text","id","version"].includes(k)) &&
+              Object.keys(d).every(k=>["text","id","version","format","config"].includes(k)) &&
               typeof d.text==="string" && typeof d.id==="string" && d.id.length>0 && d.id.length<=64,"Invalid draft")
+            requireInput(d.format===undefined || d.format==="json" || d.format==="reorg")
+            if (d.config!==undefined) {
+              const config=d.config
+              requireInput(d.format==="reorg" && config && typeof config==="object" &&
+                !Array.isArray(config) && Buffer.byteLength(JSON.stringify(config))<=256*1024)
+              for(const [name,value] of Object.entries(config)) {
+                if(name==="schema") requireInput(typeof value==="string")
+                else requireInput(["defaults","params","state"].includes(name) &&
+                  value && typeof value==="object" && !Array.isArray(value))
+              }
+            }
             integer(d.version)
-            return send(coordinator.start("view",data.serial,data.generation,-1,{id:d.id,text:d.text,version:d.version}))
+            return send(coordinator.start("view",data.serial,data.generation,-1,{id:d.id,text:d.text,version:d.version,format:d.format,config:d.config as Configuration|undefined}))
           }
           const entry=view ? data.entry : 0
           integer(entry)

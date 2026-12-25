@@ -2,7 +2,7 @@
 
 **Approved architecture.** Author views as a small Lisp with a fixed vocabulary for the tree, ordinary lexical functions for calculations, and explicit commands for changing view state. Keep the projection engine. Give JSON v1 and the new syntax a common checked execution plan. Keep each document in the form the author wrote.
 
-Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the specification](LANGUAGE-SPEC.md). The examples double as design fixtures. Stage 3D.3 runs [programmable views](LANGUAGE-RUNTIME.md) with [rich presentation and explicit actions](LANGUAGE-PRESENTATION.md) headlessly. The current workspace still runs JSON only.
+Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the specification](LANGUAGE-SPEC.md). The examples double as design fixtures. Stage 3D.3 runs [programmable views](LANGUAGE-RUNTIME.md) with [rich presentation and explicit actions](LANGUAGE-PRESENTATION.md) headlessly. [Stage 3D.4](NATIVE-WORKSPACE.md) integrates both languages into the Firefox workspace.
 
 ## What the language should make easy
 
@@ -231,7 +231,7 @@ Native `.reorg` source is the canonical authoring format. Keep JSON v1 compatibl
 
 ### Stage 3D.1 implementation boundary at `ef19714`
 
-The [reader tests](../test/language/reader.test.mjs) check recovery by requesting a list-head completion after a missing bracket. This uses the syntax tree alone. Field completion and the Firefox editor remain later work. The [compiler tests](../test/language/compiler.test.mjs) cover native source ranges and validation without rows. Native validation supplies the known types of record IDs and history metadata to the expression compiler. JSON v1 retains its original checks. The [differential tests](../test/language/differential.test.mjs) pair the six original studio views, briefing and catalog with JSON, aligning structural handles and briefing's `line` to `line-text` rename on a copy.
+The [reader tests](../test/language/reader.test.mjs) check recovery by requesting a list-head completion after a missing bracket. This uses the syntax tree alone. For field completion and Firefox editing see [Stage 3D.4](NATIVE-WORKSPACE.md). The [compiler tests](../test/language/compiler.test.mjs) cover native source ranges and validation without rows. Native validation supplies the known types of record IDs and history metadata to the expression compiler. JSON v1 retains its original checks. The [differential tests](../test/language/differential.test.mjs) pair the six original studio views, briefing and catalog with JSON, aligning structural handles and briefing's `line` to `line-text` rename on a copy.
 
 The [reader](../src/language/reader.ts) retains the token stream and nested forms. The [compiler](../src/language/index.ts) resolves lexical slots directly to typed v1 expressions and template nodes. A separate interpreter and second permanent AST are unnecessary for this subset. Validate using the v1 planner with alias placeholders, then resolve the actual snapshots through the ordinary engine. Duplicate or unavailable aliases expose an optional operand path on the thrown error, preserving the original JSON diagnostic. The [shared demo profile](../src/demo-functions.ts) retains v1 helper semantics. Full civil validation, computed collection constructors, richer function metering and state are outside gate 1.
 

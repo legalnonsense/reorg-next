@@ -1,6 +1,6 @@
 # Headless presentation and commands · Stage 3D.3
 
-[Gate 3](LANGUAGE-DESIGN.md#3-presentation-and-explicit-actions) adds structured formatting and command transactions to the [programmable runtime](LANGUAGE-RUNTIME.md). The Firefox workspace continues to use JSON v1. There is no native editor, renderer, subtree generator or source writer in this increment.
+[Gate 3](LANGUAGE-DESIGN.md#3-presentation-and-explicit-actions) adds structured formatting and command transactions to the [programmable runtime](LANGUAGE-RUNTIME.md). See [Stage 3D.4](NATIVE-WORKSPACE.md) for the Firefox editor and renderer.
 
 ## Try the examples
 

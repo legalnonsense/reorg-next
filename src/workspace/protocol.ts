@@ -1,21 +1,33 @@
-import type { Diagnostic } from "../index.js"
+import type { Diagnostic, Fields } from "../index.js"
+import type { Action, Issue, Library } from "../language/index.js"
+import type { Presentation } from "../presentation.js"
 
-export type Row = [key: string, parent: number, end: number, text: string]
-export type Table = { rows: Row[], occurrences: number, warnings: string[], diagnostics?:Diagnostic[] }
+export type Format = "json" | "reorg"
+export type InputSpec = {name:string, type:string, nullable:boolean, state:boolean}
+export type Configuration = {params?:Fields, state?:Fields, schema?:string, defaults?:Fields}
+export type Target = {base:string, row:number, key:string}
+export type Interaction = Target & ({command:string} | {cursor:number, end:number, sample?:{alias:string,index:number}})
+export type Detail = {kind:"heading"|"leaf", display?:Presentation, menu?:number}
+export type Row = [key:string,parent:number,end:number,text:string,detail?:Detail]
+export type Native = {
+  config:Configuration, inputs:InputSpec[], values:Fields, menus:Action[][], root:number, issues:Issue[], rich:boolean
+}
+export type Table = { rows: Row[], occurrences: number, warnings: string[], diagnostics?:Diagnostic[], native?:Native, probe?:string }
 export type SourceInfo = { alias: string, adapter: string, revision: string, count: number, fields:string[][] }
-export type Saved = { id:string, name:string, text:string, revision:string }
-export type DraftInput = { id:string, text:string, version:number }
+export type Saved = { id:string, name:string, text:string, revision:string, format?:Format }
+export type DraftInput = { id:string, text:string, version:number, format?:Format, config?:Configuration }
 export type Mutation = {
   action:"save"|"rename"|"delete"|"revert", id:string, revision:string, name:string,
   job?:string, version?:number
 }
 export type Language = {
   sources:SourceInfo[], functions:{name:string, signature:string, description:string}[]
+  libraries?:Record<string,Library>, today?:string
 }
 export type State = Language & {
   name: string, templates: Saved[], generation: number, warnings: string[]
 }
 export type Operation = "reload" | "view"
 export type Ticket = { job: string }
-export type Status = { generation: number, state: "pending" | "ready" | "cancelled" | "error", message?: string, diagnostic?:Diagnostic }
+export type Status = { generation: number, state: "pending" | "ready" | "cancelled" | "error", message?: string, diagnostic?:Diagnostic, issue?:Issue }
 export type Session = { token: string, idleMs: number }

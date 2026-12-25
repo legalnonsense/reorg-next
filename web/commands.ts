@@ -10,11 +10,12 @@ export const commands = {
   edit:["F2","Toggle Work and Edit"], run:["Ctrl+Enter","Run preview"], save:["Ctrl+Shift+Enter","Save template"],
   problem:["F4","Next problem"], prior:["Shift+F4","Previous problem"],
   editor:["","Maximize or restore editor"], preview:["","Maximize or restore preview"],
-  focusEditor:["","Focus JSON editor"], focusTree:["","Focus outline"], layout:["","Restore equal panes"],
-  create:["","New template"], duplicate:["","Duplicate template"], rename:["","Rename template"],
+  focusEditor:["","Focus template editor"], focusTree:["","Focus outline"], layout:["","Restore equal panes"],
+  native:["","New Reorg view"], parameters:["","Template parameters"], evaluate:["","Evaluate expression"],
+  definition:["","Go to definition"], create:["","New template"], duplicate:["","Duplicate template"], rename:["","Rename template"],
   delete:["","Delete template"], revert:["","Revert to disk"], saveAs:["","Save As"],
   library:["","Manage templates"], copy:["","Copy draft"], reference:["","Template language"],
-  pause:["","Pause or resume live preview"], complete:["Ctrl+Space","Complete JSON"], replace:["Ctrl+F","Search and replace JSON"],
+  pause:["","Pause or resume live preview"], complete:["Ctrl+Space","Complete at cursor"], replace:["Ctrl+F","Search and replace template"],
   cancel:["Escape","Cancel loading"]
 } as const
 export type Command=keyof typeof commands

@@ -43,6 +43,8 @@ async function sample(page,key) {
   return page.evaluate(()=>window.measured)
 }
 
+const mixed=process.argv.includes('--mixed')
+const native=mixed || process.argv.includes('--native')
 for(const n of [100,1000,10000]) {
   const cleanup=[]
   const t={after:f=>cleanup.unshift(f)}
@@ -55,9 +57,12 @@ for(const n of [100,1000,10000]) {
     writeFileSync(join(dir,'synthetic.org'),Array.from({length:n},(_,i)=>
       '* TODO Task '+i+' :work:review:\nSCHEDULED: <2025-01-'+String(28-i%28).padStart(2,'0')+'>\nBody α\n').join(''))
     const templates=['Agenda','Reverse'].map((name,i)=>{
-      const file=i+'.json'
+      const file=i+(native?'.reorg':'.json')
       if(i) view.root.sort[0][1]='desc'
-      writeFileSync(join(dir,file),JSON.stringify(view))
+      const format=mixed?'(if (= (mod .order 2) 0) (lines (span emphasis .title) (line slot.day)) .title)':'.title'
+      const text='(view bench (from ["main"]) (expand event .events) (expand slot event.slots) '+
+        '(sort ('+(i?'desc':'asc')+' slot.day)) (format '+format+'))'
+      writeFileSync(join(dir,file),native?text:JSON.stringify(view))
       return {name,file}
     })
     const config=join(dir,'config.json')
@@ -67,15 +72,18 @@ for(const n of [100,1000,10000]) {
     const page=await firefox(t,app)
     page.setDefaultTimeout(90000)
     const {metrics}=app.coordinator
+    await page.waitForFunction(()=>document.querySelector('[role=tree],.message.failure'))
+    const failure=await page.evaluate(()=>document.querySelector('.message.failure')?.textContent)
+    if(failure) throw new Error(failure)
     await ready(page,'Agenda')
     const cold=await paint(page)-await page.evaluate(()=>performance.getEntriesByName('connect')[0].startTime)
     const bytes=await page.evaluate(()=>performance.getEntriesByType('resource').find(r=>r.name.endsWith('/api/result')).decodedBodySize)
-    assert.ok(bytes>0 && bytes<2*1024**2)
+    assert.ok(bytes>0 && bytes<(mixed?6:2)*1024**2)
     assert.equal(Number(await page.$eval('[aria-selected=true]',el=>el.getAttribute('aria-setsize'))),n)
     const coldStages={...metrics}
     const uncached=await sample(page,']')
     await ready(page,'Reverse')
-    const report={n,firefox:await page.browser().version(),node:process.version,cpu:cpus()[0].model,
+    const report={n,native,mixed,firefox:await page.browser().version(),node:process.version,cpu:cpus()[0].model,
       coldMs:round(cold),coldStages,outlineBytes:bytes,uncachedMs:round(uncached),warmProjectionMs:round(metrics.projectionMs)}
     if(n===10000){
       const times=[]

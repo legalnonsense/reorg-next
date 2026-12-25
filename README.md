@@ -29,12 +29,14 @@ Enter and `i` are reserved in the outline. Shortcuts live in [commands.ts](web/c
 
 ### Edit a template
 
-Press **F2** to edit the selected template. Try **Manage → Duplicate template**, give the draft a name and change a label. The right pane updates after 180 ms of inactivity. Click Live to pause. If evaluation fails, the previous successful outline stays visible with a stale marker. The Problems panel selects the offending JSON. Warnings still allow preview and save.
+Choose **F8 → New Reorg view** to write a native template. For the [interactive agenda examples](docs/NATIVE-WORKSPACE.md), run `npm run workspace -- examples/workspace/native.json`. Try **n** and **p** on the date heading, **Parameters** to change inputs, and **Evaluate** in the editor to inspect an expression on the selected record.
+
+Press **F2** to edit the selected template. Try **Manage → Duplicate template**, give the draft a name and change a label. The right pane updates after 180 ms of inactivity. Click Live to pause. If evaluation fails, the previous successful outline stays visible with a stale marker. The Problems panel selects the offending source range. Warnings still allow preview and save.
 
 | In Edit | Action |
 |---|---|
 | Ctrl+Space, arrows, Enter | Complete a key or expression token, including function signatures and field paths |
-| Ctrl+F, Ctrl+Z, Ctrl+Shift+Z | Search and replace JSON, undo, redo |
+| Ctrl+F, Ctrl+Z, Ctrl+Shift+Z | Search and replace, undo, redo |
 | Ctrl+Enter, Ctrl+Shift+Enter | Run immediately, validate and save |
 | F4, Shift+F4 | Select the next or previous problem |
 | Tab, Shift+Tab | Move between controls, editor, splitter and outline |
@@ -46,7 +48,7 @@ Drag the divider or use either pane’s maximize button. **Reference** lists pro
 
 ### Where templates live
 
-The first save, persisted rename or delete seeds a private directory next to the manifest. The default is `examples/workspace/.reorg-workspace.json.templates/`. The terminal prints the exact directory. Its `index.json` maps names to opaque IDs, with raw UTF-8 templates in `<id>.json`. Subsequent launches use that library. The original example files and source data stay untouched. A conflicting disk change blocks replacement. Use **Save As** to keep both versions or **Revert to disk** to discard the draft after confirmation.
+The first save, persisted rename or delete seeds a private directory next to the manifest. The default is `examples/workspace/.reorg-workspace.json.templates/`. The terminal prints the exact directory. Its `index.json` maps names to opaque IDs, with raw UTF-8 templates in `<id>.json` or `<id>.reorg`. Subsequent launches use that library. The original example files and source data stay untouched. A conflicting disk change blocks replacement. Use **Save As** to keep both versions or **Revert to disk** to discard the draft after confirmation.
 
 Pass a trusted local manifest to choose different files. This example needs no Emacs.
 
@@ -76,7 +78,7 @@ The [clock example](examples/clocks.json) shows two clocks under two tags. The f
 
 ## Native .reorg templates
 
-Native `.reorg` is the canonical authoring format. Stage 3D.3 adds [structured presentation and interactive commands](docs/LANGUAGE-PRESENTATION.md) to the headless interpreter. The Firefox workspace still edits JSON v1. From the checkout with Node 26 and the development tools installed, try
+Native `.reorg` is the canonical authoring format. Stage 3D.3 adds [structured presentation and interactive commands](docs/LANGUAGE-PRESENTATION.md) to the headless interpreter. Stage 3D.4 adds [native CodeMirror editing, rich Firefox previews and commands](docs/NATIVE-WORKSPACE.md) alongside JSON v1. From the checkout with Node 26 and the development tools installed, try
 
 ```sh
 npm run demo:language -- examples/items.json examples/proposed/catalog.reorg

@@ -1,6 +1,6 @@
 # Reorg language, edition 1
 
-**Approved design.** The [examples](../examples/proposed/) cover multiple implementation stages. The headless reader accepts all of them. Stage 3D.3 supports [presentation and command transactions](LANGUAGE-PRESENTATION.md) alongside [programmable expressions and libraries](LANGUAGE-RUNTIME.md). [Design](LANGUAGE-DESIGN.md) covers implementation and decisions. [Capabilities](LANGUAGE-CAPABILITIES.md) records evidence and differences.
+**Approved design.** The [examples](../examples/proposed/) cover multiple implementation stages. The headless reader accepts all of them. Stage 3D.3 supports [presentation and command transactions](LANGUAGE-PRESENTATION.md) alongside [programmable expressions and libraries](LANGUAGE-RUNTIME.md). [Stage 3D.4](NATIVE-WORKSPACE.md) integrates the language into Firefox. [Design](LANGUAGE-DESIGN.md) covers implementation and decisions. [Capabilities](LANGUAGE-CAPABILITIES.md) records evidence and differences.
 
 Preserve the [projection contract](TEMPLATE-SEMANTICS.md) for existing documents. This specification adds a notation, a pure expression language, controlled construction of branches, presentation values and a separate state transition mechanism. It does not change the meaning of any JSON v1 token.
 

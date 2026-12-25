@@ -1,4 +1,4 @@
-import type { Operation, Session, State, Status, Table, Ticket, DraftInput, Mutation, Saved } from "../src/workspace/protocol.js"
+import type { Operation, Session, State, Status, Table, Ticket, DraftInput, Mutation, Saved, Interaction } from "../src/workspace/protocol.js"
 
 export class Rejected extends Error {}
 
@@ -27,16 +27,16 @@ export class Client {
   }
   state() { return this.post<State>("state",{}) }
   mutate(request:Mutation) { return this.post<Saved|null>("templates",request) }
-  start(kind:Operation,generation:number,draft?:DraftInput) {
+  start(kind:Operation,generation:number,draft?:DraftInput,interaction?:Interaction) {
     const serial=++this.next
     const controller=new AbortController()
-    const job=this.post<Ticket>(kind,{serial,generation,draft},controller.signal)
+    const job=this.post<Ticket>(kind,{serial,generation,draft,interaction},controller.signal)
     const done=async()=>{
       const ticket=await job
       for(;;) {
         const status=await this.post<Status>("wait",ticket,controller.signal)
         if (status.state==="pending") continue
-        if (status.state==="error") throw Object.assign(new Error(status.message),{diagnostic:status.diagnostic})
+        if (status.state==="error") throw Object.assign(new Error(status.message),{diagnostic:status.diagnostic,issue:status.issue})
         if (status.state==="cancelled") return
         if(kind==="view") return this.post<Table>("result",ticket,controller.signal)
         return

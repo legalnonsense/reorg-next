@@ -5,14 +5,22 @@
   import Icon from "./Icon.svelte"
   import { commands, actions, shortcut, type Command } from "./commands.js"
   import { Outline, type Bookmark } from "../src/workspace/outline.js"
-  import type { State, Operation, Mutation, Saved, Table } from "../src/workspace/protocol.js"
+  import {syntax,nativeIssue,referenceNative,declaredParameters} from "../src/workspace/native-language.js"
+  import type { Action,Issue as NativeIssue } from "../src/language/index.js"
+  import type { Fields } from "../src/model.js"
+  import type { State, Operation, Mutation, Saved, Table, Interaction, InputSpec } from "../src/workspace/protocol.js"
   import {draft,edit,snapshot,current,dirty,normalized,acknowledge,Debounce,type Draft,type Edit} from "../src/workspace/drafts.js"
   import {locate,reference,syntaxIssues} from "../src/workspace/language.js"
   import type Editor from "./Editor.svelte"
   import type { Diagnostic } from "../src/model.js"
   import type {Session} from "./editor.js"
 
-  type Management="create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
+  type Management="native"|"create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
+  let aliases=$state<string[]>([])
+  let values=$state<Record<string,string>>({})
+  let selected=$state(-1),resultJob=$state(""),probing=$state(false)
+  let report=$state(""),sampleAlias=$state(""),sampleIndex=$state(1)
+  let moduleId=$state(""),moduleLine=$state(1)
   let starter:Draft|undefined
   let drafts=$state<Draft[]>([]), editing=$state(false), paused=$state(false), split=$state(50)
   let maximized=$state<""|"editor"|"preview">(""), editor=$state.raw<Editor>()
@@ -32,21 +40,35 @@
   let position=$state(0), total=$state(0)
   let pending:ReturnType<Client["start"]>|undefined
   let cancelling=$state(false)
-  let menu=$state<"picker"|"help"|"sources"|"reference"|"manage"|"library">(), dialog=$state.raw<HTMLDialogElement>()
+  let menu=$state<"picker"|"help"|"sources"|"reference"|"manage"|"library"|"params"|"probe"|"module">(), dialog=$state.raw<HTMLDialogElement>()
   let query=$state(""), cursor=$state(0), finding=$state(false), text=$state(""), match=$state(-1)
   let input=$state.raw<HTMLInputElement>(), searchBox=$state.raw<HTMLInputElement>(), main=$state.raw<HTMLElement>()
   const bookmarks=new Map<string,Bookmark>()
   const client=new Client(expired)
   const hits=$derived(outline?.matches(text) ?? [])
-  const menuItems=$derived((menu==="picker" ? drafts.map(({name},index)=>({name,index,action:undefined}))
-    : actions.map((action,index)=>({index,action,name:commands[action][1]})))
-    .filter(item=>item.name.toLowerCase().includes(query.trim().toLowerCase())))
-
   const activeDraft=$derived(drafts[entry])
   const stale=$derived(outline && (activeDraft.valid!==activeDraft.version || activeDraft.generation!==workspace?.generation))
-  const title=$derived(menu==="manage"?commands[operation][1]:menu==="help"?"Commands":menu==="sources"?"Sources":
+  const native=$derived(activeDraft?.format==="reorg")
+  const info=$derived(outline?.table.native)
+  const params=$derived(native && (stale || !info)?declaredParameters(normalized(activeDraft.text)):
+    info?.inputs.filter(x=>!x.state)??[])
+  const reserved=new Set([...Object.values(commands).map(c=>c[0]),"i","Enter","Tab"])
+  function conflict(action:Action) {
+    return action.conflict || action.key && (reserved.has(action.key) || /^(Ctrl|Alt|Meta)\+/.test(action.key))?"menu only":""
+  }
+  const offered=$derived(info?.menus[outline?.rows[selected]?.[4]?.menu??info.root]??[])
+  const interactive=$derived(native && !busy && !stale && !!resultJob && !!info)
+  const menuItems=$derived.by(()=>{
+    const items:{name:string,index:number,action?:Command,transition?:Action}[]=menu==="picker" ?
+      drafts.map(({name},index)=>({name,index})) : actions.filter(a=>native ||
+        !["parameters","evaluate","definition"].includes(a)).map((action,index)=>({index,action,name:commands[action][1]}))
+    if(menu==="help") for(const transition of offered)
+      items.push({name:transition.label,index:items.length,transition})
+    return items.filter(item=>item.name.toLowerCase().includes(query.trim().toLowerCase()))
+  })
+  const title=$derived(menu==="params"?"Template parameters":menu==="probe"?"Evaluate expression":menu==="module"?moduleId+" · read only":menu==="manage"?commands[operation][1]:menu==="help"?"Commands":menu==="sources"?"Sources":
     menu==="reference"?"Template language":"Templates")
-  const management:Management[]=["create","duplicate","saveAs","rename","revert","delete"]
+  const management:Management[]=["native","create","duplicate","saveAs","rename","revert","delete"]
 
   function expired(){
     remember()
@@ -78,8 +100,10 @@
       window.removeEventListener("keydown",capture,true)
     }
   })
-  function fresh(name:string,copy?:string) {
+  function fresh(name:string,copy?:string,reorg=false) {
     const source=workspace?.sources[0]
+    if(reorg) return draft({id:crypto.randomUUID(),name,format:"reorg",revision:"",
+      text:copy??"(view untitled\n  (from ["+aliases.map(a=>JSON.stringify(a)).join(" ")+"])\n  (format (text meta.id)))\n"})
     const text=copy??JSON.stringify({version:1,id:"template",from:source?[source.alias]:[],root:{
       id:"rows",format:["call","text@1",["get","meta","id"]]
     }},null,2)+"\n"
@@ -132,15 +156,16 @@
   function change(edits:Edit[],composing:boolean){
     supersede()
     edit(activeDraft,edits)
-    error=notice=""
+    error=notice=resultJob=""
     if(!composing) schedule()
   }
   function display(result:Table){
     saved=bookmarks.get(activeDraft.id)
     outline=new Outline(result,saved)
+    selected=outline.selected
     if(saved && !outline.restored && result.rows.length) notice="Previous selection unavailable"
   }
-  async function load(kind:Operation, previousError="",save=false) {
+  async function load(kind:Operation, previousError="",save=false,interaction?:Interaction) {
     if(!workspace || busy==="reload") return
     supersede()
     const generation=workspace.generation
@@ -149,10 +174,12 @@
     notice=""
     if(kind==="view"){
       if(!generation){error="Load sources before running a template.";return}
-      const issues=syntaxIssues(normalized(d.text))
+      const issues=syntax(normalized(d.text),native,syntaxIssues)
       if(issues.length){d.issues=issues;error=previousError||issues[0].message;return}
     }
-    const active=pending=client.start(kind,generation,kind==="view"?captured:undefined)
+    if(!interaction && kind==="view") resultJob=""
+    probing=!!interaction
+    const active=pending=client.start(kind,generation,kind==="view" && !interaction?captured:undefined,interaction)
     busy=kind
     try {
       const result=await active.done
@@ -170,10 +197,22 @@
       }
       if(!result){notice="Projection cancelled";return}
       if(!current(activeDraft,captured) || workspace.generation!==generation) return
+      if(interaction && selected!==interaction.row) return
+      if(result.probe!==undefined){
+        report=result.probe
+        void show("probe")
+        return
+      }
+      const ticket=await active.job
+      if(active!==pending || cancelling) return
+      resultJob=ticket.job
       remember()
       const treeFocused=document.activeElement?.getAttribute("role")==="tree"
       lastGood.delete(d.id)
-      d.issues=locate(normalized(d.text),result.diagnostics??[],"warning",workspace)
+      if(result.native) {
+        d.config=result.native.inputs.length?result.native.config:undefined
+        d.issues=result.native.issues.map(issue=>({...nativeIssue(issue,normalized(d.text),workspace?.libraries),severity:"warning"}))
+      } else d.issues=locate(normalized(d.text),result.diagnostics??[],"warning",workspace)
       d.valid=captured.version
       d.generation=generation
       display(result)
@@ -189,6 +228,12 @@
         return await load("view",message(e))
       }
       error=message(e)
+      if(interaction && "cursor" in interaction) {report=error; void show("probe")}
+      if(kind==="view" && e instanceof Error && "issue" in e && e.issue){
+        const issue=nativeIssue(e.issue as NativeIssue,normalized(d.text),workspace.libraries)
+        d.issues=[issue]
+        error=issue.message
+      }
       if(kind==="view" && e instanceof Error && "diagnostic" in e && e.diagnostic)
         d.issues=locate(normalized(d.text),[e.diagnostic as Diagnostic],"error",workspace)
     } finally {
@@ -233,6 +278,7 @@
     // Park a table only for a draft that cannot reproduce it on demand.
     if(stale && outline) lastGood.set(activeDraft.id,outline.table)
     entry=index
+    resultJob=""
     outline=undefined
     finding=false
     error=notice=""
@@ -290,7 +336,8 @@
     if(activeDraft.writing) return
     operation=action
     problem=""
-    name=action==="rename"?activeDraft.name:action==="create"?"":activeDraft.name+" copy"
+    aliases=workspace?.sources.map(s=>s.alias)??[]
+    name=action==="rename"?activeDraft.name:action==="create" || action==="native"?"":activeDraft.name+" copy"
     void show("manage")
   }
   async function confirm(e:SubmitEvent){
@@ -303,12 +350,13 @@
       problem="Choose a unique, non-empty template name."
       return
     }
-    if(action==="duplicate" || action==="create" || action==="saveAs"){
+    if(action==="duplicate" || action==="create" || action==="native" || action==="saveAs"){
       if(!EditorComponent && !await ensureEditor()){dismiss();return}
       dismiss()
       editing=true
       maximized=""
-      drafts.push(fresh(next,action==="create"?undefined:d.text))
+      const create=action==="native" || action==="create"
+      drafts.push(fresh(next,create?undefined:d.text,create?action==="native":native))
       choose(drafts.length-1,action==="saveAs")
     } else if(!d.revision){
       dismiss()
@@ -330,6 +378,8 @@
     if(!dialog) return
     if(!dialog.open) dialog.showModal()
     if(which==="manage") input?.select()
+    else if(which==="params") dialog.querySelector<HTMLElement>("input,select")?.focus()
+    else if(which==="module") dialog.querySelector(".line-active")?.scrollIntoView({block:"center"})
     else if(which!=="sources") input?.focus()
     scrollChoice()
   }
@@ -342,7 +392,8 @@
     const item=menuItems[i]
     if(!item) return
     dismiss()
-    if(item.action) dispatch(item.action)
+    if(item.transition) activate(item.transition)
+    else if(item.action) dispatch(item.action)
     else choose(item.index)
   }
   function scrollChoice(){
@@ -366,8 +417,63 @@
     } else match=(match+(back?-1:1)+hits.length)%hits.length
     tree?.jump(hits[match])
   }
+  function openModule(id:string,line:number) {
+    moduleId=id
+    moduleLine=line
+    void show("module")
+  }
+  function selection(){
+    return {base:resultJob,row:selected,key:outline?.rows[selected]?.[0]??""}
+  }
+  function activate(action:Action) {
+    if(!interactive || !action.enabled) {notice=stale?"Stale preview":"Command unavailable";return}
+    void load("view","",false,{...selection(),command:action.command})
+  }
+  function bound(e:KeyboardEvent) {
+    if(e.isComposing || e.defaultPrevented || menu || finding || !interactive || e.metaKey || e.altKey || e.ctrlKey) return
+    const key=e.key===" "?"Space":e.shiftKey && e.key.length>1?"Shift+"+e.key:e.key
+    const action=offered.find(a=>a.key===key && !conflict(a))
+    if(action) {e.preventDefault();activate(action)}
+  }
+  function evaluate(){
+    if(!editor || !interactive){notice="Run a valid Reorg preview before evaluating.";return}
+    if(menu) dismiss()
+    void load("view","",false,{...selection(),...editor.selection(),
+      sample:sampleAlias?{alias:sampleAlias,index:sampleIndex-1}:undefined})
+  }
+  function parameters(){
+    problem=""
+    const supplied=activeDraft.config?.params??{}
+    values=Object.fromEntries(params.map(p=>[p.name,Object.hasOwn(supplied,p.name)?JSON.stringify(supplied[p.name]):""]))
+    void show("params")
+  }
+  function value(p:InputSpec){
+    const v=info?.values[p.name]
+    return v===undefined?"Missing":JSON.stringify(v)
+  }
+  function applyParameters(e:SubmitEvent,reset=false){
+    e.preventDefault()
+    const changed:Fields=Object.create(null)
+    if(!reset) for(const p of params){
+      const s=values[p.name]?.trim()
+      if(!s) continue
+      try {
+        const plain=["String","Date","Time"].includes(p.type) && !s.startsWith('"') && !(s==="null" && p.nullable)
+        const v=plain?s:JSON.parse(s)
+        if (!(v===null && p.nullable) &&
+          (["String","Date","Time"].includes(p.type)?typeof v!=="string":p.type==="Bool"?typeof v!=="boolean":
+            p.type==="Int"?!Number.isSafeInteger(v):p.type==="Number"?!Number.isFinite(v):
+            !Array.isArray(v) || v.some(x=>typeof x!=="string"))) throw new Error()
+        changed[p.name]=v
+      } catch {problem="Expected "+p.type+" as a JSON value for "+p.name;return}
+    }
+    dismiss()
+    activeDraft.config={params:changed}
+    activeDraft.valid=-1
+    void load("view")
+  }
   async function dispatch(action:Command){
-    if(!EditorComponent && ["edit","editor","preview","complete","replace","problem","prior","focusEditor"].includes(action))
+    if(!EditorComponent && ["edit","editor","preview","complete","replace","problem","prior","focusEditor","definition","evaluate"].includes(action))
       if(!await ensureEditor()) return
     if(!workspace) return
     const n=drafts.length
@@ -408,7 +514,17 @@
         maximized=""
         void tick().then(()=>editor?.navigate(action==="prior"?-1:1))
         break
-      case "create":case "duplicate":case "delete":case "rename":case "revert":case "saveAs":
+      case "parameters":parameters();break
+      case "evaluate":case "definition":
+        editing=true
+        maximized=""
+        sampleAlias=""
+        sampleIndex=1
+        await tick()
+        if(action==="evaluate") evaluate()
+        else editor?.definition()
+        break
+      case "native":case "create":case "duplicate":case "delete":case "rename":case "revert":case "saveAs":
         if(action!=="revert" || activeDraft.revision) manage(action)
         break
       case "copy":
@@ -504,6 +620,7 @@
       {editing?"Work":"Edit"} <kbd>F2</kbd>
     </button>
     <span class="grow"></span>
+    {#if native && (params.length || info?.inputs.length || activeDraft.config)}<button onclick={parameters}>Parameters</button>{/if}
     {@render tool("find","find")}
     {@render tool("collapse","collapse")}{@render tool("expand","expand")}
     <span class="divider"></span>
@@ -557,13 +674,14 @@
             {activeDraft.writing?"Saving…":dirty(activeDraft)?"Save •":"Save"}
           </button>
           <button onclick={()=>dispatch("library")}>Manage</button>
+          {#if native}<button onclick={()=>dispatch("evaluate")} disabled={!interactive}>Evaluate</button>{/if}
           <span class="grow"></span>
-          <button onclick={()=>dispatch("replace")} title="Find and replace (Ctrl+F)" aria-label="Search and replace JSON"><Icon name="find"/></button>
+          <button onclick={()=>dispatch("replace")} title="Find and replace (Ctrl+F)" aria-label={native?"Search and replace Reorg":"Search and replace JSON"}><Icon name="find"/></button>
           <button onclick={()=>dispatch("reference")}>Reference</button>
           <button onclick={()=>dispatch("editor")} title={commands.editor[1]} aria-label={commands.editor[1]}>{maximized?"Restore":"⤢"}</button>
         </div>
         {#key activeDraft.id+":"+activeDraft.reset}
-          <EditorComponent draft={activeDraft} language={workspace} {sessions} {change} composed={schedule} bind:this={editor}/>
+          <EditorComponent draft={activeDraft} language={workspace} {openModule} {sessions} {change} composed={schedule} bind:this={editor}/>
         {/key}
       </section>
       {#if !maximized}
@@ -589,7 +707,12 @@
     {#if outline}
       {#key outline}
         <Tree model={outline} label={activeDraft.name} bookmark={saved} {dispatch} bind:this={tree}
-          status={(i,n)=>{position=i;total=n}}/>
+          {bound} {activate} enabled={interactive}
+          status={(i,n)=>{
+            if(probing && busy==="view" && selected!==outline?.selected) supersede()
+            selected=outline?.selected??-1
+            position=i;total=n
+          }}/>
       {/key}
     {:else if !busy}
       <p class="blank">Choose a template with <kbd>t</kbd> or reload sources with <kbd>r</kbd>.</p>
@@ -598,6 +721,7 @@
   </main>
   <footer>
     <span class="optional">{workspace.name}</span>
+    {#if editing}<span>{native?".reorg":"JSON"}</span>{/if}
     {#if stale && (!editing || maximized==="editor")}<strong class="stale">Stale preview</strong>{/if}
     {#if outline}
       <span>{outline.table.occurrences.toLocaleString()} occurrences</span>
@@ -615,7 +739,41 @@
       <strong>{title}</strong>
       <button disabled={committing} aria-label="Close" onclick={dismiss}><Icon name="close"/></button>
     </div>
-    {#if menu==="sources"}
+    {#if menu==="params"}
+      <form class="manage choices" onsubmit={applyParameters}>
+        <p>Use plain text for dates, times and strings. Enter lists as JSON arrays. Clear a field to use its default.</p>
+        {#each params as p}
+          <label>{p.name} · {p.type}{p.nullable?" or null":""}
+            <input aria-label={p.name} placeholder={value(p)} bind:value={values[p.name]}/>
+          </label>
+        {/each}
+        {#if info?.config.state && Object.keys(info.config.state).length}
+          <strong>Current state</strong>
+          <pre>{JSON.stringify(info.config.state,null,2)}</pre>
+        {/if}
+        {#if problem}<p role="alert">{problem}</p>{/if}
+        <div class="line"><button type="button" onclick={()=>{values={};activeDraft.config=undefined;activeDraft.valid=-1;dismiss();void load("view")}}>Reset defaults</button>
+          <button class="primary">Apply</button></div>
+      </form>
+    {:else if menu==="module"}
+      <div class="choices module">
+        {#each (workspace.libraries?.[moduleId]?.text??"").split(/\r\n?|\n/) as line,i}
+          <pre class={{"line-active":i+1===moduleLine}}>{i+1}  {line}</pre>
+        {/each}
+      </div>
+    {:else if menu==="probe"}
+      <div class="choices probe">
+        <pre>{report}</pre>
+        <div class="line">
+          <select aria-label="Probe source" bind:value={sampleAlias}>
+            <option value="">Selected occurrence</option>
+            {#each workspace.sources as s}<option value={s.alias}>{s.alias} ({s.count})</option>{/each}
+          </select>
+          {#if sampleAlias}<input aria-label="Record number" type="number" min="1" bind:value={sampleIndex}/>{/if}
+          <button onclick={evaluate}>Evaluate</button>
+        </div>
+      </div>
+    {:else if menu==="sources"}
       <div class="choices">
         {#each workspace.sources as source}
           <div class="source"><b>{source.alias}</b><span>{source.adapter}</span>
@@ -639,6 +797,13 @@
             {dirty(activeDraft)?"Unsaved edits will be lost.":""} This cannot be undone.</p>
         {:else}
           <label>Template name<input bind:this={input} bind:value={name} maxlength="120" required/></label>
+          {#if operation==="native"}
+            <fieldset><legend>Sources</legend>
+            {#each workspace.sources as s}
+              <label><input type="checkbox" bind:group={aliases} value={s.alias}/> {s.alias}</label>
+            {/each}
+            </fieldset>
+          {/if}
         {/if}
         {#if problem}<p role="alert">{problem}</p>{/if}
         <div class="line"><span class="grow"></span>
@@ -648,6 +813,19 @@
     {:else if menu==="reference"}
       <input bind:this={input} aria-label="Search reference" placeholder="Search properties, functions and fields…" bind:value={query}/>
       <div class="choices" role="region" aria-label="Language reference">
+        {#if native}
+          <p>Start with <code>(view tasks (from ["source"]) (format .title))</code>. Use Ctrl+Space for suggestions, F4 to visit a problem and Evaluate to inspect an expression at the cursor.</p>
+          <dl>
+            {#each [...referenceNative().values()] as h}
+              {#if (h.detail+" "+h.info).toLowerCase().includes(query.toLowerCase())}
+                <dt>{h.detail}</dt><dd>{h.info}</dd>
+              {/if}
+            {/each}
+          </dl>
+          {#each Object.entries(workspace.libraries??{}) as [id,lib]}
+            <button onclick={()=>openModule(id,1)}>{id} · {lib.revision.slice(0,10)}</button>
+          {/each}
+        {:else}
         <p>Start with <code>version</code>, <code>id</code>, <code>from</code> and <code>root</code>.
           Steps run in order, then grouping or drilling, aggregation and independent children or sorted leaves.
           Use Ctrl+Space inside JSON strings for suggestions. F4 visits problems.</p>
@@ -664,6 +842,7 @@
             {/if}
           {/each}
         </dl>
+        {/if}
       </div>
     {:else if menu}
       <input bind:this={input} aria-label={menu==="picker"?"Search templates":"Search commands"} placeholder="Type to filter…"
@@ -672,10 +851,14 @@
       <div class="choices" id="choices" role="listbox" aria-label="Choices">
         {#each menuItems as item,i}
           <button id={"choice-"+i} role="option" aria-selected={cursor===i} tabindex="-1"
+            aria-disabled={item.transition?(!interactive || !item.transition.enabled):undefined}
             class={{current:cursor===i}} onclick={()=>accept(i)}>
-            {item.name}{!item.action && dirty(drafts[item.index])?" •":""}
+            {item.name}{menu==="picker" && dirty(drafts[item.index])?" •":""}
+            {#if item.transition}
+              <kbd>{!interactive?"Run preview":!item.transition.enabled?"Condition unmet":conflict(item.transition) || item.transition.key || "Action"}</kbd>
+            {/if}
             {#if item.action}{#if commands[item.action][0]}<kbd>{commands[item.action][0]}</kbd>{/if}
-            {:else if item.index===entry}<Icon name="check"/>{/if}
+            {:else if menu==="picker" && item.index===entry}<Icon name="check"/>{/if}
           </button>
         {:else}<p>No matches</p>{/each}
       </div>

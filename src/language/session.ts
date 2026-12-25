@@ -40,11 +40,11 @@ function root(program:Compilation) {
   const doc=program.document
   return {doc,span:doc.forms[0]}
 }
-function schema(p:Compilation) {
+export function schema(p:Compilation) {
   return JSON.stringify(p.resolver.definitions.filter(d=>d.state).map(d=>[d.slot.name,d.param]))
 }
 // Parameter and state values are scalars or vectors of strings.
-function unchanged(previous:Fields,patch:Fields) {
+export function unchanged(previous:Fields,patch:Fields) {
   return Object.entries(patch).every(([k,v])=>{
     const old=previous[k]
     return Object.hasOwn(previous,k) && (v===old || Array.isArray(v) && Array.isArray(old) &&
@@ -165,29 +165,9 @@ export class ReorgSession {
     const {machine,target}=this.context()
     const route=this.selection?.route??[program.template.root.id]
     const row=this.selection?.row
-    const result:Action[]=[],seen=new Set<string>()
-    const enabled=new Map<Command,boolean>()
-    const add=(id:string,info:Pick<Action,"scope"|"key"|"conflict"|"node">,label?:string)=>{
-      machine.b.work()
-      const cmd=program.resolver.commands.get(id)!
-      if (!enabled.has(cmd)) enabled.set(cmd,machine.enabled(cmd,target))
-      const action=Object.freeze({command:id,label:label??cmd.label,enabled:enabled.get(cmd)!,...info})
-      this.actionsForFocus.set(action,cmd)
-      result.push(action)
-    }
-    for (let i=route.length-1;i>=0;i--) {
-      const node=route[i]
-      for (const {key,headingOnly,command} of program.bindings.get(node)??[]) {
-        if (headingOnly && (!row || row.kind==="leaf" || node!==row.node)) continue
-        const conflict=seen.has(key)?"shadowed":this.reserved.has(key)?"reserved":undefined
-        seen.add(key)
-        add(command,{key,scope:headingOnly?"heading":"route",node,...(conflict && {conflict})})
-      }
-    }
-    if (row?.presentation) for (const r of runs(row.presentation)) {
-      if (r.command) add(r.command,{scope:"inline"},r.text)
-    }
-    return result
+    const actions=menuFor(program,machine.b,route,row,this.reserved,cmd=>machine.enabled(cmd,target))
+    for(const action of actions) this.actionsForFocus.set(action,program.resolver.commands.get(action.command)!)
+    return actions
   }
   /** Evaluate all writes against one old frame. Nothing is published here. */
   prepare(action:Action):Candidate {
@@ -197,11 +177,8 @@ export class ReorgSession {
     const pending=this.pending
     const {machine,target}=this.context()
     try {
-      const {state,params}=machine.propose(cmd,target)
-      const sameParams=unchanged(old.view.params,params)
-      const options={...old.options,params:{...old.options.params,...params},
-        state:sameParams?{...old.view.state,...state}:state}
-      const next=sameParams && unchanged(old.view.state,state) ? old :
+      const options=transition(machine,cmd,target,old.options)
+      const next=options===old.options ? old :
         preview(old.view.entry,++this.revision,old.program,old.sources,options)
       machine.b.poll()
       const candidate=Object.freeze({view:next.view})
@@ -226,4 +203,38 @@ export class ReorgSession {
     if (!action) blame(root(this.entry().program),"BINDING","No active shortcut "+key)
     return this.dispatch(action)
   }
+}
+
+/** Resolve the logical route identically for headless and compact worker results. */
+export function menuFor(program:Compilation,budget:Budget,route:string[],row:Row|undefined,
+  reserved:Set<string>,available:(cmd:Command)=>boolean):Action[] {
+  const result:Action[]=[],seen=new Set<string>()
+  const enabled=new Map<Command,boolean>()
+  const add=(id:string,info:Pick<Action,"scope"|"key"|"conflict"|"node">,label?:string)=>{
+    budget.work()
+    const cmd=program.resolver.commands.get(id)!
+    if (!enabled.has(cmd)) enabled.set(cmd,available(cmd))
+    const action=Object.freeze({command:id,label:label??cmd.label,enabled:enabled.get(cmd)!,...info})
+    result.push(action)
+  }
+  for (let i=route.length-1;i>=0;i--) {
+    const node=route[i]
+    for (const {key,headingOnly,command} of program.bindings.get(node)??[]) {
+      if (headingOnly && (!row || row.kind==="leaf" || node!==row.node)) continue
+      const conflict=seen.has(key)?"shadowed":reserved.has(key)?"reserved":undefined
+      seen.add(key)
+      add(command,{key,scope:headingOnly?"heading":"route",node,...(conflict && {conflict})})
+    }
+  }
+  if (row?.presentation) for (const r of runs(row.presentation)) {
+    if (r.command) add(r.command,{scope:"inline"},r.text)
+  }
+  return result
+}
+
+export function transition(machine:Machine,cmd:Command,target:Value,options:RunOptions):RunOptions {
+  const {state,params}=machine.propose(cmd,target)
+  const sameParams=unchanged(machine.params,params)
+  if (sameParams && unchanged(machine.state,state)) return options
+  return {...options,params:{...options.params,...params},state:sameParams?{...machine.state,...state}:state}
 }

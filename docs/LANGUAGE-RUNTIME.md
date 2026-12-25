@@ -2,7 +2,7 @@
 
 For Stage 3D.3 see [presentation, sections and commands](LANGUAGE-PRESENTATION.md). The scope and counts below describe Stage 3D.2.
 
-The [edition 1 specification](LANGUAGE-SPEC.md) describes the whole language. This increment stops after [gate 2](LANGUAGE-DESIGN.md#2-pure-functions-typed-collections-and-source-selection). JSON v1 and native views share a planner and a recursive projection traversal. The Firefox workspace still accepts JSON only.
+The [edition 1 specification](LANGUAGE-SPEC.md) describes the whole language. This increment stops after [gate 2](LANGUAGE-DESIGN.md#2-pure-functions-typed-collections-and-source-selection). JSON v1 and native views share a planner and a recursive projection traversal. For the integrated Firefox application see [Stage 3D.4](NATIVE-WORKSPACE.md).
 
 ## Run against a retained batch
 

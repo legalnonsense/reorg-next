@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto"
+import { fileURLToPath } from "node:url"
 import { constants } from "node:fs"
 import { open, realpath, stat } from "node:fs/promises"
 import { resolve, dirname, basename } from "node:path"
 import { requireInput } from "./problem.js"
 import { Store } from "./store.js"
 import { parseDocument } from "../index.js"
+import type { Language, Format } from "./protocol.js"
 import type { Settings } from "../org/index.js"
 
 export type Pin = { path: string, canonical: string }
@@ -11,7 +14,7 @@ export type Inputs = {
   org: { alias: string, file: Pin, settings?: Settings, key?: string }[]
   snapshots: Pin[]
 }
-export type Library = {
+export type Library = Pick<Language,"libraries"|"today"> & {
   name: string, inputs: Inputs, templates: Store["entries"], store:Store
 }
 
@@ -34,7 +37,7 @@ export async function checked(file: Pin) {
   return file.canonical
 }
 
-export async function readText(file: Pin, limit: number) {
+export async function readText(file: Pin, limit: number, preserveBOM=false) {
   const handle = await open(await checked(file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const before = await handle.stat({bigint:true})
@@ -48,7 +51,7 @@ export async function readText(file: Pin, limit: number) {
     }
     const after = await handle.stat({bigint:true})
     requireInput(before.ctimeNs === after.ctimeNs && before.size === after.size, "File changed while reading")
-    return new TextDecoder("utf-8",{fatal:true}).decode(bytes)
+    return new TextDecoder("utf-8",{fatal:true,ignoreBOM:preserveBOM}).decode(bytes)
   } finally { await handle.close() }
 }
 
@@ -79,8 +82,28 @@ export async function library(path: string): Promise<Library> {
     requireInput(object(spec) && typeof spec.name === "string" && spec.name.trim())
     const source=await pin(base,spec.file)
     outside(source)
-    entries.push({name:spec.name, text:await readText(source,1<<20)})
+    const format=spec.format??(source.path.endsWith(".reorg")?"reorg":"json")
+    requireInput(format==="json" || format==="reorg","Unknown template format")
+    entries.push({name:spec.name, format:format as Format,text:await readText(source,1<<20,format==="reorg")})
   }
+  // Pin approved library bytes at launch. Reconnecting a projection worker
+  // must never cause it to open a path, or implicitly change a dependency.
+  const extra=config.libraries??{}
+  requireInput(object(extra),"Expected a library map")
+  const libraries:NonNullable<Language["libraries"]>=Object.create(null)
+  let remaining=4<<20
+  const bundled=(path:string)=>fileURLToPath(new URL("../../"+path,import.meta.url))
+  for(const [id,path] of Object.entries({org:bundled("libraries/org.reorg"),
+    "studio-tools":bundled("examples/proposed/studio-tools.reorg"),...extra})){
+    requireInput(/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(id),"Invalid library alias")
+    const source=await pin(base,path)
+    outside(source)
+    const text=await readText(source,Math.min(1<<20,remaining),true)
+    remaining-=Buffer.byteLength(text)
+    libraries[id]={text,revision:createHash("sha256").update(text).digest("hex")}
+  }
+  const today=config.today??new Intl.DateTimeFormat("sv-SE").format(new Date())
+  requireInput(typeof today==="string" && /^\d{4}-\d{2}-\d{2}$/.test(today),"Invalid host date")
   const store=new Store(dir,entries)
-  return {name:config.name, inputs, templates:store.entries, store}
+  return {name:config.name, libraries,today,inputs, templates:store.entries, store}
 }

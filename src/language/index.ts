@@ -1,8 +1,8 @@
 import { traverse, ProjectionError } from "../index.js"
 import { compiler, type Compile } from "../expressions.js"
-import { own, shape, isIndex } from "../data.js"
+import { own, shape, isIndex, RetainedInputs } from "../data.js"
 import { plan, type Plan } from "../plan.js"
-import { Machine } from "./interpreter.js"
+import { Machine, type Watch } from "./interpreter.js"
 import { Resolver, later, reserved, type Native, validate, displayType, shortcut, type Shortcut } from "./resolve.js"
 import { Budget, LanguageError, blame, type Libraries, type RunOptions } from "./runtime.js"
 import { styles, constructors } from "./display.js"
@@ -489,7 +489,7 @@ export function projectReorg(sources:unknown,input:string|Compilation,options:Ru
   return evaluate(sources,input,options).result
 }
 
-export function evaluate(sources:unknown,input:string|Compilation,options:RunOptions) {
+export function evaluate(sources:unknown,input:string|Compilation,options:RunOptions,watch?:Watch) {
   if (typeof input==="string" && options.cancelled?.())
     blame({doc:{text:input,lines:[0],diagnostics:[],tokens:[],forms:[]},span:{from:0,to:0}},
       "CANCELLED","Projection cancelled","Run again when ready.")
@@ -513,13 +513,15 @@ export function evaluate(sources:unknown,input:string|Compilation,options:RunOpt
       budget.charge("sourceBytes",usage.sourceBytes)
       function count(n:Node) { budget.charge("nodes",1); n.children?.forEach(count) }
       count(program.template.root)
-      const inputs=shape(sources,{path:["sources"]})
-      const machine=new Machine(budget,new WeakMap())
+      const retained=sources instanceof RetainedInputs?sources:undefined
+      const inputs=retained?.sources??shape(sources,{path:["sources"]})
+      const machine=new Machine(budget,retained?.locations??new WeakMap())
+      machine.watch=watch
       machine.initialize(resolver,inputs)
       budget.poll()
       const compiled=prepare(program,inputs,machine)
       budget.poll()
-      const result=traverse(inputs,compiled,machine.locations,{maxRows,maxDepth,cancelled:options.cancelled},budget)
+      const result=traverse(inputs,compiled,machine.locations,{maxRows,maxDepth,cancelled:options.cancelled},budget,retained)
       const warnings=result.warnings.map(w=>diagnostic(program,w))
       for (const hint of resolver.hints) warnings.push(issue(doc,hint.span,"HINT",
         "Headless host ignores "+doc.text.slice(hint.span.from,hint.span.to),"Use explicit reload."))

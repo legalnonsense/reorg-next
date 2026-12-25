@@ -4,15 +4,17 @@
   import {setDiagnostics} from "@codemirror/lint"
   import {openSearchPanel} from "@codemirror/search"
   import {startCompletion} from "@codemirror/autocomplete"
+  import type {nativeHints} from "../src/workspace/native-language.js"
   import {editor,type Session} from "./editor.js"
   import {normalized,type Draft,type Edit} from "../src/workspace/drafts.js"
   import type {Language} from "../src/workspace/protocol.js"
   import type {Issue} from "../src/workspace/language.js"
 
-  let {draft,language,sessions,change,composed}:{
+  let {draft,language,sessions,change,composed,openModule}:{
     draft:Draft,language:Language,sessions:Map<string,Session>,
-    change:(edits:Edit[],composing:boolean)=>void,composed:()=>void
+    change:(edits:Edit[],composing:boolean)=>void,composed:()=>void,openModule:(id:string,line:number)=>void
   }=$props()
+  let hint=$state.raw<ReturnType<typeof nativeHints>>()
   let host:HTMLDivElement
   let view=$state.raw<EditorView>()
   let problem=$state(-1), expanded=$state(true)
@@ -25,7 +27,7 @@
     const {id:key,reset}=draft
     const session=sessions.get(key)
     const previous=session?.reset===reset?session:undefined
-    const cm=view=editor(host,normalized(draft.text),previous,()=>language,change)
+    const cm=view=editor(host,normalized(draft.text),previous,()=>language,change,draft.format==="reorg",h=>hint=h)
     // The scroller may be detached by the time Svelte runs cleanup.
     scroll=previous?.scroll
     cm.scrollDOM.addEventListener("scroll",remember)
@@ -53,6 +55,21 @@
       from:i.from,to:i.to,message:i.code+" · "+i.message,severity:i.severity
     }))))
   })
+  export function selection(){
+    const range=view?.state.selection.main
+    return {cursor:range?.from??0,end:range?.to??0}
+  }
+  export function definition(){
+    const d=hint?.definition??hint?.signature
+    if(!view || d?.definition===undefined) return
+    if(d.module) {
+      const source=language.libraries?.[d.module]?.text??""
+      openModule(d.module,source.slice(0,d.definition).split(/\r\n?|\n/).length)
+    } else {
+      view.dispatch({selection:{anchor:d.definition},scrollIntoView:true})
+      view.focus()
+    }
+  }
   export function focus(){view?.focus()}
   export function search(){if(view) openSearchPanel(view)}
   export function complete(){if(view){view.focus();startCompletion(view)}}
@@ -60,7 +77,8 @@
     if(!view || !draft.issues.length) return
     problem=index
     expanded=true
-    const {from,to}=draft.issues[index]
+    const {from,to,module,line}=draft.issues[index]
+    if(module) openModule(module,line??1)
     view.dispatch({selection:{anchor:from,head:to},effects:EditorView.scrollIntoView(from,{y:"center"})})
     view.focus()
     void tick().then(()=>host?.parentElement?.querySelector(".problem.active")?.scrollIntoView({block:"nearest"}))
@@ -70,6 +88,7 @@
     if(n) select(problem<0?(direction===1?0:n-1):(problem+direction+n)%n)
   }
   function location(issue:Issue) {
+    if(issue.module) return issue.module+":"+issue.line
     if(!view) return ""
     const line=view.state.doc.lineAt(issue.from)
     return line.number+":"+(issue.from-line.from+1)
@@ -77,6 +96,17 @@
 </script>
 
 <div class="code" bind:this={host}></div>
+{#if draft.format==="reorg"}
+  <div class="signature" aria-label="Signature help">
+    {#if hint?.signature}
+      <code>{hint.signature.detail}</code>
+      {#if hint.signature.args?.[hint.argument]}<b>{hint.signature.args[hint.argument]}</b>{/if}
+      {#if hint.signature.info!==hint.signature.detail}<span>{hint.signature.info}</span>{/if}
+    {:else}
+      <span>Reorg · Ctrl+Space to complete · F8 for commands</span>
+    {/if}
+  </div>
+{/if}
 <section class="problems" aria-label="Template problems">
   <button class="problems-bar" aria-expanded={expanded} onclick={()=>expanded=!expanded}>
     {expanded?"▾":"▸"} Problems ({draft.issues.length})

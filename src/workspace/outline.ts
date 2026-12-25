@@ -1,3 +1,4 @@
+import type { Heights } from "./heights.js"
 import type { Table, Row } from "./protocol.js"
 
 export type Bookmark = {
@@ -58,11 +59,13 @@ export class Outline {
     }
     return keys
   }
-  bookmark(top:number,left:number,height:number,size:number):Bookmark {
-    const at=this.rank[this.selected]*size
-    const first=this.visible[Math.floor(top/size)] ?? this.visible[0] ?? -1
+  bookmark(top:number,left:number,height:number,size:number,heights?:Heights):Bookmark {
+    const rank=this.rank[this.selected]
+    const at=heights?.top(rank)??rank*size
+    const index=heights?.at(top)??Math.floor(top/size)
+    const first=this.visible[index] ?? this.visible[0] ?? -1
     return {closed:new Set(this.closed), selection:this.candidates(this.selected),anchor:this.candidates(first),
-      offset:top%size,left,inView:at+size>top && at<top+height}
+      offset:top-(heights?.top(index)??index*size),left,inView:(heights?.top(rank+1)??at+size)>top && at<top+height}
   }
   parent(i:number){ return this.rows[i][1] }
   branch(i:number){ return i>=0 && this.rows[i][2]>i+1 }

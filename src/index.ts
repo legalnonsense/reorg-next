@@ -3,7 +3,7 @@ import type {
   Binding, Bucket, Context, Diagnostic, Origin, Json, Leaf, Options,
   Projection, Row, Scalar, Site, Value
 } from "./model.js"
-import type { Locations } from "./data.js"
+import type { Locations, RetainedInputs } from "./data.js"
 import type { Meter } from "./meter.js"
 import { position, isIndex, own, shape, snapshots } from "./data.js"
 import { compiler, standard, truth, type Expr } from "./expressions.js"
@@ -17,6 +17,11 @@ export type {
   Binding, Bucket, Diagnostic, Fields, Json, Leaf, Options, Origin,
   Projection, PureFunction, RecordKey, Snapshot, Template, TemplateNode, Expression, Value
 } from "./model.js"
+
+// Use the entire logical ancestry (including hidden groups) for replay.
+export function bucketId(view:string, ctx:Context) {
+  return JSON.stringify([view, ctx.route, Object.values(ctx.g).map(g => g.path)])
+}
 
 function display(expr:Expr,ctx:Context) {
   return expr.render?.(ctx) ?? {text:text(expr,ctx)}
@@ -41,11 +46,11 @@ export function project(rawSources: unknown, template: unknown, options: Options
 }
 
 export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeof plan>, locations: Locations,
-  options: Options, meter?: Meter): Projection {
+  options: Options, meter?: Meter, retained?: RetainedInputs): Projection {
   const maxDepth = options.maxDepth ?? 64
   const maxRows = options.maxRows ?? 100_000
   check(doc.root.site, 1)
-  const sources = snapshots(inputs, doc.selected, locations, meter)
+  const sources = retained?.records ?? snapshots(inputs, doc.selected, locations, meter)
   const param = shape(own(options.params ?? {}, { path: ["param"] }, locations, "parameters"), { path: ["param"] })
   const warnings: Diagnostic[] = []
   let generated = 0
@@ -187,7 +192,7 @@ export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeo
       const children = node.drill && paths ?
         descend(node, node.drill, env, rows, level, childDepth, paths, path) :
         finish(node, env, rows, level, childDepth)
-      const id = JSON.stringify([doc.id, env.route, Object.values(env.g).map(g => g.path)])
+      const id = bucketId(doc.id, env)
       meter?.string(id)
       const visible = show && (node.keepEmpty || emitted > start)
       if (visible) {

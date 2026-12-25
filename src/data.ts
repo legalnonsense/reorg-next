@@ -58,7 +58,7 @@ export type Locations = WeakMap<object, Collection | null>
 // Own the values we expose to extensions. The collection index follows direct
 // references through bindings, conditional arms and computed fields.
 export function own(x: unknown, site: Site, locations?: Locations, derived?: string,
-  mode: "copy" | "reference" = "copy", meter?: Meter): Json {
+  mode: "copy" | "reference" = "copy", meter?: Pick<Meter,"work"|"allocate">): Json {
   const ancestors = new Set<object>()
   const path: Path = []
   function copy(v: unknown): Json {
@@ -145,7 +145,7 @@ function sameOrigins(a: Map<string, Origin>, b: Map<string, Origin>): boolean {
   return true
 }
 
-export function snapshots(sources: Fields, selected: Set<string>, locations: Locations, meter?:Meter): Map<string, Input[]> {
+export function snapshots(sources: Fields, selected: Set<string>, locations: Locations, meter?:Pick<Meter,"work"|"allocate">): Map<string, Input[]> {
   const root = { path: ["sources"] }
   const result = new Map<string, Input[]>()
   const bySource = new Map<string, { source: string, revision: string, records: Input[] }>()
@@ -193,4 +193,23 @@ export function snapshots(sources: Fields, selected: Set<string>, locations: Loc
     result.set(source, records)
   }
   return result
+}
+
+// A worker owns one validated batch per generation. Index immutable input
+// outside template allocation accounting, with cancellation during ingestion.
+// Never reuse a machine, its bindings or the template's budget.
+export class RetainedInputs {
+  readonly locations: Locations = new WeakMap()
+  readonly records: ReadonlyMap<string, Input[]>
+  readonly sources: Fields
+  constructor(raw: unknown, cancelled?: () => boolean) {
+    this.sources = shape(raw, {path:["sources"]})
+    let count = 0
+    this.records = snapshots(this.sources, new Set(Object.keys(this.sources)), this.locations, {
+      work() {
+        if (!(count++ % 1024) && cancelled?.()) fail({path:["sources"]}, "CANCELLED", "Indexing cancelled")
+      },
+      allocate() {}
+    })
+  }
 }

@@ -6,6 +6,8 @@ import {search, searchKeymap, highlightSelectionMatches} from "@codemirror/searc
 import {autocompletion, closeBrackets, closeBracketsKeymap, insertCompletionText, type CompletionContext} from "@codemirror/autocomplete"
 import {json} from "@codemirror/lang-json"
 import {tags} from "@lezer/highlight"
+import {nativeHints} from "../src/workspace/native-language.js"
+import {nativeExtensions,reorgState,hints} from "./reorg-mode.js"
 import {completions} from "../src/workspace/language.js"
 import type {Edit} from "../src/workspace/drafts.js"
 import type {Language} from "../src/workspace/protocol.js"
@@ -20,30 +22,34 @@ const colors=HighlightStyle.define([
 ])
 
 export function editor(parent:HTMLElement, text:string, previous:Session|undefined,
-  language:()=>Language, changed:(edits:Edit[],composing:boolean)=>void) {
+  language:()=>Language, changed:(edits:Edit[],composing:boolean)=>void,
+  native=false, help?:(hint:ReturnType<typeof nativeHints>)=>void) {
   function complete(context:CompletionContext) {
-    if(!context.explicit && !context.matchBefore(/["\w@.-]+$/)) return null
+    if(!context.explicit && !context.matchBefore(native?/["\w.!?:@/-]+$/:/["\w@.-]+$/)) return null
     const source=context.state.doc.toString()
-    const {from,to,options}=completions(source,context.pos,language())
+    const {from,to,options}=native ?
+      nativeHints(source,context.pos,language(),context.state.field(reorgState).doc) :
+      completions(source,context.pos,language())
     if(!options.length) return null
     const start=Math.min(context.pos,from+Number(source[from]==='"'))
     return {from:start,options:options.map(h=>({
       label:h.label,detail:h.detail,info:h.info,
       apply:(view:EditorView,_completion:unknown,_start:number,end:number)=>{
         const finish=end+(to-context.pos)
-        view.dispatch(insertCompletionText(view.state,h.insert,from,finish))
+        view.dispatch(insertCompletionText(view.state,h.insert??h.label,from,finish))
       }
     }))}
   }
   const extensions=[
     EditorView.cspNonce.of(document.querySelector<HTMLMetaElement>('meta[name="style-nonce"]')?.content??""),
-    EditorView.contentAttributes.of({"aria-label":"Template JSON",spellcheck:"false"}),
-    json(),history(),lineNumbers(),foldGutter(),highlightActiveLine(),highlightActiveLineGutter(),
-    indentOnInput(),bracketMatching(),syntaxHighlighting(colors),closeBrackets(),
+    EditorView.contentAttributes.of({"aria-label":native?"Template Reorg":"Template JSON",spellcheck:"false"}),
+    native?nativeExtensions:[json(),bracketMatching(),syntaxHighlighting(colors)],history(),lineNumbers(),foldGutter(),highlightActiveLine(),highlightActiveLineGutter(),
+    indentOnInput(),closeBrackets(),
     search({top:true}),highlightSelectionMatches(),
     autocompletion({override:[complete],interactionDelay:0}),
     keymap.of([...closeBracketsKeymap,...searchKeymap,...historyKeymap,...foldKeymap,...defaultKeymap]),
     EditorView.updateListener.of(update=>{
+      if(native && (update.selectionSet || update.docChanged)) help?.(hints(update.state,language()))
       if(!update.docChanged) return
       const edits:Edit[]=[]
       update.changes.iterChanges((from,to,_a,_b,insert)=>edits.push({from,to,insert:insert.toString()}))
@@ -53,5 +59,6 @@ export function editor(parent:HTMLElement, text:string, previous:Session|undefin
   const state=previous && previous.state.doc.toString()===text ?
     previous.state.update({effects:StateEffect.reconfigure.of(extensions)}).state :
     EditorState.create({doc:text,extensions})
+  if(native) help?.(hints(state,language()))
   return new EditorView({parent,state,scrollTo:previous?.scroll})
 }

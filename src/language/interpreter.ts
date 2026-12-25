@@ -18,7 +18,12 @@ class Callable {
 interface Task extends Generator<Task,Data,Data> {}
 const inspected = new Set(["missing?","null?","=","!=","not","at","in?","rank"])
 
+export type Watch = {
+  code:Code
+  report:(value:unknown,ctx:Context|undefined,site:Site|undefined,skipped?:string)=>void
+}
 export class Machine {
+  watch?:Watch
   readonly params:Fields=Object.create(null)
   readonly state:Fields=Object.create(null)
   private readonly globals:Frames=[[]]
@@ -113,6 +118,7 @@ export class Machine {
     return (a:Value,c:Value) => {
       this.b.site=site
       this.b.row=undefined
+      this.ctx=undefined
       fn??=this.run(this.evaluate(code,this.globals))
       const sign=(x:Value,y:Value)=>{
         const n=this.run(this.invoke(fn!,[x,y],code.at))
@@ -173,7 +179,22 @@ export class Machine {
     Object.freeze(items)
     return items
   }
-  private *evaluate(c:Code,frames:Frames,literal?:number[]):Task {
+  private evaluate(c:Code,frames:Frames,literal?:number[]):Task {
+    const task=this.instruction(c,frames,literal)
+    return this.watch?.code===c ? this.watched(task,this.watch) : task
+  }
+  private *watched(task:Task,watch:Watch):Task {
+    const value=yield task
+    watch.report(value instanceof Visual?value.value:value instanceof Callable?"<function>":value,this.ctx,this.b.site)
+    return value
+  }
+  private skipped(c:Code,arg:Code,reason:string) {
+    const watch=this.watch!
+    const at=watch.code.at
+    if(at.doc===c.at.doc && at.span.from>=arg.at.span.from && at.span.to<=c.at.span.to)
+      watch.report(undefined,this.ctx,this.b.site,reason)
+  }
+  private *instruction(c:Code,frames:Frames,literal?:number[]):Task {
     const {b}=this
     b.at=c.at
     b.work()
@@ -212,14 +233,24 @@ export class Machine {
       case "if": {
         const condition=yield this.evaluate(args[0],frames)
         const branch=test(b,this.data(condition))?1:2
+        if(this.watch) {
+          const unused=args[3-branch]
+          this.skipped(unused,unused,"if selected the "+(branch===1?"true":"false")+" arm")
+        }
         return yield this.evaluate(args[branch],frames,literal && [...literal,branch+1])
       }
       case "and": case "or": case "coalesce":
         for (const arg of args) {
           const value=yield this.evaluate(arg,frames)
-          if (c.op==="coalesce") {
-            if (value!==Missing && value!==null) return value
-          } else if (test(b,this.data(value))===(c.op==="or")) return c.op==="or"
+          const stop=c.op==="coalesce" ? value!==Missing && value!==null :
+            test(b,this.data(value))===(c.op==="or")
+          if (stop) {
+            if(this.watch) {
+              const next=args[args.indexOf(arg)+1]
+              if(next) this.skipped(c,next,c.op+" stopped at a previous argument")
+            }
+            return c.op==="coalesce" ? value : c.op==="or"
+          }
         }
         return c.op==="coalesce" ? Missing : c.op==="and"
       case "vector": case "map": {

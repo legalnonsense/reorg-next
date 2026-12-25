@@ -3,19 +3,22 @@ import {existsSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, 
 import {join} from "node:path"
 import {parseDocument} from "../index.js"
 import {Problem, requireInput} from "./problem.js"
-import type {Mutation,Saved} from "./protocol.js"
+import type {Mutation,Saved,Format} from "./protocol.js"
 
 const conflict="Template changed outside this session. Revert to disk or use Save As."
 const digest=(s:string)=>createHash("sha256").update(s).digest("hex")
-const record=(id:string,name:string,text:string):Saved=>({id,name,text,revision:digest(JSON.stringify([id,name,text]))})
-const index=(items:Saved[])=>JSON.stringify(items.map(({id,name})=>({id,name})),null,2)+"\n"
+function record(id:string,name:string,text:string,format:Format="json"):Saved {
+  const native=format==="reorg"
+  return {id,name,text,...(native && {format}),revision:digest(JSON.stringify([id,name,text,...(native?[format]:[])]))}
+}
+const index=(items:Saved[])=>JSON.stringify(items.map(({id,name,format})=>({id,name,format})),null,2)+"\n"
 const validId=(id:unknown)=>typeof id==="string" && /^[a-f0-9-]{32,64}$/.test(id)
 const validName=(v:unknown):v is string=>typeof v==="string" && !!v.trim() && v.length<=120 && !/[\u0000-\u001f]/.test(v)
 
 function read(path:string) {
   const info=lstatSync(path)
   requireInput(info.isFile() && info.nlink===1 && info.size<=1<<20,"Unsafe or oversized library file")
-  return new TextDecoder("utf-8",{fatal:true}).decode(readFileSync(path))
+  return new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(readFileSync(path))
 }
 
 function checkDirectory(dir:string) {
@@ -25,18 +28,18 @@ function checkDirectory(dir:string) {
 }
 
 // The launcher chooses this directory. Browser-supplied names never form a path.
-// The index orders the entries. Each document remains raw, directly editable JSON.
+// The index orders the entries. Each document remains raw, directly editable source.
 export class Store {
   readonly entries:Saved[]
   private expectedIndex?:string
   private get manifest(){return join(this.dir,"index.json")}
-  private path(id:string){return join(this.dir,id+".json")}
+  private path(id:string,format?:Format){return join(this.dir,id+(format==="reorg"?".reorg":".json"))}
 
-  constructor(readonly dir:string, seeds:{name:string,text:string}[]) {
+  constructor(readonly dir:string, seeds:{name:string,text:string,format?:Format}[]) {
     requireInput(seeds.every(s=>validName(s.name)),"Expected template names of 1–120 characters without control codes")
     if(existsSync(dir)) checkDirectory(dir)
     if(!existsSync(this.manifest)) {
-      this.entries=seeds.map(({name,text},i)=>record(digest(JSON.stringify([i,name])),name,text))
+      this.entries=seeds.map(({name,text,format},i)=>record(digest(JSON.stringify([i,name])),name,text,format))
       return
     }
     const rows=parseDocument(this.expectedIndex=read(this.manifest))
@@ -46,7 +49,9 @@ export class Store {
       requireInput(row && typeof row==="object" && !Array.isArray(row) &&
         typeof row.id==="string" && validId(row.id) && !seen.has(row.id) && validName(row.name),"Invalid library entry")
       seen.add(row.id)
-      return record(row.id,row.name,read(this.path(row.id)))
+      const format=row.format
+      requireInput(format===undefined || format==="json" || format==="reorg","Unknown template format")
+      return record(row.id,row.name,read(this.path(row.id,format)),format)
     })
   }
 
@@ -64,12 +69,13 @@ export class Store {
     this.expectedIndex=text
   }
 
-  mutate(request:Mutation,validated?:string):Saved|null {
+  mutate(request:Mutation,validated?:string,format?:Format):Saved|null {
     const {id,name,action,revision}=request
     requireInput(validId(id) && validName(name) && typeof revision==="string","Invalid entry or name")
     const i=this.entries.findIndex(e=>e.id===id)
     const current=this.entries[i]
     requireInput(current ? current.revision===revision : action==="save" && !revision,conflict)
+    if(current && action==="save") requireInput((current.format??"json")===(format??"json"),"Template format changed")
     if(action==="save") requireInput(validated!==undefined && Buffer.byteLength(validated)<=1<<20,"Expected validated text")
     if(action!=="delete" && action!=="revert")
       requireInput(!this.entries.some(e=>e.id!==id && e.name===name),"That template name is already used")
@@ -85,16 +91,16 @@ export class Store {
       if(this.expectedIndex===undefined){
         // Seed only on first use. A manifest-only session never writes anything.
         for(const seed of this.entries) {
-          const path=this.path(seed.id)
+          const path=this.path(seed.id,seed.format)
           if(existsSync(path)) requireInput(read(path)===seed.text,conflict)
           else writeFileSync(path,seed.text,{mode:0o600,flag:"wx"})
         }
         this.writeIndex(this.entries)
       }
-      const path=this.path(id)
+      const path=this.path(id,current?.format??format)
       if(current) {
         requireInput(existsSync(path),conflict)
-        const disk=record(id,current.name,read(path))
+        const disk=record(id,current.name,read(path),current.format)
         if(action==="revert") return this.entries[i]=disk
         requireInput(disk.revision===revision,conflict)
       }
@@ -104,7 +110,7 @@ export class Store {
         unlinkSync(path)
         return null
       }
-      const entry=record(id,name,action==="save"?validated!:current.text)
+      const entry=record(id,name,action==="save"?validated!:current.text,current?.format??format)
       if(!current) {
         writeFileSync(path,entry.text,{mode:0o600,flag:"wx"})
         try { this.writeIndex([...this.entries,entry]) }

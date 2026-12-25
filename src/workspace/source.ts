@@ -1,7 +1,8 @@
 import { parentPort, workerData, type MessagePort } from "node:worker_threads"
 import { parseDocument, ProjectionError, type Snapshot } from "../index.js"
 import { snapshots as validate } from "../data.js"
-import { readOrg, OrgError, describe } from "../org/index.js"
+import { basename } from "node:path"
+import { orgLibraryInputs, readOrg, OrgError, describe } from "../org/index.js"
 import { checked, Problem, readText, requireInput, type Inputs } from "./config.js"
 
 const port = parentPort!
@@ -23,7 +24,7 @@ function fieldPaths(s:Snapshot, org:boolean) {
       visit(v,next)
     }
   }
-  if(org) visit(describe.fields,[])
+  if(org) visit({...describe.fields,descendantClockMinutes:"number"},[])
   for(const item of s.records) visit(item.fields,[])
   return Array.from(paths,str=>JSON.parse(str) as string[])
 }
@@ -48,6 +49,7 @@ async function load(inputs: Inputs) {
   }))
   const batch = entries.length ? await readOrg(Object.fromEntries(entries),
     {signal:controller.signal,emacs:process.env.EMACS}) : undefined
+  const native=batch && orgLibraryInputs(batch,Object.fromEntries(inputs.org.map(({alias,file})=>[alias,basename(file.path)])))
   Object.assign(sources,batch?.snapshots)
   requireInput(Object.keys(sources).length, "No snapshots supplied")
   const info = Object.entries(sources).map(([alias,s])=>({alias,adapter:s.adapter,revision:s.revision,
@@ -56,14 +58,14 @@ async function load(inputs: Inputs) {
   const durable = new Set<string>()
   for (const [,s] of Object.entries(batch?.snapshots ?? {}))
     for (const row of s.records) if (row.fields.orgId) durable.add(JSON.stringify([s.adapter,s.key,row.id]))
-  return {sources, durable, batch, info}
+  return {sources, durable, batch, info, native}
 }
 
 let retained: Awaited<ReturnType<typeof load>> | undefined
 port.on("message", (target: MessagePort | "cancel") => {
   if (target === "cancel") controller.abort()
   else if (retained) {
-    target.postMessage({sources:retained.sources,durable:retained.durable,start:performance.now()})
+    target.postMessage({sources:retained.sources,native:retained.native,durable:retained.durable,start:performance.now()})
     target.close()
   }
 })

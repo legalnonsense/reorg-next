@@ -1,0 +1,21 @@
+{
+  "name": "Native Reorg · agenda lab",
+  "today": "2025-01-10",
+  "org": {
+    "a": {"file":"../proposed/cases/Acme, East.org","settings":{"todoSequences":[{"open":["OPP_DUE","DEADLINE"],"done":["DONE"]},{"open":["EVENT"],"done":["DONE","CANCELLED"]},{"open":["TASK","TODO","NEXT","DEFERRED","DELEGATED","WAITING"],"done":["DONE"]}],"inheritProperties":["CATEGORY"]}},
+    "b": {"file":"../proposed/cases/Beta.org","settings":{"todoSequences":[{"open":["OPP_DUE","DEADLINE"],"done":["DONE"]},{"open":["EVENT"],"done":["DONE","CANCELLED"]},{"open":["TASK","TODO","NEXT","DEFERRED","DELEGATED","WAITING"],"done":["DONE"]}],"inheritProperties":["CATEGORY"]}},
+    "x": {"file":"../proposed/cases/Paused.org","settings":{"todoSequences":[{"open":["OPP_DUE","DEADLINE"],"done":["DONE"]},{"open":["EVENT"],"done":["DONE","CANCELLED"]},{"open":["TASK","TODO","NEXT","DEFERRED","DELEGATED","WAITING"],"done":["DONE"]}],"inheritProperties":["CATEGORY"]}}
+  },
+  "snapshots": ["../notes.json", "../items.json"],
+  "templates": [
+    {"name":"Agenda · modern","file":"../language/agenda-modern.reorg"},
+    {"name":"Agenda · legacy","file":"../proposed/agenda-cases.reorg"},
+    {"name":"Deadlines","file":"../language/deadlines.reorg"},
+    {"name":"Date range","file":"../language/date-range.reorg"},
+    {"name":"Color agenda","file":"../language/agenda-color.reorg"},
+    {"name":"Calendar","file":"../language/calendar-styled.reorg"},
+    {"name":"Time report","file":"../language/time-report.reorg"},
+    {"name":"Catalog","file":"../language/catalog-styled.reorg"},
+    {"name":"Catalog · JSON","file":"../catalog.json"}
+  ]
+}
