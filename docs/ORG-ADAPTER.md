@@ -1,6 +1,6 @@
 # Milestone 2 · Read-only Org snapshots
 
-**Implemented read-only contract.** Emacs is the Org backend. A local TypeScript host supplies explicitly selected inputs to an isolated Emacs process, translates the result into the [existing snapshot contract](../src/model.ts) and calls the unchanged `project` function. See the [commands and API](../README.md#read-only-org-adapter) and [implementation notes](#implementation-notes).
+**Implemented read-only contract.** Emacs is the Org backend. A local TypeScript host supplies explicitly selected inputs to an isolated Emacs process, translates the result into the [existing snapshot contract](../src/model.ts) and calls the unchanged `project` function. See the [commands and API](../README.org#read-only-org-adapter) and [implementation notes](#implementation-notes).
 
 Use [Architecture](ARCHITECTURE.md#identity-and-immutable-data) for ownership and provenance and [Template semantics](TEMPLATE-SEMANTICS.md#execution-order) for all view behavior. The backend choice supersedes the earlier optional-backend recommendation for Org. Other adapters and the core library still run without Emacs.
 
@@ -89,7 +89,7 @@ One compact UTF-8 JSON object per LF-terminated frame on stdin and stdout, embed
 
 ## From source bytes to records
 
-**One file, one snapshot.** Return exactly `{adapter:"org", key, revision, records}` per source to the engine. Resolve path aliases to one canonical local file and assign a stable host key, defaulting to a digest of its canonical path when no explicit key is supplied. Do not assume continuity across renames. Keep logical names in the host's source map. A repeated key must agree on input and settings. Preserve the [engine's alias checks](../README.md#public-api) across `from` and `append`. Never merge files into one record namespace.
+**One file, one snapshot.** Return exactly `{adapter:"org", key, revision, records}` per source to the engine. Resolve path aliases to one canonical local file and assign a stable host key, defaulting to a digest of its canonical path when no explicit key is supplied. Do not assume continuity across renames. Keep logical names in the host's source map. A repeated key must agree on input and settings. Preserve the [engine's alias checks](../README.org#public-api) across `from` and `append`. Never merge files into one record namespace.
 
 Compute an opaque revision from a digest of the original bytes and a deterministic encoding of the complete effective profile, decoding policy, schema and backend versions. For example use host SHA-256 of a JSON tuple containing the byte digest and these values, with recursively sorted object keys and ordered arrays. Include every interpretation input, exclude request IDs, aliases, process state and wall time. A change from LF to CRLF changes the revision even if the fields compare equal. Keep raw bytes, revision inputs and the preamble with the host. A heading-free file has zero records.
 

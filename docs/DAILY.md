@@ -80,7 +80,7 @@ Run `npm run workspace -- /path/to/workspace.json`. Restart after changing the m
 
 ## Customize the dashboard
 
-[Daily](../examples/daily/daily.reorg) is a standard Reorg template. Press **F3** to select a section in the tree or preview, reorder it, edit its filter, columns or sorting, and save. Use **Parameters** to change the deadline horizon, initially seven days. Saved templates live in the [managed library](../README.md#where-templates-live). Capture destinations and file permissions stay in the launcher manifest.
+[Daily](../examples/daily/daily.reorg) is a standard Reorg template. Press **F3** to select a section in the tree or preview, reorder it, edit its filter, columns or sorting, and save. Use **Parameters** to change the deadline horizon, initially seven days. Saved templates live in the [managed library](../README.org#where-templates-live). Capture destinations and file permissions stay in the launcher manifest.
 
 Daily excludes commented, archived and terminal entries. The first section lists the chosen day's stored agenda slots. Overdue shows open tasks scheduled or due before that day. Upcoming deadlines covers the following days through the horizon, inclusive. Inbox shows remaining records from the inbox alias regardless of date. Sections can overlap. The separate **Inbox** view excludes terminal records. No future repeat instances are synthesized.
 

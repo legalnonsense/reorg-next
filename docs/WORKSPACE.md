@@ -266,7 +266,7 @@ These are test specifications for implementation. Provide a single future `npm r
 
 ## Milestone 3A implementation
 
-[Launch instructions and keys](../README.md#launch-the-firefox-workspace) cover the read-only outline. The two-pane sketches and editing commands above remain design material. Enter and `i` now edit and create entries when enabled. The command list, search, source summary and template picker are transient. Themes and bookmarks are window-local. Milestone 5 adds the entry editor. A persistent preferences file, recurrence generation and desktop shell remain outside this scope.
+[Launch instructions and keys](../README.org#launch-the-firefox-workspace) cover the read-only outline. The two-pane sketches and editing commands above remain design material. Enter and `i` now edit and create entries when enabled. The command list, search, source summary and template picker are transient. Themes and bookmarks are window-local. Milestone 5 adds the entry editor. A persistent preferences file, recurrence generation and desktop shell remain outside this scope.
 
 The [launcher](../src/workspace/launch.ts) reads a trusted manifest and the exact template texts once. Names are searchable. Restart after changing the library. The [host](../src/workspace/server.ts) serves the compiled assets, uses `X-Reorg: 1` and accepts only a numeric library index for selection. It has no template or source write API. Pairing is single-use with five attempts and one active bearer. Session expiry is one hour since the last authenticated request. This assumes trusted local directories and executables, including parent directories. No protection against a malicious local account racing filesystem changes is claimed.
 
@@ -290,7 +290,7 @@ At 10,000 headings, 30 cached switches measured 44 ms median and 45 ms p95. Duri
 
 ## Milestone 3C implementation
 
-This milestone adds editing before the source and inspection panes. It supersedes the library and editing limitations described in 3A. See the [launch, shortcuts and storage guide](../README.md#edit-a-template).
+This milestone adds editing before the source and inspection panes. It supersedes the library and editing limitations described in 3A. See the [launch, shortcuts and storage guide](../README.org#edit-a-template).
 
 - [Drafts](../src/workspace/drafts.ts) hold raw JSON, the saved base, a content revision, local version and diagnostics. CodeMirror loads on first use. The [editor](../web/Editor.svelte) translates normalized text changes into draft edits and retains selection, folding, undo and scroll per library entry. A future visual editor can submit the same range edits. Preserve the portable document, including IDs and notes. Invalid JSON remains editable.
 - [Language tools](../src/workspace/language.ts) use a tolerant JSON tree for completion, duplicate keys and diagnostic positions. Field hints use the selected sources, child additions and observed paths, up to 4,096 paths per source with a descent bound of 16. Expansion hints follow direct field and binding paths. Arbitrary function results and computed object shapes are not inferred. These hints never constrain the engine. The function list comes from the host registry. The default host supplies no parameters.
