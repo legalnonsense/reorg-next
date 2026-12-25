@@ -11,6 +11,8 @@ export const commands = {
   problem:["F4","Next problem"], prior:["Shift+F4","Previous problem"],
   editor:["","Maximize or restore editor"], preview:["","Maximize or restore preview"],
   focusEditor:["","Focus template editor"], focusTree:["","Focus outline"], layout:["","Restore equal panes"],
+  build:["F3","Toggle visual builder"], visual:["","New visual template"],
+  undo:["Ctrl+z","Undo edit"],redo:["Ctrl+Shift+z","Redo edit"],
   native:["","New Reorg view"], parameters:["","Template parameters"], evaluate:["","Evaluate expression"],
   definition:["","Go to definition"], create:["","New template"], duplicate:["","Duplicate template"], rename:["","Rename template"],
   delete:["","Delete template"], revert:["","Revert to disk"], saveAs:["","Save As"],

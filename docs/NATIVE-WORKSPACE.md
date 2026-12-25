@@ -1,5 +1,7 @@
 # Native templates in Firefox · Milestone 3D.4
 
+Press **F3** on a native template to open the [visual builder](BUILDER.md). Its source pane shares the editor, diagnostics and history described here.
+
 ## Try the agenda
 
 Use Node 26, Firefox and Emacs with bundled Org. Install the development tools once with `npm ci`. Run this command from the checkout.

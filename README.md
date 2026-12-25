@@ -27,6 +27,12 @@ The [demo library](examples/workspace/workspace.json) loads two synthetic Org fi
 
 Enter and `i` are reserved in the outline. Shortcuts live in [commands.ts](web/commands.ts). Selection, folds and scroll stay with each template in the current window. Only initial load and explicit source reload read Org. The two most recent successful outlines are cached. Other switches reuse the same snapshots. There is no automatic file watcher.
 
+### Build a view visually
+
+Run `npm run workspace -- examples/builder/workspace.json` to open [seven views created entirely in Firefox](docs/BUILDER.md#seven-views-from-a-blank-list). Press **F3** on a native view, or **F8 → New visual template** to start from scratch. Select an item in the preview to find its branch. Use **＋ Add here** for filters, groups, calculations, formatting and commands. Toggle **Source** to work on the same draft in CodeMirror.
+
+[Builder guide, keyboard controls and screenshots](docs/BUILDER.md) · [Four-pane agenda](docs/screenshots/modern.png) · [Interactive day](docs/screenshots/interactive.png)
+
 ### Edit a template
 
 Choose **F8 → New Reorg view** to write a native template. For the [interactive agenda examples](docs/NATIVE-WORKSPACE.md), run `npm run workspace -- examples/workspace/native.json`. Try **n** and **p** on the date heading, **Parameters** to change inputs, and **Evaluate** in the editor to inspect an expression on the selected record.

@@ -2,7 +2,7 @@
 
 **Approved architecture.** Author views as a small Lisp with a fixed vocabulary for the tree, ordinary lexical functions for calculations, and explicit commands for changing view state. Keep the projection engine. Give JSON v1 and the new syntax a common checked execution plan. Keep each document in the form the author wrote.
 
-Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the specification](LANGUAGE-SPEC.md). The examples double as design fixtures. Stage 3D.3 runs [programmable views](LANGUAGE-RUNTIME.md) with [rich presentation and explicit actions](LANGUAGE-PRESENTATION.md) headlessly. [Stage 3D.4](NATIVE-WORKSPACE.md) integrates both languages into the Firefox workspace.
+Start with [the translated working agenda](../examples/proposed/agenda-cases.reorg), [capabilities and differences](LANGUAGE-CAPABILITIES.md) and [the specification](LANGUAGE-SPEC.md). The examples double as design fixtures. Stage 3D.3 runs [programmable views](LANGUAGE-RUNTIME.md) with [rich presentation and explicit actions](LANGUAGE-PRESENTATION.md) headlessly. [Stage 3D.4](NATIVE-WORKSPACE.md) integrates both languages into the Firefox workspace. [Milestone 4](BUILDER.md) brings forward the visual builder independently of the Stage 5 language proposals.
 
 ## What the language should make easy
 

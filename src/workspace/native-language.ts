@@ -1,4 +1,4 @@
-import { readReorg, type Document, type Form, type Sequence, type Issue as NativeIssue } from "../language/reader.js"
+import { identifier, readReorg, type Document, type Form, type Sequence, type Issue as NativeIssue } from "../language/reader.js"
 import { catalog } from "../language/catalog.js"
 import { tones } from "../presentation.js"
 import { styles } from "../language/display.js"
@@ -103,7 +103,7 @@ const expressions="fn let if and or coalesce line lines row cell flex span actio
 const types="Bool Number Int String Date Time Strings Sources".split(" ")
 const named=(f?:Form)=>f?.kind==="symbol"?f.value:""
 const parts=(f?:Form):Form[]=>f && "items" in f?f.items:[]
-const op=(f?:Form)=>named(parts(f)[0])
+const op=(f?:Form)=>f?.kind==="list"?named(f.items[0]):""
 function containers(doc:Document,pos:number) {
   const path:Sequence[]=[]
   let items=doc.forms
@@ -166,11 +166,11 @@ function libraryDoc(language:Language,id:string) {
 
 /** Editor scope is tolerant and based solely on authorized path shapes.
  * It never evaluates an expression or fetches data to complete a path. */
-export function nativeHints(text:string,pos:number,language:Language,doc=readReorg(text)) {
+export function nativeHints(text:string,pos:number,language:Language,doc=readReorg(text),visual=false) {
   const path=containers(doc,pos), inner=path.at(-1),root=path[0]
-  const token=doc.tokens.find(t=>t.from<pos && t.to>=pos && t.kind!=="space" && t.kind!=="open" && t.kind!=="close")
+  const token=visual?undefined:doc.tokens.find(t=>t.from<pos && t.to>=pos && t.kind!=="space" && t.kind!=="open" && t.kind!=="close")
   const from=token?.from??pos,to=token?.to??pos
-  const prefix=text.slice(from,pos)
+  const prefix=visual?"":text.slice(from,pos)
   const index=(f?:Form)=>parts(f).filter(x=>x.to<=from).length
   const head=op(inner), arg=index(inner)
   const help=new Map(builtin),globals=new Map<string,Help>(),vars=new Map<string,Help>(),commands=new Set<string>()
@@ -241,6 +241,10 @@ export function nativeHints(text:string,pos:number,language:Language,doc=readReo
         if(s) shapes.set(named(pairs[i]),s)
       }
     }
+    if(name==="drill" && index(f)===4) {
+      add("segment","current drill segment")
+      add(named(p[2]),"current prefix",p[2])
+    }
     if(name==="command") add("target","Activation target")
     if(!["view","section","branch"].includes(name)) continue
     const after=(c:Form)=>c.to<=from
@@ -299,7 +303,7 @@ export function nativeHints(text:string,pos:number,language:Language,doc=readReo
   const words=(names:Iterable<string>,detail="form")=>{
     for(const label of names) options.set(label,help.get(label)??{label,detail,info:detail})
   }
-  const form=inner?.kind==="list" && !arg
+  const form=!visual && inner?.kind==="list" && !arg
   const parent=path.at(-2), owner=op(parent)
   const aliases=()=>{for(const s of language.sources) options.set(s.alias,{label:s.alias,insert:JSON.stringify(s.alias),info:s.adapter+" · "+s.count+" records"})}
   if (token?.kind!=="comment") {
@@ -334,7 +338,7 @@ export function nativeHints(text:string,pos:number,language:Language,doc=readReo
         attr===":scale"?["0.75","1","1.25","1.5","2"]:["true","false"],"style value")
     }
     else if (head==="cell" && (arg===2 || arg===3)) words(arg===2?["left","center","right"]:["clip","ellipsis","wrap"])
-    else if (inner?.kind==="vector" && ["from","append"].includes(owner)) aliases()
+    else if (!visual && inner?.kind==="vector" && ["from","append"].includes(owner)) aliases()
     else if (!prefix.startsWith('"')) {
       for(const [id,h] of [...globals,...vars]) {
         if(heading && ["computed","binding"].includes(h.detail??"")) continue
@@ -342,14 +346,19 @@ export function nativeHints(text:string,pos:number,language:Language,doc=readReo
       }
       words(["true","false","null","missing",...catalog.keys()],"value")
       if(head==="sum" || head==="count") words(["rows","records"])
-      if (row && !heading) {
-        const base=prefix.split(".")[0]
+      let remaining=100_000
+      if (row && !heading) paths: for(const base of visual?shapes.keys():[prefix.split(".")[0]]) {
+        if(visual && base==="record") continue
         const root=shapes.get(base)
         if(root) for(const source of sources) for(const field of source.fields) {
+          if(--remaining<0 || options.size>=8192) break paths
           if(!root.every((part,i)=>field[i]===part) || field.length<=root.length) continue
           const trail=field.slice(root.length)
           const label=base+"."+trail.map(n=>n||"0").join(".")
-          if(!options.has(label)) options.set(label,{label,detail:"field",info:"Observed or declared on "+source.alias+". May be Missing."})
+          // A field name is data. Never splice punctuation or a numeric object key as program syntax.
+          const insert=trail.every(n=>!n || identifier.test(n))?label:
+            trail.reduce((expr,key)=>"(at "+expr+" "+(key?JSON.stringify(key):"0")+")",base||"record")
+          if(!options.has(label)) options.set(label,{label,insert,detail:"field",info:"Observed or declared on "+source.alias+". May be Missing."})
         }
       }
     }

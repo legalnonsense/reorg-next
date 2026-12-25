@@ -1,0 +1,17 @@
+{
+  "name": "Visual builder · Open studio",
+  "today": "2026-09-17",
+  "org": {
+    "studio": {"file":"../workspace/studio.org","settings":{"inheritProperties":["CATEGORY"]}},
+    "events": {"file":"../workspace/events.org","settings":{"inheritProperties":["CATEGORY"]}}
+  },
+  "templates": [
+    {"name":"Chronological","file":"agenda.reorg"},
+    {"name":"Task groups","file":"groups.reorg"},
+    {"name":"Calendar","file":"calendar.reorg"},
+    {"name":"Overdue","file":"deadlines.reorg"},
+    {"name":"Clock report","file":"clocks.reorg"},
+    {"name":"Deep branches","file":"nested.reorg"},
+    {"name":"Interactive agenda","file":"interactive.reorg"}
+  ]
+}

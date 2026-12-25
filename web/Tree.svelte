@@ -7,9 +7,10 @@
   import type {Action} from "../src/language/session.js"
   import { shortcut } from "./commands.js"
 
-  let {model, label, bookmark, dispatch, status,bound,activate,enabled}:{
+  let {model, label, bookmark, dispatch, status,bound,activate,enabled,pick,highlight}:{
     model:Outline, label:string, bookmark?:Bookmark, dispatch:(action:Command)=>void,
     status:(position:number,total:number)=>void
+    pick?:(row:number)=>void,highlight?:{from:number,to:number}
     bound:(event:KeyboardEvent)=>void,activate:(action:Action)=>void,enabled:boolean
   }=$props()
   let viewport:HTMLDivElement
@@ -139,6 +140,10 @@
     if(model.visible!==before) reset()
     update()
   }
+  function linked(i:number) {
+    const owner=model.table.native?.owners[i]
+    return owner!==undefined && highlight && owner>=highlight.from && owner<highlight.to
+  }
   function key(event:KeyboardEvent) {
     if(event.isComposing) return
     bound(event)
@@ -147,6 +152,9 @@
     if(cmd && cmd!=="help" && cmd!=="cancel") {
       event.preventDefault()
       dispatch(cmd)
+      // Template switching clears the previous model synchronously.
+      if(["up","down","first","last","back","forward","left","right"].includes(cmd) && model?.selected>=0)
+        pick?.(model.selected)
     }
   }
   function click(event:MouseEvent) {
@@ -156,6 +164,7 @@
     focus()
     const i=Number(item.dataset.row)
     model.selected=i
+    pick?.(i)
     const command=target.closest<HTMLElement>("[data-action]")?.dataset.action
     if(!command && model.branch(i) && (target.closest(".marker") || event.detail===2)){
       model.fold(!model.folded(i),event.shiftKey?"subtree":"one")
@@ -179,7 +188,7 @@
     aria-posinset={model.position[i]} aria-setsize={model.count[parent+1]}
     aria-selected={frame.selected===i} aria-expanded={branch ? !model.folded(node.index) : undefined}
     aria-label={row[3] || (heading?"Empty heading":"Empty occurrence")}>
-    <div class={["row",{branch,heading,mixed,chosen:frame.selected===i}]} data-row={i} {@attach measure}
+    <div class={["row",{branch,heading,mixed,linked:linked(i),chosen:frame.selected===i}]} data-row={i} {@attach measure}
       style:top={y(node.index,frame.version)+"px"} style:padding-left={12+(model.depth[i]-1)*18+"px"}
       title={row[3]}>
       <span class="marker" aria-hidden="true">

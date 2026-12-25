@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from "svelte"
   import { Client, Rejected } from "./client.js"
+  import Builder from "./Builder.svelte"
+  import {starter as starterSource} from "../src/workspace/controls.js"
+  import type {Span} from "../src/language/reader.js"
   import Tree from "./Tree.svelte"
   import Icon from "./Icon.svelte"
   import { commands, actions, shortcut, type Command } from "./commands.js"
@@ -15,7 +18,57 @@
   import type { Diagnostic } from "../src/model.js"
   import type {Session} from "./editor.js"
 
-  type Management="native"|"create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
+  type Panel="structure"|"properties"|"editor"|"preview"
+  const panels:Panel[]=["structure","properties","editor","preview"]
+  const titles={structure:"Structure",properties:"Properties",editor:"Source",preview:"Preview"}
+  let building=$state(false),builder=$state.raw<Builder>(),pos=$state(0),linked=$state.raw<Span>()
+  let templateStyle=$state("blank")
+  let hidden=$state<Panel[]>(["editor"]),weights=$state({structure:22,properties:34,editor:36,preview:44})
+  function visible(p:Panel) {return maximized?maximized===p:!hidden.includes(p)}
+  const openPanels=$derived(panels.filter(visible))
+  const tracks=$derived(openPanels.map(p=>"minmax(0,"+weights[p]+"fr)").join(" 6px "))
+  function showPanel(p:Panel) {
+    maximized=""
+    hidden=hidden.filter(n=>n!==p)
+  }
+  function togglePanel(p:Panel) {
+    if(!visible(p)) showPanel(p)
+    else if(maximized) maximized=""
+    else if(openPanels.length>1) hidden.push(p)
+  }
+  function maximize(p:Panel) {maximized=maximized===p?"":p}
+  function adjust(p:Panel,delta:number) {
+    const next=openPanels[openPanels.indexOf(p)+1]
+    if(!next || !main) return
+    const total=openPanels.reduce((n,k)=>n+weights[k],0)
+    const pair=weights[p]+weights[next]
+    const minimum=Math.min(pair*.4,total*150/main.clientWidth)
+    weights[p]=Math.max(minimum,Math.min(pair-minimum,weights[p]+delta*total/main.clientWidth))
+    weights[next]=pair-weights[p]
+  }
+  let dragX=0
+  function reveal(span:Span,focus=false) {
+    if(focus)showPanel("editor")
+    editor?.reveal(span)
+    if(focus)void tick().then(()=>editor?.focus())
+  }
+  function pick(i:number) {
+    if(!visual || stale) return
+    const at=info?.owners[i]
+    if(at===undefined) return
+    builder?.sync(at)
+    showPanel("properties")
+    reveal({from:at,to:at})
+  }
+  function inspect(span:Span) {
+    if(interactive) {
+      sampleAlias=""
+      sampleIndex=1
+      editor?.reveal(span)
+      void load("view","",false,{...selection(),cursor:span.from,end:span.to})
+    }
+  }
+  type Management="visual"|"native"|"create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
   let aliases=$state<string[]>([])
   let values=$state<Record<string,string>>({})
   let selected=$state(-1),resultJob=$state(""),probing=$state(false)
@@ -23,7 +76,7 @@
   let moduleId=$state(""),moduleLine=$state(1)
   let starter:Draft|undefined
   let drafts=$state<Draft[]>([]), editing=$state(false), paused=$state(false), split=$state(50)
-  let maximized=$state<""|"editor"|"preview">(""), editor=$state.raw<Editor>()
+  let maximized=$state<""|Panel>(""), editor=$state.raw<Editor>()
   let operation=$state<Management>("create"), name=$state(""), problem=$state(""), committing=$state(false)
   let EditorComponent=$state.raw<typeof Editor>()
   async function ensureEditor(){
@@ -49,6 +102,7 @@
   const activeDraft=$derived(drafts[entry])
   const stale=$derived(outline && (activeDraft.valid!==activeDraft.version || activeDraft.generation!==workspace?.generation))
   const native=$derived(activeDraft?.format==="reorg")
+  const visual=$derived(building && editing && native)
   const info=$derived(outline?.table.native)
   const params=$derived(native && (stale || !info)?declaredParameters(normalized(activeDraft.text)):
     info?.inputs.filter(x=>!x.state)??[])
@@ -61,14 +115,14 @@
   const menuItems=$derived.by(()=>{
     const items:{name:string,index:number,action?:Command,transition?:Action}[]=menu==="picker" ?
       drafts.map(({name},index)=>({name,index})) : actions.filter(a=>native ||
-        !["parameters","evaluate","definition"].includes(a)).map((action,index)=>({index,action,name:commands[action][1]}))
+        !["build","parameters","evaluate","definition"].includes(a)).map((action,index)=>({index,action,name:commands[action][1]}))
     if(menu==="help") for(const transition of offered)
       items.push({name:transition.label,index:items.length,transition})
     return items.filter(item=>item.name.toLowerCase().includes(query.trim().toLowerCase()))
   })
   const title=$derived(menu==="params"?"Template parameters":menu==="probe"?"Evaluate expression":menu==="module"?moduleId+" · read only":menu==="manage"?commands[operation][1]:menu==="help"?"Commands":menu==="sources"?"Sources":
     menu==="reference"?"Template language":"Templates")
-  const management:Management[]=["native","create","duplicate","saveAs","rename","revert","delete"]
+  const management:Management[]=["visual","native","create","duplicate","saveAs","rename","revert","delete"]
 
   function expired(){
     remember()
@@ -137,7 +191,8 @@
   }
   function focus() {
     if(menu || finding) return
-    if(editing && maximized!=="preview" && editor) editor.focus()
+    if(visual && visible("structure")) builder?.focus()
+    else if(editing && maximized!=="preview" && editor && (!visual || visible("editor"))) editor.focus()
     else if(tree) tree.focus()
     else main?.focus({preventScroll:true})
   }
@@ -153,9 +208,9 @@
     if(!paused && !activeDraft.issues.length && workspace?.generation && busy!=="reload")
       debounce.schedule(()=>void load("view"))
   }
-  function change(edits:Edit[],composing:boolean){
+  function change(edits:Edit[],composing:boolean,separators?:string){
     supersede()
-    edit(activeDraft,edits)
+    edit(activeDraft,edits,separators)
     error=notice=resultJob=""
     if(!composing) schedule()
   }
@@ -163,7 +218,7 @@
     saved=bookmarks.get(activeDraft.id)
     outline=new Outline(result,saved)
     selected=outline.selected
-    if(saved && !outline.restored && result.rows.length) notice="Previous selection unavailable"
+    if(!visual && saved && !outline.restored && result.rows.length) notice="Previous selection unavailable"
   }
   async function load(kind:Operation, previousError="",save=false,interaction?:Interaction) {
     if(!workspace || busy==="reload") return
@@ -278,6 +333,9 @@
     // Park a table only for a draft that cannot reproduce it on demand.
     if(stale && outline) lastGood.set(activeDraft.id,outline.table)
     entry=index
+    pos=0
+    linked=undefined
+    maximized=""
     resultJob=""
     outline=undefined
     finding=false
@@ -335,9 +393,10 @@
   function manage(action:Management){
     if(activeDraft.writing) return
     operation=action
+    templateStyle="blank"
     problem=""
     aliases=workspace?.sources.map(s=>s.alias)??[]
-    name=action==="rename"?activeDraft.name:action==="create" || action==="native"?"":activeDraft.name+" copy"
+    name=action==="rename"?activeDraft.name:action==="create" || action==="native" || action==="visual"?"":activeDraft.name+" copy"
     void show("manage")
   }
   async function confirm(e:SubmitEvent){
@@ -350,13 +409,17 @@
       problem="Choose a unique, non-empty template name."
       return
     }
-    if(action==="duplicate" || action==="create" || action==="native" || action==="saveAs"){
+    if(action==="duplicate" || action==="create" || action==="native" || action==="visual" || action==="saveAs"){
       if(!EditorComponent && !await ensureEditor()){dismiss();return}
       dismiss()
       editing=true
       maximized=""
-      const create=action==="native" || action==="create"
-      drafts.push(fresh(next,create?undefined:d.text,create?action==="native":native))
+      const create=action==="native" || action==="create" || action==="visual"
+      if(create) building=action==="visual"
+      if(building) hidden=["editor"]
+      const title=workspace?.sources.some(s=>aliases.includes(s.alias) && s.fields.some(p=>p.length===1 && p[0]==="title"))
+      const initial=action==="visual"?starterSource(templateStyle,aliases,!!title,next):create?undefined:d.text
+      drafts.push(fresh(next,initial,create?action!=="create":native))
       choose(drafts.length-1,action==="saveAs")
     } else if(!d.revision){
       dismiss()
@@ -473,13 +536,25 @@
     void load("view")
   }
   async function dispatch(action:Command){
-    if(!EditorComponent && ["edit","editor","preview","complete","replace","problem","prior","focusEditor","definition","evaluate"].includes(action))
+    if(!EditorComponent && ["build","undo","redo","edit","editor","preview","complete","replace","problem","prior","focusEditor","definition","evaluate"].includes(action))
       if(!await ensureEditor()) return
     if(!workspace) return
     const n=drafts.length
     switch(action){
+      case "build":
+        if(!native){manage("visual");return}
+        building=!visual
+        editing=true
+        maximized=""
+        if(building) {hidden=activeDraft.issues.some(i=>i.severity==="error")?[]:["editor"];pos=editor?.selection().cursor??0}
+        void tick().then(focus)
+        break
+      case "undo":case "redo":
+        editor?.history(action==="redo")
+        break
       case "edit":
         editor?.remember()
+        building=false
         editing=!editing
         maximized=""
         finding=false
@@ -492,9 +567,14 @@
         break
       case "focusEditor":case "focusTree":case "layout":
         if(action==="focusEditor") editing=true
+        if(visual) {
+          if(action==="focusEditor") showPanel("editor")
+          if(action==="focusTree") showPanel("preview")
+          if(action==="layout") weights={structure:22,properties:34,editor:36,preview:44}
+        }
         if(action==="layout") split=50
         maximized=""
-        void tick().then(()=>action==="focusTree"?tree?.focus():focus())
+        void tick().then(()=>action==="focusTree"?tree?.focus():action==="focusEditor"?editor?.focus():focus())
         break
       case "run":case "save":
         if(!activeDraft.writing || action==="run") void load("view","",action==="save")
@@ -505,17 +585,20 @@
         if(!paused) schedule()
         break
       case "complete":case "replace":
+        if(visual) showPanel("editor")
         editing=true
         maximized=""
         void tick().then(()=>action==="complete"?editor?.complete():editor?.search())
         break
       case "problem":case "prior":
+        if(visual) showPanel("editor")
         editing=true
         maximized=""
         void tick().then(()=>editor?.navigate(action==="prior"?-1:1))
         break
       case "parameters":parameters();break
       case "evaluate":case "definition":
+        if(visual) showPanel("editor")
         editing=true
         maximized=""
         sampleAlias=""
@@ -524,7 +607,7 @@
         if(action==="evaluate") evaluate()
         else editor?.definition()
         break
-      case "native":case "create":case "duplicate":case "delete":case "rename":case "revert":case "saveAs":
+      case "visual":case "native":case "create":case "duplicate":case "delete":case "rename":case "revert":case "saveAs":
         if(action!=="revert" || activeDraft.revision) manage(action)
         break
       case "copy":
@@ -535,6 +618,7 @@
       case "picker":case "sources":case "help":void show(action);break
       case "find":
         if(outline){
+          if(visual) showPanel("preview")
           if(maximized==="editor") maximized=""
           finding=true
           text=""
@@ -552,8 +636,14 @@
   }
   function capture(e:KeyboardEvent){
     if(!workspace || menu || e.isComposing || e.altKey || e.metaKey) return
+    if(visual && e.ctrlKey && ["z","y"].includes(e.key.toLowerCase()) &&
+        !(e.target as Element).closest(".cm-editor,input,textarea,[contenteditable]")){
+      e.preventDefault()
+      editor?.history(e.shiftKey || e.key.toLowerCase()==="y")
+      return
+    }
     const cmd=shortcut(e)
-    if(cmd && ["edit","run","save","problem","prior","help"].includes(cmd)){
+    if(cmd && (cmd==="build" && native || ["edit","run","save","problem","prior","help"].includes(cmd))){
       e.preventDefault()
       e.stopPropagation()
       dispatch(cmd)
@@ -587,6 +677,25 @@
 <svelte:window onkeydown={globalKey}/>
 <svelte:head><title>{workspace ? activeDraft.name+" · Reorg" : "Reorg"}</title></svelte:head>
 
+{#snippet bar(p:Panel)}
+  <div class="tools panel-title">
+    <strong class={{stale:p==="preview" && !!stale}}>{p==="preview" && stale?"Stale preview":titles[p]}</strong>
+    <span class="grow"></span>
+    {#if p==="preview"}<button aria-pressed={!paused} onclick={()=>dispatch("pause")}>{paused?"Paused":"Live"}</button>{/if}
+    {#if p==="editor"}<button onclick={()=>dispatch("reference")}>Reference</button>{/if}
+    <button title={"Maximize or restore "+titles[p]} aria-label={"Maximize or restore "+titles[p]} onclick={()=>maximize(p)}>{maximized?"Restore":"⤢"}</button>
+  </div>
+{/snippet}
+{#snippet divider(p:Panel)}
+  {#if visible(p) && p!==openPanels.at(-1)}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div class="splitter" role="separator" tabindex="0" aria-label={"Resize "+titles[p]} aria-orientation="vertical"
+      aria-valuenow={Math.round(weights[p])} aria-valuemin="0" aria-valuemax="140"
+      onkeydown={e=>{if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();adjust(p,(e.key==="ArrowLeft"?-1:1)*(e.shiftKey?40:10))}}}
+      onpointerdown={e=>{dragX=e.clientX;e.currentTarget.setPointerCapture(e.pointerId)}}
+      onpointermove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId)){adjust(p,e.clientX-dragX);dragX=e.clientX}}}></div>
+  {/if}
+{/snippet}
 {#snippet brand()}
   <strong class="brand"><img src="/icon.svg" width="22" height="22" alt="">Reorg</strong>
 {/snippet}
@@ -619,6 +728,11 @@
     <button class="mode" aria-pressed={editing} title="Toggle Work and Edit (F2)" onclick={()=>dispatch("edit")}>
       {editing?"Work":"Edit"} <kbd>F2</kbd>
     </button>
+    {#if native}
+      <button class="mode" aria-pressed={visual} onclick={()=>dispatch("build")} title="Toggle visual builder (F3)">
+        {visual?"Text view":"Build"} <kbd>F3</kbd>
+      </button>
+    {:else}<button class="mode" onclick={()=>manage("visual")}>New visual view</button>{/if}
     <span class="grow"></span>
     {#if native && (params.length || info?.inputs.length || activeDraft.config)}<button onclick={parameters}>Parameters</button>{/if}
     {@render tool("find","find")}
@@ -665,9 +779,33 @@
     </div>
   {/if}
 
-  <main class={["panes",{split:editing && !maximized}]} style:--split={split+"%"} bind:this={main} tabindex="-1">
+  {#if visual}
+    <div class="tools build-tools">
+      <button class="run" onclick={()=>dispatch("run")}>Run</button>
+      <button onclick={()=>dispatch("save")} disabled={activeDraft.writing}>{dirty(activeDraft)?"Save •":"Save"}</button>
+      <button onclick={()=>dispatch("library")}>Manage</button>
+      <span class="divider"></span>
+      <button onclick={()=>dispatch("undo")}>↶ Undo</button>
+      <button onclick={()=>dispatch("redo")}>↷ Redo</button>
+      {#if busy==="view"}<button onclick={cancel}>Cancel</button>{/if}
+      <span class="grow"></span>
+      {#each panels as p}
+        <button aria-pressed={visible(p)} onclick={()=>togglePanel(p)}>{titles[p]}</button>
+      {/each}
+    </div>
+  {/if}
+  <main class={["panes",{building:visual,split:editing && !visual && !maximized}]} style:grid-template-columns={visual?tracks:undefined} style:--split={split+"%"} bind:this={main} tabindex="-1">
+    {#if visual}
+      {#key activeDraft.id+":"+activeDraft.reset}
+        <Builder draft={activeDraft} language={workspace} bind:this={builder} bind:pos {selected} ready={!!interactive}
+          table={stale?undefined:outline?.table} {reveal} probe={inspect} link={v=>linked=v}
+          apply={(expected,edits,anchor)=>{if(!editor) throw new Error("Editor loading");editor.apply(expected,edits,anchor)}}
+          {visible} {bar} {divider} showProps={()=>{if(!visible("properties"))showPanel("properties")}}/>
+      {/key}
+    {/if}
     {#if editing && EditorComponent}
-      <section id="editor" class={["editor-pane",{concealed:maximized==="preview"}]} inert={maximized==="preview"} aria-label="Template editor">
+      <section id="editor" class={["editor-pane",{concealed:visual?!visible("editor"):maximized==="preview"}]} inert={visual?!visible("editor"):maximized==="preview"} aria-label="Template editor">
+        {#if visual}{@render bar("editor")}{:else}
         <div class="tools">
           <button class="run" onclick={()=>dispatch("run")} title="Run preview (Ctrl+Enter)" disabled={busy==="reload"}>Run</button>
           <button onclick={()=>dispatch("save")} title="Save template (Ctrl+Shift+Enter)" disabled={activeDraft.writing || busy==="reload"}>
@@ -680,11 +818,14 @@
           <button onclick={()=>dispatch("reference")}>Reference</button>
           <button onclick={()=>dispatch("editor")} title={commands.editor[1]} aria-label={commands.editor[1]}>{maximized?"Restore":"⤢"}</button>
         </div>
+        {/if}
         {#key activeDraft.id+":"+activeDraft.reset}
-          <EditorComponent draft={activeDraft} language={workspace} {openModule} {sessions} {change} composed={schedule} bind:this={editor}/>
+          <EditorComponent cursor={n=>{if(visual)builder?.sync(n)}} draft={activeDraft} language={workspace} {openModule} {sessions} {change} composed={schedule} bind:this={editor}/>
         {/key}
       </section>
-      {#if !maximized}
+      {#if visual}
+        {@render divider("editor")}
+      {:else if !maximized}
         <!-- A focusable, adjustable ARIA separator supports keyboard resizing. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
         <div class="splitter" role="separator" tabindex="0" aria-label="Resize editor" aria-controls="editor"
@@ -694,8 +835,8 @@
         ></div>
       {/if}
     {/if}
-    <section class={["preview",{concealed:maximized==="editor"}]} aria-label="Projection" inert={maximized==="editor"}>
-      {#if editing}
+    <section class={["preview",{concealed:visual?!visible("preview"):maximized==="editor"}]} aria-label="Projection" inert={visual?!visible("preview"):maximized==="editor"}>
+      {#if visual}{@render bar("preview")}{:else if editing}
         <div class="tools">
           <strong aria-live="polite" class={{stale}}>{stale?"Stale preview":outline?"Preview":"No preview"}</strong>
           {#if busy==="view"}<button disabled={cancelling} onclick={cancel}>Evaluating… Cancel</button>{/if}
@@ -707,7 +848,7 @@
     {#if outline}
       {#key outline}
         <Tree model={outline} label={activeDraft.name} bookmark={saved} {dispatch} bind:this={tree}
-          {bound} {activate} enabled={interactive}
+          {bound} {activate} enabled={interactive} pick={visual?pick:undefined} highlight={visual && !stale?linked:undefined}
           status={(i,n)=>{
             if(probing && busy==="view" && selected!==outline?.selected) supersede()
             selected=outline?.selected??-1
@@ -731,7 +872,7 @@
       <button onclick={()=>show("sources")}>Warnings</button>
     {/if}
     <span class="grow"></span>
-    <span class="hints">{#if editing}<kbd>Ctrl+Space</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
+    <span class="hints">{#if visual}<kbd>Insert</kbd> Add <kbd>Alt + arrows</kbd> Move <kbd>F3</kbd> Toggle builder{:else if editing}<kbd>Ctrl+Space</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
   </footer>
 
   <dialog bind:this={dialog} class={{manual:menu==="reference"}} oncancel={e=>{e.preventDefault();if(!committing)dismiss()}} aria-label={title}>
@@ -797,7 +938,17 @@
             {dirty(activeDraft)?"Unsaved edits will be lost.":""} This cannot be undone.</p>
         {:else}
           <label>Template name<input bind:this={input} bind:value={name} maxlength="120" required/></label>
-          {#if operation==="native"}
+          {#if operation==="visual"}
+            <label>Start with
+              <select aria-label="Starter" bind:value={templateStyle}>
+                <option value="blank">Blank list</option>
+                <option value="columns">Two columns</option>
+                <option value="grouped">Source groups and counts</option>
+                <option value="daily">Interactive Org day</option>
+              </select>
+            </label>
+          {/if}
+          {#if operation==="native" || operation==="visual"}
             <fieldset><legend>Sources</legend>
             {#each workspace.sources as s}
               <label><input type="checkbox" bind:group={aliases} value={s.alias}/> {s.alias}</label>

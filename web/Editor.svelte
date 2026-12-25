@@ -1,18 +1,20 @@
 <script lang="ts">
+  import {isolateHistory,undo,redo} from "@codemirror/commands"
+  import type {Span} from "../src/language/reader.js"
   import {onMount,tick} from "svelte"
   import {EditorView} from "@codemirror/view"
   import {setDiagnostics} from "@codemirror/lint"
   import {openSearchPanel} from "@codemirror/search"
   import {startCompletion} from "@codemirror/autocomplete"
   import type {nativeHints} from "../src/workspace/native-language.js"
-  import {editor,type Session} from "./editor.js"
-  import {normalized,type Draft,type Edit} from "../src/workspace/drafts.js"
+  import {editor,separators,type Session} from "./editor.js"
+  import {applyEdits,endings,normalized,type Draft,type Edit} from "../src/workspace/drafts.js"
   import type {Language} from "../src/workspace/protocol.js"
   import type {Issue} from "../src/workspace/language.js"
 
-  let {draft,language,sessions,change,composed,openModule}:{
+  let {draft,language,sessions,change,composed,openModule,cursor}:{
     draft:Draft,language:Language,sessions:Map<string,Session>,
-    change:(edits:Edit[],composing:boolean)=>void,composed:()=>void,openModule:(id:string,line:number)=>void
+    cursor:(pos:number)=>void,change:(edits:Edit[],composing:boolean,separators?:string)=>void,composed:()=>void,openModule:(id:string,line:number)=>void
   }=$props()
   let hint=$state.raw<ReturnType<typeof nativeHints>>()
   let host:HTMLDivElement
@@ -27,7 +29,7 @@
     const {id:key,reset}=draft
     const session=sessions.get(key)
     const previous=session?.reset===reset?session:undefined
-    const cm=view=editor(host,normalized(draft.text),previous,()=>language,change,draft.format==="reorg",h=>hint=h)
+    const cm=view=editor(host,normalized(draft.text),previous,()=>language,change,draft.format==="reorg",h=>hint=h,cursor,()=>draft.text)
     // The scroller may be detached by the time Svelte runs cleanup.
     scroll=previous?.scroll
     cm.scrollDOM.addEventListener("scroll",remember)
@@ -55,6 +57,22 @@
       from:i.from,to:i.to,message:i.code+" · "+i.message,severity:i.severity
     }))))
   })
+  // Visual edits enter the same change listener and history as typing.
+  export function apply(expected:string,edits:Edit[],anchor:number) {
+    if(!view || view.state.doc.toString()!==expected || normalized(draft.text)!==expected)
+      throw new Error("The document changed. Select the control again.")
+    const mixed=/\r/.test(draft.text) && new Set(endings(draft.text)).size>1
+    const effects=mixed?[separators.of(endings(applyEdits(draft.text,edits)))]:[]
+    view.dispatch({changes:edits,effects,selection:{anchor},annotations:isolateHistory.of("full"),userEvent:"input.builder"})
+  }
+  export function reveal(span:Span) {
+    if(!view) return
+    view.dispatch({selection:{anchor:span.from,head:span.to},effects:EditorView.scrollIntoView(span.from,{y:"center"})})
+  }
+  export function history(forward:boolean){
+    if(!view) return
+    if((forward?redo:undo)(view)) cursor(view.state.selection.main.head)
+  }
   export function selection(){
     const range=view?.state.selection.main
     return {cursor:range?.from??0,end:range?.to??0}

@@ -1,0 +1,9 @@
+(view view-clock-report
+  (use org as o)
+  (from ["studio" "events"])
+  (expand copy [ "Plan" "Review"])
+  (expand clock (o/clocks record))
+  (format .title)
+  (group category (o/category record meta.source))
+  (measure minutes (sum (objects clock) clock.minutes))
+  (heading (line (text key) " " (duration total.minutes))))

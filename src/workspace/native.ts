@@ -63,7 +63,7 @@ export function nativeTable(draft:DraftInput,batch:RetainedInputs,durable:Set<st
   function render(opts:RunOptions,interaction?:Interaction):Table {
     const {result,params,state}=evaluate(batch,program,opts)
     projected?.()
-    const controls:Native={inputs,config:{params:opts.params??{},state,defaults:params,schema:signature},
+    const controls:Native={owners:[],counts:{},inputs,config:{params:opts.params??{},state,defaults:params,schema:signature},
       values:params,rich:false,menus:[],root:0,issues:result.warnings}
     const hasCommands=resolver.commands.size>0
     const machine=setup(program,sources,{...opts,state})
@@ -84,8 +84,36 @@ export function nativeTable(draft:DraftInput,batch:RetainedInputs,durable:Set<st
       return n
     }
     controls.root=menu([program.template.root.id])
+    // Compare units only where all members of a measured bucket are
+    // directly observable. A descendant branch may filter or repeat them.
+    let remaining=20000
+    const sampled=new Set<number>()
+    function compareUnits(bucket:Bucket,owner:number,row:number) {
+      if(remaining<=0 || sampled.has(owner) || !Object.keys(bucket.summary).length) return
+      sampled.add(owner)
+      if(!bucket.children.length || bucket.children.length>2000) return
+      const records=new Set<string>(), objects=new Map<string,Set<string>>()
+      for(const child of bucket.children) {
+        if(child.kind!=="leaf" || --remaining<0) return
+        records.add(JSON.stringify(child.record))
+        const seen=new Set<string>()
+        for(let i=child.history.length-1;i>=0;i--) {
+          if(--remaining<0) return
+          const {alias,objectKey}=child.history[i]
+          if(seen.has(alias)) continue
+          seen.add(alias)
+          if(!objects.has(alias)) objects.set(alias,new Set())
+          objects.get(alias)!.add(objectKey)
+        }
+      }
+      controls.counts[owner]={row,records:records.size,occurrences:bucket.children.length,
+        objects:[...objects].map(([key,ids])=>[key,ids.size])}
+    }
     let selected:Item|undefined
     const table=flatten({tree:result.tree,warnings:[]},durable,text,150000,{params,state},(row,item,route,i)=>{
+      const owner=program.sites.get(route.at(-1)!)!.from
+      controls.owners.push(owner)
+      if(item.kind!=="leaf") compareUnits(item,owner,i)
       if (i===interaction?.row) selected=item
       const display=item.presentation
       const index=menu(route,item)

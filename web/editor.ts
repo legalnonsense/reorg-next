@@ -1,7 +1,7 @@
 import {EditorState, StateEffect} from "@codemirror/state"
 import {EditorView, lineNumbers, keymap, highlightActiveLine, highlightActiveLineGutter} from "@codemirror/view"
 import {bracketMatching, foldGutter, foldKeymap, indentOnInput, HighlightStyle, syntaxHighlighting} from "@codemirror/language"
-import {defaultKeymap, history, historyKeymap} from "@codemirror/commands"
+import {defaultKeymap, history, historyKeymap, invertedEffects} from "@codemirror/commands"
 import {search, searchKeymap, highlightSelectionMatches} from "@codemirror/search"
 import {autocompletion, closeBrackets, closeBracketsKeymap, insertCompletionText, type CompletionContext} from "@codemirror/autocomplete"
 import {json} from "@codemirror/lang-json"
@@ -9,9 +9,10 @@ import {tags} from "@lezer/highlight"
 import {nativeHints} from "../src/workspace/native-language.js"
 import {nativeExtensions,reorgState,hints} from "./reorg-mode.js"
 import {completions} from "../src/workspace/language.js"
-import type {Edit} from "../src/workspace/drafts.js"
+import {endings,type Edit} from "../src/workspace/drafts.js"
 import type {Language} from "../src/workspace/protocol.js"
 
+export const separators=StateEffect.define<string>()
 export type Session={state:EditorState, scroll?:ReturnType<EditorView["scrollSnapshot"]>,reset:number}
 
 const colors=HighlightStyle.define([
@@ -22,8 +23,8 @@ const colors=HighlightStyle.define([
 ])
 
 export function editor(parent:HTMLElement, text:string, previous:Session|undefined,
-  language:()=>Language, changed:(edits:Edit[],composing:boolean)=>void,
-  native=false, help?:(hint:ReturnType<typeof nativeHints>)=>void) {
+  language:()=>Language, changed:(edits:Edit[],composing:boolean,separators?:string)=>void,
+  native=false, help?:(hint:ReturnType<typeof nativeHints>)=>void, cursor?:(pos:number)=>void, raw?:()=>string) {
   function complete(context:CompletionContext) {
     if(!context.explicit && !context.matchBefore(native?/["\w.!?:@/-]+$/:/["\w@.-]+$/)) return null
     const source=context.state.doc.toString()
@@ -48,12 +49,15 @@ export function editor(parent:HTMLElement, text:string, previous:Session|undefin
     search({top:true}),highlightSelectionMatches(),
     autocompletion({override:[complete],interactionDelay:0}),
     keymap.of([...closeBracketsKeymap,...searchKeymap,...historyKeymap,...foldKeymap,...defaultKeymap]),
+    invertedEffects.of(tr=>raw && tr.effects.some(e=>e.is(separators))?[separators.of(endings(raw()))]:[]),
     EditorView.updateListener.of(update=>{
       if(native && (update.selectionSet || update.docChanged)) help?.(hints(update.state,language()))
-      if(!update.docChanged) return
+      if(!update.docChanged) { if(update.selectionSet && update.view.hasFocus) cursor?.(update.state.selection.main.head);return }
       const edits:Edit[]=[]
       update.changes.iterChanges((from,to,_a,_b,insert)=>edits.push({from,to,insert:insert.toString()}))
-      changed(edits,update.view.composing)
+      const lines=update.transactions.flatMap(t=>t.effects).find(e=>e.is(separators))
+      changed(edits,update.view.composing,lines?.value)
+      if(update.view.hasFocus) cursor?.(update.state.selection.main.head)
     })
   ]
   const state=previous && previous.state.doc.toString()===text ?

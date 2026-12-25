@@ -1,0 +1,83 @@
+/* The workspace grid owns the splitters. Each pane scrolls independently. */
+.build-tools { padding-inline:16px }
+.build-tools button[aria-pressed=true], .builder button[aria-pressed=true] { background:var(--selected); color:var(--active) }
+.building .tools.panel-title { font-size:13px; padding:3px 8px; color:var(--ink); height:36px }
+.builder { min-width:0; min-height:0; display:flex; flex-direction:column; font-size:13px }
+.builder button { min-height:27px; padding:4px 6px; gap:4px }
+.builder .bar { display:flex; flex-wrap:wrap; gap:4px; align-items:center }
+.builder .link, .builder .additions button { color:var(--accent); font-weight:580 }
+.builder .danger { color:var(--error); border:1px solid currentColor }
+.builder .primary { padding:4px 11px }
+.builder .build-error { color:var(--error); padding:7px 12px; overflow:auto; max-height:25%; border-bottom:1px solid var(--rule) }
+.builder input, .builder select, .manage select { padding:5px 7px; min-width:0; max-width:100%; font:inherit;
+  border:1px solid var(--rule); border-radius:4px; color:var(--ink); background:var(--paper) }
+.builder select:focus-visible,.manage select:focus-visible { outline:2px solid var(--accent) }
+.builder input[type=checkbox] { width:auto; accent-color:var(--accent) }
+.manage select { display:block; width:100%; margin:6px 0 14px }
+.builder .stack { display:block; margin:0 0 10px; font-size:12px; color:var(--sub); font-weight:550 }
+.builder .stack :is(select,input) { font-size:13px; font-weight:400; display:block; width:100%; margin-top:4px }
+.builder .property,.builder .check { display:flex; align-items:center; gap:6px; min-height:28px }
+.builder .property { justify-content:space-between; padding-block:4px }
+.builder .property select { width:50% }
+.builder :is(small,.help) { color:var(--sub); font-size:12px }
+.builder .help { line-height:1.55; margin:8px 0; overflow-wrap:anywhere }
+.structure-list { overflow:auto; flex:1; padding:6px 0 }
+.structure-list button { justify-content:start; text-align:left; min-width:100%; width:max-content; max-width:max(100%,350px); white-space:nowrap; border-radius:0; gap:7px; position:relative }
+.structure-list .node { font-weight:650; color:var(--active); margin-top:4px }
+.structure-list .caret { flex:none; text-align:center; width:15px; color:var(--sub); font-size:14px }
+.structure-list .tree-name { font-size:12px; color:var(--sub); text-overflow:ellipsis; overflow:hidden }
+.structure-list button[aria-selected=true] { color:var(--active); background:var(--selected); box-shadow:inset 3px 0 var(--accent) }
+.structure-list button[data-movable=true] { cursor:grab; touch-action:none; user-select:none }
+.structure-list [data-drop=inside] { outline:2px dashed var(--accent); outline-offset:-2px }
+.structure-list [data-drop=before] { box-shadow:inset 0 3px var(--accent) }
+.structure-list [data-drop=after] { box-shadow:inset 0 -3px var(--accent) }
+.structure-actions { border-top:1px solid var(--rule); background:var(--surface); padding:8px }
+.structure-actions .bar + .bar { margin-top:4px }
+.structure-actions button { min-width:25px }
+.builder .crumbs { flex:none; display:flex; gap:3px; align-items:center; padding:6px 12px 0; overflow:auto; color:var(--sub);
+  font-size:12px; white-space:nowrap }
+.builder .crumbs button { color:var(--accent); padding:0 3px; min-height:23px }
+.builder .prop-title { padding:5px 14px; font-size:16px }
+.builder .prop-title button { font-size:13px }
+.property-body { flex:1; padding:6px 14px 12px; min-height:0; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere }
+.builder .rule-line { display:flex; flex-wrap:wrap; gap:4px; align-items:center; min-height:32px; border-bottom:1px solid var(--rule) }
+.rule-line small { margin-right:auto }
+.section-label { margin:15px 0 4px; color:var(--sub); font-size:12px; font-weight:650 }
+.builder .add-option { display:block; width:100%; padding:6px 5px; text-align:left; border-top:1px solid var(--rule); border-radius:0 }
+.add-option b { color:var(--accent); font-weight:600 }
+.add-option small { display:block; margin-top:2px }
+.builder .sample { flex:none; padding:9px 14px; background:var(--surface); border-top:1px solid var(--rule); max-height:20%; overflow:auto }
+.sample .mixed { white-space:pre; font:13px/1.55 ui-monospace,monospace; margin-top:5px }
+.row.linked { border-inline-start:2px solid var(--accent); background-color:color-mix(in srgb,var(--selected) 34%,var(--paper)) }
+.row.linked:hover, .tree .row.linked.chosen { background-color:var(--selected) }
+.builder .expr { margin:4px 0 7px; min-width:0 }
+.expr .arguments { padding-left:9px; border-left:2px solid var(--rule); margin:4px 0 }
+.expr .arguments .arguments .arguments { padding-left:5px }
+.expr-head { min-height:29px }
+.builder .expr-head button { padding:2px 4px; min-height:24px }
+.builder .expr-head input { flex:1 1 84px; width:80px; min-width:64px }
+.builder .expr-head .token { background:var(--surface); color:var(--key); font:12px ui-monospace,monospace; overflow-wrap:anywhere }
+.expr-head small { font-weight:550 }
+.expr-head strong { font-weight:620; color:var(--active) }
+.builder .expr-head button[title^="Edit"],.builder .expr-head button[title^="Evaluate"] { color:var(--sub); font-size:12px }
+.builder .inline-controls { display:flex; font-size:11px; justify-content:end; color:var(--sub); gap:2px; margin-top:-5px }
+.builder .inline-controls button { min-height:20px; padding:1px 5px }
+.builder .additions { gap:1px; margin:3px 0 }
+.builder .additions button { font-size:12px }
+.builder .settings { padding:4px; background:var(--surface); border-radius:4px }
+.builder .settings label { color:var(--sub); font-size:11px }
+.builder .settings input { width:50px; margin-left:3px }
+.builder .code-excerpt { display:block; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.5 ui-monospace,monospace;
+  background:var(--surface); text-align:left; width:100%; padding:8px; color:var(--key) }
+.builder .catalog { padding:6px; border-block:1px solid var(--accent); background:var(--surface); margin:6px 0 }
+.catalog .bar input { flex:1 1 120px }
+.builder .catalog-list { max-height:196px; overflow:auto; margin:5px 0; background:var(--paper) }
+.builder .catalog-choice { display:flex; width:100%; justify-content:space-between; text-align:left; color:var(--ink); font:12px ui-monospace,monospace }
+.builder .catalog-choice.current { color:var(--active); background:var(--selected) }
+.builder .catalog-choice small { font:11px system-ui,sans-serif }
+.catalog code { display:block; color:var(--key) }
+@media(max-width:900px) {
+  .panes.building { overflow:auto; grid-auto-flow:column }
+  .building .builder { font-size:12px }
+  .property-body { padding-inline:8px }
+}

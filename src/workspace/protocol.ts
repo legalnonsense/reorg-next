@@ -10,6 +10,10 @@ export type Interaction = Target & ({command:string} | {cursor:number, end:numbe
 export type Detail = {kind:"heading"|"leaf", display?:Presentation, menu?:number}
 export type Row = [key:string,parent:number,end:number,text:string,detail?:Detail]
 export type Native = {
+  // Normalized source offsets address only this successful draft. Hidden
+  // groups remain part of the logical ancestry even when rows are promoted.
+  owners:number[]
+  counts:Record<number,{row:number,records:number,occurrences:number,objects:[string,number][]}>
   config:Configuration, inputs:InputSpec[], values:Fields, menus:Action[][], root:number, issues:Issue[], rich:boolean
 }
 export type Table = { rows: Row[], occurrences: number, warnings: string[], diagnostics?:Diagnostic[], native?:Native, probe?:string }
