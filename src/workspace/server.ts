@@ -99,6 +99,12 @@ export async function serve(library:Library) {
       last=Date.now()
       switch(route) {
         case "/api/state": only(); return send(coordinator.state)
+        case "/api/org/capture": {
+          only("generation","alias")
+          integer(data.generation)
+          requireInput(typeof data.alias==="string")
+          return send(coordinator.captureTicket(data.generation,data.alias))
+        }
         case "/api/org/open": {
           integer(data.generation)
           if(typeof data.alias==="string"){
@@ -119,11 +125,21 @@ export async function serve(library:Library) {
           const x=data.op
           requireInput(typeof data.token==="string" && x && typeof x==="object" && !Array.isArray(x))
           const create=x.kind==="create",edit=x.kind==="update",move=x.kind==="move"
-          requireInput(create || edit || move || x.kind==="delete")
-          const keys=["kind",...(create||edit?["text"]:[]),...(create||move?["to"]:[])]
+          const capture=x.kind==="capture",task=x.kind==="task"
+          requireInput(create || edit || move || x.kind==="delete" || capture || task)
+          const keys=["kind",...(create||edit?["text"]:[]),...(create||move||capture?["to"]:[]),
+            ...(capture?["type","title","keyword","day","time"]:[]),...(task?["action","value","index"]:[])]
+          if(capture) requireInput(["task","event","note"].some(k=>x.type===k) &&
+            [x.title,x.keyword,x.day,x.time].every(v=>typeof v==="string" && v.length<=4096))
+          if(task){
+            requireInput(["complete","priority","scheduled","deadline","active"].some(k=>x.action===k) &&
+              typeof x.value==="string" && x.value.length<=256)
+            if(x.action==="active") integer(x.index)
+            else requireInput(x.index===undefined)
+          }
           requireInput(Object.keys(x).every(k=>keys.includes(k)))
           if(create || edit) requireInput(typeof x.text==="string" && Buffer.byteLength(x.text)<=1<<20)
-          if(create || move){
+          if(create || move || capture){
             const d=x.to
             requireInput(d && typeof d==="object" && !Array.isArray(d) && typeof d.alias==="string" &&
               typeof d.revision==="string" && ["end","before","after","child"].some(k=>d.where===k) &&

@@ -23,7 +23,7 @@ All O references below are to `reorg-org.el` and R to `reorg.el` at read-only re
 3. **Org adapter in TypeScript.** Check the reply against the captured inputs, translate ranges, assign identities, normalize civil dates, durations and finite stored-range slots, and construct immutable snapshots. This is Org-specific host code outside the engine. It creates no view rows. The same snapshot serves every template, including those that never mention dates.
 4. **Engine.** Pass `project({notes: snapshotA, other: snapshotB}, template, options)` ordinary JSON values. Only the engine filters, expands, drills, groups, orders, aggregates and formats. Template changes reuse these snapshots without another parse.
 
-The [adapter operations](ARCHITECTURE.md#adapter-contract-and-write-boundary) for this reader are `describe` (namespace `org`, schema version 1, field shapes below, snapshot and read-only origin lookup) and `snapshot` (ordered resolved sources → snapshots plus separate diagnostics and per-file metadata). A lookup takes a qualified record, expected revision and field path or object ID against the retained snapshot. Return the recorded spans with their meaning, all contributing targets for a derived value, or stale, ambiguous or unavailable. Never rematch by title or read a newer file for an old location. The snapshot reader itself has no file write operation. The [workspace edit provider](ORG-EDITING.md#write-boundary) uses these same snapshots, original bytes and origins for authorized edits. Reader v1.1 reports the effective TODO keywords and priority bounds and uses Org heading components for untitled tasks. This reader version participates in the revision.
+The [adapter operations](ARCHITECTURE.md#adapter-contract-and-write-boundary) for this reader are `describe` (namespace `org`, schema version 1, field shapes below, snapshot and read-only origin lookup) and `snapshot` (ordered resolved sources → snapshots plus separate diagnostics and per-file metadata). A lookup takes a qualified record, expected revision and field path or object ID against the retained snapshot. Return the recorded spans with their meaning, all contributing targets for a derived value, or stale, ambiguous or unavailable. Never rematch by title or read a newer file for an old location. The snapshot reader itself has no file write operation. The [workspace edit provider](ORG-EDITING.md#write-boundary) uses these same snapshots, original bytes and origins for authorized edits. Reader v1.2 reports the effective open and terminal sets alongside the flat keyword list, supports numeric priority bounds and uses Org heading components for untitled tasks. This reader version participates in the revision.
 
 ### Batch first
 
@@ -58,6 +58,12 @@ Use validated data settings per file. Clear them between buffers. Reject unknown
 
 The first verified profile is Emacs 29.4.50 with Org 9.6.15. Per the implementation decision, check capabilities and wire compatibility at runtime without an exact build allowlist. Record both versions and the reader/schema build in each result. Run `EMACS=/absolute/path/to/emacs npm run test:backend` to check another executable against real native fixtures, then run the full integration suite with that executable. Missing or incompatible backends fail explicitly.
 
+## Direct task actions
+
+For a [daily action](DAILY.md#org-behavior), the provider sends the same normalized text and settings for one retained file plus a bounded task request. The host chooses the heading line and, for an ordinary active stamp, the character offset and day delta. Only the fixed operations in `ro-apply` are available. The task process uses the local time zone and allows Org startup options for logging only. It temporarily enables changes in the transient buffer. Snapshot reads retain the read-only UTC profile above.
+
+The reply contains a direct entry replacement, its old length and the new positions of the old line endings. Emacs checks that the whole prefix and suffix are unchanged. The provider reconstructs mixed line endings, stages and checks a fresh snapshot and uses the [existing writer](ORG-EDITING.md#write-boundary). No path, hook or program is accepted as a task action.
+
 ## JSON protocol v1
 
 One compact UTF-8 JSON object per LF-terminated frame on stdin and stdout, embedded newlines escaped. Batch sends one request, closes stdin, reads one reply and requires clean exit for success. Reserve stdout for the reply. Send bounded operational logs to stderr without document contents. Never construct a command line from document text. Example round trip for an empty source, pretty-printed for readability.
@@ -69,8 +75,8 @@ One compact UTF-8 JSON object per LF-terminated frame on stdin and stdout, embed
 ```json
 {
   "v":1,"id":"r7","ok":true,
-  "backend":{"emacs":"29.4.50","org":"9.6.15","reader":"org-v1.1"},
-  "sources":[{"key":"a","todoKeywords":["TODO","DONE"],"priorities":["A","C"],"preamble":{"events":[],"origins":[]},"headings":[]}],
+  "backend":{"emacs":"29.4.50","org":"9.6.15","reader":"org-v1.2"},
+  "sources":[{"key":"a","sequences":[{"open":["TODO"],"done":["DONE"]}],"todoKeywords":["TODO","DONE"],"priorities":["A","C"],"preamble":{"events":[],"origins":[]},"headings":[]}],
   "warnings":[]
 }
 ```

@@ -25,7 +25,7 @@
   const conflict=$derived(/file changed|path changed|session changed|locked|expired|conflict|uncertain/i.test(issue))
   const priorities=$derived.by(()=>{
     const [first,last]=form.priorities
-    if(!first || !last) return []
+    if(first?.length!==1 || last?.length!==1) return []
     return Array.from({length:Math.min(64,last.charCodeAt(0)-first.charCodeAt(0)+1)},(_,i)=>String.fromCharCode(first.charCodeAt(0)+i))
   })
   function error(e:unknown){return e instanceof Error?e.message:"Entry operation failed"}
@@ -199,6 +199,9 @@
             <option value="">Default</option>{#each priorities as letter}<option>{letter}</option>{/each}
           </select></label>
         </div>
+        {#if initial.terminals.length && !create}
+          <small>To complete this task with Org logging and repeat handling, use <kbd>x</kbd> in the outline.</small>
+        {/if}
         <label>Local tags<input aria-label="Local tags" placeholder="Separate with spaces" value={values.tags}
           oninput={e=>{values.tags=e.currentTarget.value;visual("tags")}}/></label>
         {#if form.inheritedTags.length}<small>Inherited tags · {form.inheritedTags.join(", ")}</small>{/if}

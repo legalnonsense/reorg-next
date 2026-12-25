@@ -59,6 +59,9 @@ async function load(inputs: Inputs) {
   requireInput(Object.keys(sources).length, "No snapshots supplied")
   const editable=new Set(inputs.org.filter(x=>x.editable).map(x=>x.alias))
   const info = Object.entries(sources).map(([alias,s])=>({alias,adapter:s.adapter,revision:s.revision,editable:editable.has(alias),
+    ...(editable.has(alias) && {filename:basename(inputs.org.find(f=>f.alias===alias)!.file.path),
+      externalCompletion:inputs.org.find(f=>f.alias===alias)!.externalCompletion,
+      openKeywords:batch!.metadata[s.key].sequences.flatMap(seq=>seq.open)}),
     count:s.records.length, fields:fieldPaths(s,!!batch && Object.hasOwn(batch.snapshots,alias))}))
   // Retain the read-only batch here. Only data goes over the worker port.
   const durable = new Set<string>()

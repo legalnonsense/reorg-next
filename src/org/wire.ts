@@ -156,11 +156,11 @@ export async function acquire(request: Record<string, Source>, maxBytes: number)
 
 const reader = fileURLToPath(new URL("../../src/org/reader.el", import.meta.url))
 
-async function batch(frame: string, options: Options, home: string): Promise<Buffer> {
+async function batch(frame: string, options: Options, home: string, localTime=false): Promise<Buffer> {
   const { signal, emacs = "emacs", timeoutMs = 30_000, maxReplyBytes = 128 * 1024 * 1024 } = options
   return new Promise((resolve, reject) => {
     const child = spawn(emacs, ["-Q", "--batch", "-l", reader], {
-      cwd: home, env: { HOME: home, TMPDIR: home, LANG: "C.UTF-8", TZ: "UTC", PATH: "/usr/local/bin:/usr/bin:/bin" },
+      cwd: home, env: { HOME: home, TMPDIR: home, LANG: "C.UTF-8", TZ: localTime ? new Intl.DateTimeFormat().resolvedOptions().timeZone : "UTC", PATH: "/usr/local/bin:/usr/bin:/bin" },
       stdio: ["pipe","pipe","ignore"]
     })
     const chunks: Buffer[] = []
@@ -192,12 +192,12 @@ async function batch(frame: string, options: Options, home: string): Promise<Buf
   })
 }
 
-export async function exchange(inputs: Map<string, Input>, options: Options) {
+export async function exchange(inputs: Map<string, Input>, options: Options, task?:{line:number,action:string,value:string,offset?:number,delta?:number}) {
   const id = randomUUID()
-  const sources = Array.from(inputs.values(), ({key, text, settings}) => ({key,text,settings}))
+  const sources = Array.from(inputs.values(), ({key, text, settings}) => ({key,text,settings,task}))
   const home = await mkdtemp(join(tmpdir(), "reorg-org-"))
   let bytes: Buffer
-  try { bytes = await batch(JSON.stringify({v:1, id, op:"parse", sources}) + "\n", options, home) }
+  try { bytes = await batch(JSON.stringify({v:1, id, op:"parse", sources}) + "\n", options, home, !!task) }
   finally { await rm(home, {recursive:true, force:true}) }
   const received = performance.now()
   let reply: Fields
@@ -220,7 +220,7 @@ export async function exchange(inputs: Map<string, Input>, options: Options) {
   }
   if (!reply.ok) throw new OrgError(diagnostic(reply.error))
   const backend = map(reply.backend)
-  check(str(backend.emacs) && str(backend.org) && backend.reader === "org-v1.1", "Unsupported reader")
+  check(str(backend.emacs) && str(backend.org) && backend.reader === "org-v1.2", "Unsupported reader")
   const results = list(reply.sources).map(map)
   check(results.length === sources.length && results.every((r,i) => r.key === sources[i].key), "Unexpected source order")
   const parseMs = reply.parseMs, readerMs = reply.readerMs

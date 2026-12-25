@@ -17,6 +17,9 @@ input.once("message", ({sources,durable,start,native,editable}: {
   input.close()
   port.postMessage({cloneMs:performance.now()-start})
   const enriched={...sources,...native?.snapshots}
+  const states=new Map<string,Map<string|number,string>>()
+  for(const [alias,s] of Object.entries(sources)) if(s.adapter==="org" && editable.size)
+    states.set(alias,new Map(s.records.map(r=>[r.id,String(r.fields.todoType??"none")])))
   let retained:RetainedInputs|undefined
   port.on("message", ({draft,flag,interaction,env}:{
     draft:DraftInput,flag:Int32Array,interaction?:Interaction,env:Pick<Language,"libraries"|"today">
@@ -29,9 +32,12 @@ input.once("message", ({sources,durable,start,native,editable}: {
       // Keep the qualified identities in the host, keyed by actual view rows.
       const entries=new Map<string,EntryRef>()
       const capture:Capture|undefined=editable.size?(leaf,row)=>{
+        const detail=row[4]??={kind:"leaf"}
+        detail.source=leaf.source
+        detail.taskState=states.get(leaf.source)?.get(leaf.record[2])
         if(!editable.has(leaf.source) || leaf.record[0]!=="org" || typeof leaf.record[2]!=="string") return
         entries.set(row[0],{alias:leaf.source,key:leaf.record[1],id:leaf.record[2],revision:leaf.revision})
-        ;(row[4]??={kind:"leaf"}).editable=true
+        detail.editable=true
       }:undefined
       const result = draft.format==="reorg" ? nativeTable(draft,retained??=new RetainedInputs(enriched,cancelled),durable,
         {...env,descriptors:native?.descriptors,cancelled},interaction,()=>{finished=performance.now()},capture) : project(sources,parseDocument(text),{functions,cancelled})

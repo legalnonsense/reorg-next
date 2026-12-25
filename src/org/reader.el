@@ -5,8 +5,16 @@
 (require 'org-element)
 (require 'json)
 
+(defconst ro-log-options
+  (cl-remove-if-not
+   (lambda (o) (memq (nth 1 o) '(org-log-done org-log-repeat org-log-reschedule
+                                 org-log-redeadline org-log-into-drawer
+                                 org-log-states-order-reversed)))
+   org-startup-options))
+
 (setq org-inhibit-startup t org-element-use-cache nil org-startup-folded nil
-      org-startup-options nil org-id-track-globally nil org-mode-hook nil
+      org-startup-options nil
+      org-id-track-globally nil org-mode-hook nil
       enable-local-variables nil enable-local-eval nil make-backup-files nil
       auto-save-default nil org-confirm-babel-evaluate t
       coding-system-for-read 'utf-8-unix coding-system-for-write 'utf-8-unix)
@@ -374,6 +382,9 @@
     (puthash "localTags" (vconcat (mapcar #'ro-text local)) fields)
     sources))
 
+(defun ro-priority-name (value)
+  (if (< value 65) (number-to-string value) (char-to-string value)))
+
 (defun ro-heading (h index end parent file)
   (let* ((start (ro-beg h)) (line (ro-line-end start))
          (section (car (org-element-contents h)))
@@ -409,7 +420,7 @@
       (puthash "effectivePriority"
                (cond (priority (char-to-string priority))
                      (default (ro-slice default))
-                     (t (char-to-string org-priority-default))) fields)
+                     (t (ro-priority-name org-priority-default))) fields)
       (unless priority
         (if default (ro-origin ["effectivePriority"] (list default) '("file") t)
           (ro-origin ["effectivePriority"] nil nil t))))
@@ -432,14 +443,74 @@
     (puthash "events" (ro-events (ro-at h :title) section nil) fields)
     (list fields sources tags comment archive index (vconcat (nreverse ro-origins)))))
 
+;; Run a fixed operation in the same transient buffer as the reader.  Only
+;; the selected direct entry may change, even when Org updates statistics.
+(defun ro-interactive (&rest _)
+  (ro-fail "INTERACTIVE" "Org needs interactive input. Finish this action in Emacs."))
+
+(defun ro-apply (command)
+  (let* ((start (point)) (end (org-entry-end-position))
+         (prefix (buffer-substring-no-properties 1 start))
+         (suffix (buffer-substring-no-properties end (point-max)))
+         (target (current-buffer))
+         (action (gethash "action" command)) (value (gethash "value" command))
+         (org-auto-align-tags nil)
+         (buffer-read-only nil) (org-log-setup nil)
+         (newlines nil))
+    (save-excursion
+      (while (search-forward "\n" end t)
+        (push (copy-marker (1- (point)) t) newlines)))
+    (cl-letf (((symbol-function 'org-align-tags) #'ignore)
+              ((symbol-function 'y-or-n-p) #'ro-interactive)
+              ((symbol-function 'yes-or-no-p) #'ro-interactive)
+              ((symbol-function 'read-from-minibuffer) #'ro-interactive))
+      (condition-case nil
+          (progn
+            (cond
+             ((equal action "complete")
+              (let* ((old (org-get-todo-state))
+                     (sets (cl-remove-if-not (lambda (s) (member old s)) org-todo-sets)))
+                (unless (and (= (length sets) 1) (member old org-not-done-keywords)
+                             (member value (car sets)) (member value org-done-keywords))
+                  (ro-fail "STATE" "Choose a terminal state in this task's own sequence."))
+                (org-todo value)))
+             ((equal action "priority")
+              (org-priority (if (equal value "") 'remove (org-priority-to-value value))))
+             ((member action '("scheduled" "deadline"))
+              (let* ((prior (org-entry-get nil (upcase action)))
+                     (clock (and prior (org-get-compact-tod prior)))
+                     (date (if (org-string-nw-p clock) (concat value " " clock) value)))
+                (if (equal action "scheduled") (org-schedule nil date) (org-deadline nil date))))
+             ((equal action "active")
+              (goto-char (+ start (gethash "offset" command)))
+              (unless (and (< (point) end) (org-at-timestamp-p 'active))
+                (ro-fail "STAMP" "Active timestamp no longer matches."))
+              (org-timestamp-change (gethash "delta" command) 'day))
+             (t (ro-fail "ACTION" "Unknown task action")))
+            (when org-log-setup
+              (unless (memq org-log-note-how '(time state)) (ro-interactive))
+              (save-window-excursion (save-current-buffer (org-add-log-note)))
+              (when org-log-setup (ro-interactive))))
+        (error (ro-fail "ACTION" "Org could not apply this action safely. Review it in Emacs."))))
+    (set-buffer target)
+    (widen)
+    (let ((stop (- (point-max) (length suffix))))
+      (unless (and (<= start stop)
+                   (equal prefix (buffer-substring-no-properties 1 start))
+                   (equal suffix (buffer-substring-no-properties stop (point-max))))
+        (ro-fail "SCOPE" "Org changed another entry, possibly a parent counter. Finish in Emacs."))
+      (ro-map "size" (- end start) "text" (buffer-substring-no-properties start stop)
+              "lines" (vconcat (mapcar (lambda (m) (- (marker-position m) start)) (nreverse newlines)))))))
+
 (defun ro-parse (source)
   (let* ((ro-key (gethash "key" source)) (text (gethash "text" source))
          (settings (gethash "settings" source))
+         (org-startup-options (and (gethash "task" source) ro-log-options))
          (todos (gethash "todoSequences" settings))
          (priority (gethash "priorities" settings ["A" "C" "B"]))
-         (org-priority-highest (string-to-char (aref priority 0)))
-         (org-priority-lowest (string-to-char (aref priority 1)))
-         (org-priority-default (string-to-char (aref priority 2)))
+         (org-priority-highest (org-priority-to-value (aref priority 0)))
+         (org-priority-lowest (org-priority-to-value (aref priority 1)))
+         (org-priority-default (org-priority-to-value (aref priority 2)))
          (org-todo-keywords
           (if todos (cl-loop for seq across todos collect
                              (append '(sequence) (gethash "open" seq) '("|") (gethash "done" seq) nil))
@@ -459,6 +530,11 @@
       (goto-char 1)
       (delay-mode-hooks (org-mode))
       (widen)
+      (when-let ((command (gethash "task" source)))
+        (goto-char 1)
+        (forward-line (1- (gethash "line" command)))
+        (unless (org-at-heading-p) (ro-fail "STALE" "Missing Org heading"))
+        (throw 'task-result (ro-map "key" ro-key "change" (ro-apply command))))
       (let* ((before (float-time))
              (tree (prog1 (org-element-parse-buffer)
                      (cl-incf ro-parse-time (- (float-time) before))))
@@ -478,9 +554,14 @@
         (unless (equal text (buffer-substring-no-properties 1 (point-max)))
           (ro-fail "ORG_MUTATION" "Input text changed during parsing"))
         (ro-map "key" ro-key "properties" (gethash "properties" (car file))
+                "sequences" (vconcat (mapcar (lambda (seq)
+                                   (ro-map "open" (vconcat (cl-remove-if-not
+                                          (lambda (k) (member k org-not-done-keywords)) seq))
+                                           "done" (vconcat (cl-remove-if-not
+                                          (lambda (k) (member k org-done-keywords)) seq)))) org-todo-sets))
                 "todoKeywords" (vconcat (mapcar #'ro-text org-todo-keywords-1))
-                "priorities" (vector (char-to-string org-priority-highest)
-                                     (char-to-string org-priority-lowest))
+                "priorities" (vector (ro-priority-name org-priority-highest)
+                                     (ro-priority-name org-priority-lowest))
                 "preamble" (ro-map "events" pre "origins" (vconcat (nreverse ro-origins)))
                 "headings" (vconcat (nreverse result)))))))
 
@@ -501,8 +582,8 @@
               (cl-letf (((symbol-function 'org-file-contents) #'ro-deny)
                         ((symbol-function 'make-network-process) #'ro-deny)
                         ((symbol-function 'org-babel-execute-src-block) #'ro-deny))
-                (setq sources (vconcat (mapcar #'ro-parse (gethash "sources" input)))))
-              (ro-map "ok" t "backend" (ro-map "emacs" emacs-version "org" (org-version) "reader" "org-v1.1")
+                (setq sources (vconcat (mapcar (lambda (s) (catch 'task-result (ro-parse s))) (gethash "sources" input)))))
+              (ro-map "ok" t "backend" (ro-map "emacs" emacs-version "org" (org-version) "reader" "org-v1.2")
                       "sources" sources "warnings" (vconcat (nreverse ro-warnings))
                       "parseMs" (* 1000 ro-parse-time) "readerMs" (* 1000 (- (float-time) before)))))))
     (puthash "id" (gethash "id" input) result)

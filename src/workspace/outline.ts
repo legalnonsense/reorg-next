@@ -4,6 +4,7 @@ import type { Table, Row } from "./protocol.js"
 export type Bookmark = {
   closed:Set<string>, selection:string[], anchor:string[], offset:number, left:number, inView:boolean
 }
+export type RowFilter={query:string,source:string,state:string}
 export type Branch = {index:number, children:Branch[]}
 
 // All indices address the complete preorder table. Navigation uses ranks in
@@ -20,7 +21,9 @@ export class Outline {
   restoredTop=0
   restored=false
 
-  constructor(readonly table: Table, bookmark?: Bookmark) {
+  private included?:Uint8Array
+  get filtered(){return !!this.included}
+  constructor(readonly table: Table, bookmark?: Bookmark, filter?:RowFilter) {
     this.rows=table.rows
     const n=this.rows.length
     this.depth=new Int32Array(n)
@@ -28,13 +31,25 @@ export class Outline {
     this.count=new Int32Array(n+1)
     this.rank=new Int32Array(n)
     const keys=new Map<string,number>()
+    // Keep job indices intact. Only expose matching leaves and their ancestry.
+    if(filter && (filter.query.trim() || filter.source || filter.state)){
+      const show=this.included=new Uint8Array(n)
+      const q=filter.query.trim().toLowerCase()
+      for(let i=n-1;i>=0;i--){
+        const [,parent,,text,detail]=this.rows[i]
+        if(detail?.kind==="leaf" && (!filter.source || filter.source===detail.source) &&
+           (!filter.state || filter.state===detail.taskState) && text.toLowerCase().includes(q)) show[i]=1
+        if(show[i] && parent>=0) show[parent]=1
+      }
+    }
     for(let i=0;i<n;i++){
       const [key,parent]=this.rows[i]
+      if(this.included && !this.included[i]) continue
       keys.set(key,i)
       this.position[i]=++this.count[parent+1]
       this.depth[i]=parent<0 ? 1 : this.depth[parent]+1
     }
-    this.closed=new Set(bookmark?.closed)
+    this.closed=new Set(this.included?[]:bookmark?.closed)
     this.rebuild()
     const find=(candidates:string[])=>{
       for(const key of candidates){
@@ -44,7 +59,8 @@ export class Outline {
       return this.visible[0] ?? -1
     }
     this.selected=find(bookmark?.selection ?? [])
-    if(bookmark && n) {
+    if(this.included) this.selected=this.visible.find(i=>this.rows[i][4]?.kind==="leaf")??-1
+    if(bookmark && this.selected>=0) {
       this.restored=this.rows[this.selected][0]===bookmark.selection[0]
       this.restoredTop=this.rank[find(bookmark.anchor)]
     }
@@ -78,6 +94,7 @@ export class Outline {
     this.rank.fill(-1)
     this.visible=[]
     for(let i=0;i<this.rows.length;){
+      if(this.included && !this.included[i]) {i++;continue}
       this.rank[i]=this.visible.push(i)-1
       i=this.folded(i) ? this.rows[i][2] : i+1
     }
@@ -105,13 +122,13 @@ export class Outline {
     const i=this.selected
     if(i<0) return
     if(this.branch(i) && this.folded(i)===right) this.fold(!right)
-    else if(right && this.branch(i)) this.selected++
+    else if(right && this.branch(i)) this.move(1)
     else if(!right && this.parent(i)>=0) this.selected=this.parent(i)
   }
   matches(query:string) {
     const q=query.trim().toLowerCase()
     const result:number[]=[]
-    if(q) this.rows.forEach((row,i)=>{if(row[3].toLowerCase().includes(q)) result.push(i)})
+    if(q) this.rows.forEach((row,i)=>{if((!this.included || this.included[i]) && row[3].toLowerCase().includes(q)) result.push(i)})
     return result
   }
   reveal(i:number) {

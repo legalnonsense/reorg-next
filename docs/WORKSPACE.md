@@ -1,5 +1,7 @@
 # Milestone 3 · Interactive workspace
 
+[Milestone 6](DAILY.md) adds a daily dashboard, capture, file and status filters, and direct Org actions to this workspace. The dashboard is an editable native template. Filtering retains the original projection row indices. The same entry provider and saved history handle both full edits and quick actions.
+
 **Approved design.** Serve one compiled web application from a local Node process. Open it in Firefox. Evaluate on retained snapshots in a Node worker. Keep navigation, folding, selection and editing local to the window. A template change can start a projection. Browsing and template evaluation reuse the loaded sources. [Milestone 5](ORG-EDITING.md) additionally starts isolated Emacs for explicit Org draft checks, new entries and changes to authorized files. See [Milestone 3D.4](NATIVE-WORKSPACE.md) for native editing, interactive views and the Firefox measurements. [Milestone 4](BUILDER.md) adds a synchronized visual editor for native views.
 
 The product surface is the outline. The user can work with just that outline, compare an occurrence with its source, or change the template beside the same view. The [execution model](TEMPLATE-SEMANTICS.md#execution-order), [identity model](ARCHITECTURE.md#identity-and-immutable-data) and [read-only snapshot contract](ORG-ADAPTER.md#implementation-notes) stand. No engine or adapter changes are prerequisites.

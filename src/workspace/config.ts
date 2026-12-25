@@ -7,15 +7,16 @@ import { requireInput } from "./problem.js"
 import { Store } from "./store.js"
 import { parseDocument } from "../index.js"
 import type { Language, Format } from "./protocol.js"
+import type { CaptureSettings } from "../org/entry-model.js"
 import type { Settings } from "../org/index.js"
 
 export type Pin = { path: string, canonical: string }
 export type Inputs = {
-  org: { alias: string, file: Pin, settings?: Settings, key?: string, editable?:boolean }[]
+  org: { alias: string, file: Pin, settings?: Settings, key?: string, editable?:boolean, externalCompletion?:boolean }[]
   snapshots: Pin[]
 }
 export type Library = Pick<Language,"libraries"|"today"> & {
-  name: string, inputs: Inputs, templates: Store["entries"], store:Store
+  name: string, capture?:CaptureSettings, inputs: Inputs, templates: Store["entries"], store:Store
 }
 
 export {Problem,requireInput} from "./problem.js"
@@ -68,13 +69,14 @@ export async function library(path: string): Promise<Library> {
     const spec = typeof raw === "string" ? {file:raw} : raw
     requireInput(alias && object(spec))
     requireInput(spec.editable===undefined || typeof spec.editable==="boolean","Expected editable to be a boolean")
+    requireInput(spec.externalCompletion===undefined || typeof spec.externalCompletion==="boolean","Expected externalCompletion to be a boolean")
     const source=await pin(base,spec.file)
     if(spec.editable) {
       const st=await stat(source.canonical)
       requireInput(source.path===source.canonical && st.nlink===1 && st.uid===process.getuid?.() && !!(st.mode&0o200),
         "Writable Org inputs must be direct, singly linked files owned and writable by this user")
     }
-    inputs.org.push({alias, file:source, editable:spec.editable, settings:spec.settings as Settings | undefined,
+    inputs.org.push({alias, file:source, editable:spec.editable, externalCompletion:spec.externalCompletion, settings:spec.settings as Settings | undefined,
       key:spec.key as string | undefined})
   }
   for (const name of snapshots) inputs.snapshots.push(await pin(base,name))
@@ -116,8 +118,21 @@ export async function library(path: string): Promise<Library> {
     remaining-=Buffer.byteLength(text)
     libraries[id]={text,revision:createHash("sha256").update(text).digest("hex")}
   }
-  const today=config.today??new Intl.DateTimeFormat("sv-SE").format(new Date())
-  requireInput(typeof today==="string" && /^\d{4}-\d{2}-\d{2}$/.test(today),"Invalid host date")
+  const today=config.today
+  requireInput(today===undefined || typeof today==="string" && /^\d{4}-\d{2}-\d{2}$/.test(today),"Invalid host date")
+  let pinned:string|undefined=today
   const store=new Store(dir,entries)
-  return {name:config.name, libraries,today,inputs, templates:store.entries, store}
+  const capture=config.capture??{}
+  requireInput(object(capture),"Expected capture destinations")
+  for(const [kind,d] of Object.entries(capture)) {
+    requireInput(["task","event","note"].includes(kind) && object(d) &&
+      Object.keys(d).every(k=>["alias","keyword","parentId"].includes(k)) &&
+      inputs.org.some(f=>f.editable && f.alias===d.alias) &&
+      (d.keyword===undefined || kind!=="note" && typeof d.keyword==="string" && d.keyword) &&
+      (d.parentId===undefined || typeof d.parentId==="string" && d.parentId),"Invalid capture destination")
+  }
+  // The host can also pin the date programmatically, e.g. for a replay.
+  return {name:config.name,capture:capture as CaptureSettings,libraries,inputs,templates:store.entries,store,
+    get today():string {return pinned??new Intl.DateTimeFormat("sv-SE").format(new Date())},
+    set today(day:string){pinned=day}}
 }

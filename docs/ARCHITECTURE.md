@@ -24,6 +24,8 @@ These tradeoffs have yet to be benchmarked. All three can implement the contract
 
 Use plain data at each boundary. Keep raw source bytes and backend handles with the adapter. An index may accelerate lookup but must be disposable. Rebuilding from the same ordered inputs, template, catalog and parameters must reproduce the same result.
 
+The [daily workspace](DAILY.md) follows this boundary. An ordinary native view defines the dashboard. Browser filtering retains projection handles. The workspace resolves a handle to a revision-qualified source entry, asks the Org provider for a proposed edit, validates the staged snapshot and publishes it after installation. Quick capture names a writable destination and revision instead of a projected row. Neither path adds mutation primitives to template evaluation.
+
 ## Identity and immutable data
 
 Use typed tuples or equivalent structured keys. Joining display strings loses boundaries, types and duplicates.

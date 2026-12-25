@@ -157,6 +157,17 @@
         pick?.(model.selected)
     }
   }
+  function context(event:MouseEvent) {
+    const item=(event.target as Element).closest<HTMLElement>("[data-row]")
+    if(!item) return
+    const i=Number(item.dataset.row)
+    if(!model.rows[i][4]?.editable) return
+    event.preventDefault()
+    focus()
+    model.selected=i
+    update()
+    dispatch("taskActions")
+  }
   function click(event:MouseEvent) {
     const target=event.target as Element
     const item=target.closest<HTMLElement>("[data-row]")
@@ -208,7 +219,7 @@
 
 <div class="tree" role="tree" aria-label={label} tabindex="0" bind:this={viewport} bind:clientHeight={height}
   aria-activedescendant={frame.selected>=0?"row-"+frame.selected:undefined}
-  onscroll={scrolled} onkeydown={key} onclick={click}>
+  onscroll={scrolled} onkeydown={key} oncontextmenu={context} onclick={click}>
   <div class="canvas" style:height={frame.length+"px"}>
     {#each frame.nodes as node (node.index)}{@render item(node)}{/each}
   </div>

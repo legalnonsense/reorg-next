@@ -1,6 +1,9 @@
 export const commands = {
   picker:["t","Choose template"], previous:["[","Previous template"], next:["]","Next template"],
   find:["/","Find in outline"], sources:["f","List sources"], reload:["r","Reload sources"],
+  quick:["q","Quick capture"], taskActions:["a","Task actions"], completeTask:["x","Complete task"],
+  reschedule:["s","Reschedule"], defer:["j","Defer"], prioritize:["!","Set priority"], refile:["m","Refile subtree"],
+  narrow:["\\","Filter projection"],
   editEntry:["Enter","Edit Org entry"], newEntry:["i","New Org entry"],
   undoOrg:["Ctrl+z","Undo saved Org change"], redoOrg:["Ctrl+Shift+z","Redo saved Org change"],
   theme:["d","Switch theme"], help:["F8","Commands"],

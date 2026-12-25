@@ -1,6 +1,6 @@
 import {basename} from "node:path"
 import type {readOrg} from "../org/index.js"
-import {choices,openEntry,prepare,preview} from "../org/entries.js"
+import {choices,openEntry,prepare,preview,capturePlan,taskPlan} from "../org/entries.js"
 import type {EntryOp,EntryRef} from "../org/entry-model.js"
 import {checked,requireInput,type Inputs} from "./config.js"
 import {writable} from "./write-org.js"
@@ -29,10 +29,16 @@ export async function provide(batch:Awaited<ReturnType<typeof readOrg>>|undefine
     return {files,form,children:0}
   }
   const {op}=request
-  requireInput((op.kind==="create")===!ref,"Unexpected entry operation")
+  requireInput((op.kind==="create" || op.kind==="capture")===!ref,"Unexpected entry operation")
   if("to" in op) {
     writable(inputs,op.to.alias)
-    requireInput(op.kind!=="create" || alias===op.to.alias,"Creation file changed")
+    requireInput(op.kind==="move" || alias===op.to.alias,"Creation file changed")
   }
-  return request.action==="check"?inspect(op):prepare(batch,ref,op)
+  if(request.action==="check") return inspect(op)
+  if(op.kind==="task"){
+    requireInput(op.action!=="complete" || !input.externalCompletion,"This file requires completion hooks in Emacs.")
+    return taskPlan(batch,ref!,op)
+  }
+  if(op.kind==="capture")return capturePlan(batch,op)
+  return prepare(batch,ref,op)
 }

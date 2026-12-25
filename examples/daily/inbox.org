@@ -1,0 +1,8 @@
+#+TITLE: Inbox
+#+TODO: TASK NEXT WAIT | DONE CANCELLED
+#+TODO: EVENT | HELD
+
+* TASK Order mounting tape :errands:
+* Ask about the letterpress course
+* TASK [#B] Return the light meter
+SCHEDULED: <2026-12-25 Fri 16:00>

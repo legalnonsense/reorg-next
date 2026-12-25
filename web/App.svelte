@@ -4,6 +4,7 @@
   import Builder from "./Builder.svelte"
   import {starter as starterSource} from "../src/workspace/controls.js"
   import type {Span} from "../src/language/reader.js"
+  import Quick,{type DailyMode,type CaptureDraft} from "./Quick.svelte"
   import Tree from "./Tree.svelte"
   import Icon from "./Icon.svelte"
   import { commands, actions, shortcut, type Command } from "./commands.js"
@@ -28,7 +29,7 @@
   let hidden=$state<Panel[]>(["editor"]),weights=$state({structure:22,properties:34,editor:36,preview:44})
   function visible(p:Panel) {return maximized?maximized===p:!hidden.includes(p)}
   const openPanels=$derived(panels.filter(visible))
-  const tracks=$derived(openPanels.map(p=>"minmax(0,"+weights[p]+"fr)").join(" 6px "))
+  const tracks=$derived(openPanels.map(p=>"minmax(var(--panel-min,0px),"+weights[p]+"fr)").join(" 6px "))
   function showPanel(p:Panel) {
     maximized=""
     hidden=hidden.filter(n=>n!==p)
@@ -108,7 +109,7 @@
   const info=$derived(outline?.table.native)
   const params=$derived(native && (stale || !info)?declaredParameters(normalized(activeDraft.text)):
     info?.inputs.filter(x=>!x.state)??[])
-  const reserved=new Set([...Object.values(commands).map(c=>c[0]),"i","Enter","Tab"])
+  const reserved=$derived(new Set([...actions.filter(a=>writable.length || !orgCommands.has(a)).map(a=>commands[a][0]),"i","Enter","Tab"]))
   function conflict(action:Action) {
     return action.conflict || action.key && (reserved.has(action.key) || /^(Ctrl|Alt|Meta)\+/.test(action.key))?"menu only":""
   }
@@ -119,24 +120,56 @@
   let newFile=$state(""),orgNotice=$state(""),orgBusy=$state(false)
   let priorOrg=$state<string>(),orgDirty=false,orgText=""
   const canEdit=$derived(!!outline?.rows[selected]?.[4]?.editable && !!resultJob && !stale && !busy && !orgBusy)
-  const orgCommands=new Set(["editEntry","newEntry","undoOrg","redoOrg"])
+  const orgCommands=new Set(["editEntry","newEntry","undoOrg","redoOrg","quick","taskActions","completeTask","reschedule","defer","prioritize","refile","narrow"])
+  let daily=$state<DailyMode>(),captureDraft=$state.raw<CaptureDraft>()
+  let filtering=$state(false),filterInput=$state.raw<HTMLInputElement>()
+  let filter=$state({query:"",source:"",state:""})
+  const filtered=$derived(!!(filter.query.trim() || filter.source || filter.state))
+  function refilter(clear=false){
+    if(clear) filter={query:"",source:"",state:""}
+    if(!outline)return
+    if(!outline.filtered) remember()
+    saved=filtered?undefined:bookmarks.get(activeDraft.id)
+    outline=new Outline(outline.table,saved,filter)
+    selected=outline.selected
+    match=-1
+  }
+  function closeFilter(){
+    filtering=false
+    refilter(true)
+    void tick().then(()=>tree?.focus())
+  }
+  async function task(action:DailyMode){
+    if(!workspace || busy || orgBusy || !writable.length)return
+    if(action==="quick"){daily=action;return}
+    await openOrg(false,action)
+  }
+  function reloadTask(){
+    const keep=daily==="quick"
+    closeOrg()
+    orgNotice=keep?"Press q to reopen your capture.":"Select the entry again after reload."
+    void load("reload")
+  }
   function closeOrg(){
+    daily=undefined
     openedOrg=undefined
     orgDirty=false
     orgText=""
     void tick().then(()=>tree?.focus())
   }
-  async function openOrg(create:boolean){
+  async function openOrg(create:boolean,mode?:DailyMode){
     if(!workspace || busy || orgBusy || !writable.length) return
     if(!create && !canEdit){orgNotice="Select an editable Org occurrence.";return}
     orgBusy=true
     orgNotice=error=""
     const target=selection(),generation=workspace.generation
     try {
-      EntryDialog=(await import("./Entry.svelte")).default
+      if(!mode)EntryDialog=(await import("./Entry.svelte")).default
       const opened=await client.openEntry(generation,create?(newFile || writable[0].alias):target)
-      if(workspace?.generation===generation && (create || target.base===resultJob && target.row===selected))
+      if(workspace?.generation===generation && (create || target.base===resultJob && target.row===selected)){
+        daily=mode
         openedOrg=opened
+      }
     } catch(e) {error=message(e)}
     finally {orgBusy=false}
   }
@@ -153,6 +186,7 @@
   }
   async function finishOrg(r:OrgResult) {
     orgBusy=true
+    if(daily==="quick")captureDraft=undefined
     closeOrg()
     try {await refreshed(r)} finally {orgBusy=false}
   }
@@ -204,7 +238,7 @@
       if(remaining<=0) expired()
     },5000)
     function guard(e:BeforeUnloadEvent){
-      if(orgDirty || priorOrg!==undefined || drafts.some(dirty)){e.preventDefault();e.returnValue=true}
+      if(captureDraft?.title || orgDirty || priorOrg!==undefined || drafts.some(dirty)){e.preventDefault();e.returnValue=true}
     }
     window.addEventListener("beforeunload",guard)
     window.addEventListener("keydown",capture,true)
@@ -247,7 +281,7 @@
   }
   function remember() {
     editor?.remember()
-    if(tree && outline?.rows.length) bookmarks.set(activeDraft.id,tree.save())
+    if(tree && outline?.rows.length && !outline.filtered) bookmarks.set(activeDraft.id,tree.save())
   }
   function focus() {
     if(menu || finding) return
@@ -276,7 +310,8 @@
   }
   function display(result:Table){
     saved=bookmarks.get(activeDraft.id)
-    outline=new Outline(result,saved)
+    if(filtered)saved=undefined
+    outline=new Outline(result,saved,filter)
     selected=outline.selected
     if(!visual && saved && !outline.restored && result.rows.length) notice="Previous selection unavailable"
   }
@@ -392,6 +427,8 @@
     remember()
     // Park a table only for a draft that cannot reproduce it on demand.
     if(stale && outline) lastGood.set(activeDraft.id,outline.table)
+    filtering=false
+    filter={query:"",source:"",state:""}
     entry=index
     pos=0
     linked=undefined
@@ -553,7 +590,7 @@
     void load("view","",false,{...selection(),command:action.command})
   }
   function bound(e:KeyboardEvent) {
-    if(openedOrg || orgBusy) return
+    if(daily || openedOrg || orgBusy) return
     if(e.isComposing || e.defaultPrevented || menu || finding || !interactive || e.metaKey || e.altKey || e.ctrlKey) return
     const key=e.key===" "?"Space":e.shiftKey && e.key.length>1?"Shift+"+e.key:e.key
     const action=offered.find(a=>a.key===key && !conflict(a))
@@ -597,12 +634,20 @@
     void load("view")
   }
   async function dispatch(action:Command){
-    if(openedOrg || orgBusy) return
+    if(daily || openedOrg || orgBusy) return
     if(!EditorComponent && ["build","undo","redo","edit","editor","preview","complete","replace","problem","prior","focusEditor","definition","evaluate"].includes(action))
       if(!await ensureEditor()) return
     if(!workspace) return
     const n=drafts.length
     switch(action){
+      case "quick":case "taskActions":case "completeTask":case "reschedule":case "defer":case "prioritize":case "refile":
+        return task(action)
+      case "narrow":
+        if(!writable.length)return
+        if(filtering && filterInput===document.activeElement){closeFilter();return}
+        filtering=true
+        void tick().then(()=>filterInput?.focus())
+        break
       case "editEntry":case "newEntry":return openOrg(action==="newEntry")
       case "undoOrg":case "redoOrg":return historyOrg(action==="undoOrg"?"undo":"redo")
       case "build":
@@ -699,7 +744,7 @@
     }
   }
   function capture(e:KeyboardEvent){
-    if(openedOrg || orgBusy) return
+    if(daily || openedOrg || orgBusy) return
     if(!workspace || menu || e.isComposing || e.altKey || e.metaKey) return
     if(!visual && writable.length && e.ctrlKey && ["z","y"].includes(e.key.toLowerCase()) &&
        (e.target as Element).closest(".tree")){
@@ -721,10 +766,13 @@
     }
   }
   function globalKey(e:KeyboardEvent){
-    if(openedOrg || orgBusy) return
+    if(daily || openedOrg || orgBusy) return
     if(!workspace || menu || e.defaultPrevented || e.isComposing) return
     const cmd=shortcut(e)
-    if(cmd==="cancel" && finding){
+    if(cmd==="cancel" && filtering && !finding && (e.target as Element).closest(".filter-bar,.tree")){
+      e.preventDefault()
+      closeFilter()
+    } else if(cmd==="cancel" && finding){
       finding=false
       focus()
     } else if((e.target as Element).closest("input,textarea,.cm-editor,[contenteditable]")) return
@@ -776,7 +824,7 @@
     onclick={()=>dispatch(action)}><Icon name={icon}/></button>
 {/snippet}
 
-<div class={["shell",{dark}]}>
+<div class={["shell",{dark,organizer:writable.length>0}]}>
 {#if !workspace}
   <main class="gate">
     <form onsubmit={connect}>
@@ -818,6 +866,8 @@
 
   {#if writable.length}
     <div class="org-tools line" role="group" aria-label="Org files">
+      <button class="primary capture-button" disabled={!!busy || orgBusy} onclick={()=>task("quick")}>＋ Capture <kbd>q</kbd></button>
+      <button disabled={!canEdit} onclick={()=>task("taskActions")}>Actions <kbd>a</kbd></button>
       <button disabled={!canEdit} onclick={()=>openOrg(false)}>Edit entry <kbd>Enter</kbd></button>
       <button disabled={!!busy || orgBusy} onclick={()=>openOrg(true)}>New entry <kbd>i</kbd></button>
       {#if writable.length>1}
@@ -826,6 +876,7 @@
         </select>
       {/if}
       <span class="divider"></span>
+      <button aria-pressed={filtering} onclick={()=>filtering?closeFilter():dispatch("narrow")}>Filter <kbd>\</kbd></button>
       <button title={workspace.history?.undo} disabled={!workspace.history?.undo || !!busy || orgBusy} onclick={()=>historyOrg("undo")}>Undo save</button>
       <button title={workspace.history?.redo} disabled={!workspace.history?.redo || !!busy || orgBusy} onclick={()=>historyOrg("redo")}>Redo save</button>
       <span class="grow"></span>
@@ -833,6 +884,30 @@
       {#if priorOrg!==undefined}
         <button onclick={()=>priorOrg=undefined}>Discard kept draft</button>
       {/if}
+    </div>
+  {/if}
+  {#if writable.length && !editing && drafts.length>1}
+    <nav class="daily-tabs line" aria-label="Switch views">
+      {#each drafts.slice(0,8) as d,i}
+        <button aria-current={i===entry?"page":undefined} onclick={()=>choose(i)}>{d.name}{dirty(d)?" •":""}</button>
+      {/each}
+      {#if drafts.length>8}<button onclick={()=>show("picker")}>More…</button>{/if}
+      <span class="grow"></span>
+      {#if canEdit}<span class="shortcut-guide"><kbd>x</kbd> Complete　<kbd>s</kbd> Schedule　<kbd>j</kbd> Defer　<kbd>!</kbd> Priority　<kbd>m</kbd> Refile</span>{/if}
+    </nav>
+  {/if}
+  {#if filtering}
+    <div class="filter-bar line">
+      <input bind:this={filterInput} aria-label="Filter text" placeholder="Filter displayed entries…" value={filter.query}
+        oninput={e=>{filter.query=e.currentTarget.value;refilter()}}
+        onkeydown={e=>{if(e.key==="Enter")tree?.focus()}}/>
+      <select aria-label="Filter file" value={filter.source} onchange={e=>{filter.source=e.currentTarget.value;refilter()}}>
+        <option value="">All files</option>{#each workspace.sources as f}<option value={f.alias}>{f.filename??f.alias}</option>{/each}
+      </select>
+      <select aria-label="Filter state" value={filter.state} onchange={e=>{filter.state=e.currentTarget.value;refilter()}}>
+        <option value="">All states</option><option value="todo">Open</option><option value="done">Completed</option><option value="none">No keyword</option>
+      </select>
+      <button onclick={closeFilter}>Clear <kbd>Esc</kbd></button>
     </div>
   {/if}
   {#if activeDraft.saveError}
@@ -966,7 +1041,10 @@
     <span class="hints">{#if visual}<kbd>Insert</kbd> Add <kbd>Alt + arrows</kbd> Move <kbd>F3</kbd> Toggle builder{:else if editing}<kbd>Ctrl+Space</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
   </footer>
 
-  {#if openedOrg && EntryDialog}
+  {#if daily}
+    <Quick initial={daily} entry={openedOrg} {workspace} {client} done={finishOrg} reload={reloadTask}
+      seed={captureDraft} remember={s=>captureDraft=s} close={()=>{if(daily==="quick")captureDraft=undefined;closeOrg()}}/>
+  {:else if openedOrg && EntryDialog}
     {#key openedOrg.token}
       <EntryDialog entry={openedOrg} {client} close={closeOrg} done={finishOrg} reload={recoverOrg}
         prior={priorOrg} remember={(dirty,text)=>{orgDirty=dirty;orgText=text}}/>

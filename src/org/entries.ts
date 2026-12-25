@@ -1,14 +1,15 @@
 // The host edits only Emacs-located, direct entry bytes. All proposed layouts
 // (including structural operations) are checked against a fresh native parse.
 import {readOrg,type Replacement,type Span} from "./index.js"
-import {fail} from "./wire.js"
+import {fail,decode,exchange,map,list,str} from "./wire.js"
 import type {Fields,Path,Snapshot} from "../model.js"
-import type {EntryForm,EntryOp,EntryRef,Range,Destination,EntryChoice} from "./entry-model.js"
+import type {EntryForm,EntryOp,EntryRef,Range,Destination,EntryChoice,TaskOp,CaptureOp} from "./entry-model.js"
 
 type Batch=Awaited<ReturnType<typeof readOrg>>
 type Row=Snapshot["records"][number]
 type Part={bytes:Buffer,level:number,row?:Row,parent?:Part}
-type Expected={start:number,level:number,id?:string,todo?:string,todoType?:string,checkTodo?:boolean}
+type Expected={start:number,level:number,id?:string,todo?:string,todoType?:string,checkTodo?:boolean,
+  task?:TaskOp, capture?:{title:string,keyword:string},stamp?:string,otherPlanning?:string}
 export type Plan={changes:Replacement[],layout:Record<string,Expected[]>,edited?:{alias:string,index:number}}
 function requireEntry(ok:unknown,message:string):asserts ok {
   if(!ok) fail("ENTRY",message)
@@ -83,7 +84,9 @@ function describeEntry(batch:Batch,s:Snapshot,i:number):EntryForm {
   const meta=batch.metadata[s.key]
   let line=1
   for(let at=0;at<start;at++) if(bytes[at]===10) line++
+  const sequences=meta.sequences.filter(seq=>seq.open.includes(String(f.todo)))
   const data:EntryForm={
+    terminals:sequences.length===1?sequences[0].done:[],active:[],recurring:false,
     text:raw,line,level:Number(f.level),title:one("title"),stars:one("level"),todo:optional("todo"),priority:optional("priority"),
     todos:meta.todos,priorities:meta.priorities,newline:eol(direct.includes(10)?direct:bytes),
     inheritedTags:(f.tags as string[]).filter(t=>!local.includes(t)),inherited:f.inheritedProperties as Record<string,string>,
@@ -100,7 +103,12 @@ function describeEntry(batch:Batch,s:Snapshot,i:number):EntryForm {
   if(drawer>=0) data.propertyEnd=one("drawers",drawer,"content").to
   data.ambiguous=batch.warnings.some(w=>w.key===s.key && w.code.startsWith("PLANNING") && w.span && w.span[0]>=start && w.span[0]<end)
   for(const [j,event] of (f.events as Fields[]).entries()) {
-    if((event.context as Fields).place!=="planning") continue
+    const place=(event.context as Fields).place
+    const first=(event.tokens as Fields[])[0]
+    if((event.tokens as Fields[]).some(t=>(t.cookies as Fields[]).some(c=>String(c.marker).includes("+")))) data.recurring=true
+    if((event.kind==="active" || event.form==="timeRange") && first?.active && (place==="body" || place==="title") && first.day)
+      data.active.push({day:String(first.day),stamp:String(event.raw),from:one("events",j,"raw").from})
+    if(place!=="planning") continue
     const stamp=one("events",j,"raw")
     const lineEnd=text.indexOf("\n",stamp.to)
     data.planning={from:text.lastIndexOf("\n",stamp.from)+1,to:lineEnd===-1?text.length:lineEnd}
@@ -162,6 +170,7 @@ export function prepare(batch:Batch,ref:EntryRef|undefined,op:EntryOp):Plan {
     return {data,level:target.level+Number(child),parent:child?target:target.parent,index}
   }
   let edited:Plan["edited"]
+  requireEntry(op.kind!=="task" && op.kind!=="capture","Use the daily action provider")
   if(op.kind==="create") {
     requireEntry(!ref,"Unexpected entry for creation")
     const {data,level,parent,index}=destination(op.to)
@@ -222,10 +231,27 @@ export function verifyLayout(batch:Batch,layout:Plan["layout"]) {
   for(const [alias,expected] of Object.entries(layout)) {
     const actual=batch.snapshots[alias]?.records
     requireEntry(actual?.length===expected.length,"Edit exactly one entry. Use New or Move to change the outline.")
-    expected.forEach(({start,level,id,todo,todoType,checkTodo},i)=>{
+    expected.forEach(({start,level,id,todo,todoType,checkTodo,task,capture,stamp,otherPlanning},i)=>{
       const row=actual[i]
       requireEntry(bounds(row)[0]===start && row.fields.level===level,"Entry boundary or heading level changed. Use Move.")
       requireEntry(!id || row.fields.orgId===id,"Existing Org IDs cannot be removed or changed")
+      if(capture) requireEntry(row.fields.title===capture.title && (row.fields.todo??"")===capture.keyword,
+        "Org interpreted your title as metadata. Adjust the text or use New entry.")
+      if(!checkTodo && task?.action!=="complete" && todoType==="todo")
+        requireEntry(row.fields.todoType!=="done","Use Complete from Task actions to run Org completion.")
+      if(task && task.action!=="complete") {
+        requireEntry(row.fields.todo===todo,"Action would change the task state")
+        if(task.action==="priority") requireEntry((row.fields.priority??"")===task.value,"Unexpected priority")
+        else {
+          const form=describeEntry(batch,batch.snapshots[alias],i)
+          const next=task.action==="active"?form.active[task.index!]:form[task.action]
+          requireEntry(next?.day===task.value && (!stamp || tail(stamp)===tail(next.stamp)),
+            "Org could not retain the time and cookies. Review the timestamp in Emacs.")
+          if(task.action!=="active") requireEntry(!form.ambiguous &&
+            form[task.action==="scheduled"?"deadline":"scheduled"]?.stamp===otherPlanning,
+            "Org changed another planning field. Review the timestamps in Emacs.")
+        }
+      }
       requireEntry(!checkTodo || row.fields.todo===todo && row.fields.todoType===todoType,
         "This would reinterpret TODO keywords on another entry")
     })
@@ -239,4 +265,84 @@ export async function preview(batch:Batch,ref:EntryRef|undefined,op:EntryOp,sour
   const checked=await readOrg({[alias]:source},{emacs},plan.changes)
   verifyLayout(checked,plan.layout)
   return describeEntry(checked,checked.snapshots[alias],index)
+}
+
+function dateNumber(day:string) {
+  const n=Date.parse(day+"T00:00:00Z")
+  requireEntry(/^\d{4}-\d\d-\d\d$/.test(day) && Number.isFinite(n) && new Date(n).toISOString().slice(0,10)===day,"Invalid calendar day")
+  return n/86400000
+}
+function tail(stamp:string) {
+  return stamp.slice(11).replace(/^\s+[A-Za-z]{3}\b/,"").trim()
+}
+
+export function capturePlan(batch:Batch,op:CaptureOp) {
+  const {title,type,keyword,day,time,to}=op
+  requireEntry(title.trim()===title && title && !/[\r\n]/.test(title),"Enter a single-line title")
+  const s=batch.snapshots[to.alias],meta=batch.metadata[s.key]
+  const open=meta.sequences.flatMap(x=>x.open)
+  requireEntry(type==="note"?!keyword && !day && !time:
+    (type==="event" && !keyword || open.includes(keyword)),"Choose an open keyword for this file")
+  requireEntry(!time || day && /^([01]\d|2[0-3]):[0-5]\d$/.test(time),"Enter a date and valid time")
+  requireEntry(day || type!=="event","Events need a date")
+  const newline=eol(batch.original(s.key,s.revision))
+  let text="* "+(keyword?keyword+" ":"")+title+newline
+  if(day) {
+    const weekday=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][new Date(dateNumber(day)*86400000).getUTCDay()]
+    text+=(type==="task"?"SCHEDULED: ":"")+"<"+day+" "+weekday+(time?" "+time:"")+">"+newline
+  }
+  const plan=prepare(batch,undefined,{kind:"create",to,text})
+  plan.layout[to.alias][plan.edited!.index].capture={title,keyword}
+  return plan
+}
+
+export async function taskPlan(batch:Batch,ref:EntryRef,op:TaskOp) {
+  const {form}=openEntry(batch,ref)
+  const {action,value}=op
+  const command:{action:string,value:string,line:number,offset?:number,delta?:number}={action,value,line:form.line}
+  let stamp:string|undefined,otherPlanning:string|undefined
+  if(action==="complete" || action==="scheduled" || action==="deadline") {
+    requireEntry(!form.ambiguous,"Ambiguous planning. Review this entry in Emacs.")
+    // Native planning commands (including repeat completion) can remove
+    // CLOSED or discard stray planning text when rebuilding the line.
+    if(form.planning) {
+      const line=form.text.replaceAll("\r\n","\n").slice(form.planning.from,form.planning.to)
+      requireEntry(!line.replace(/(?:SCHEDULED|DEADLINE):\s*<[^>]+>/g,"").trim(),
+        "Planning line contains additional metadata. Review it in Emacs.")
+    }
+  }
+  if(action==="complete"){
+    requireEntry(form.terminals.includes(value),"No matching completion state in this sequence")
+  } else if(action==="priority") {
+    requireEntry(form.priorities.every(v=>v.length===1) && (!value || value.length===1 &&
+      value>=form.priorities[0] && value<=form.priorities[1]),"Invalid priority or unsupported numeric range")
+  } else {
+    const day=dateNumber(value)
+    if(action==="active") {
+      const selected=form.active[op.index!]
+      requireEntry(selected,"Select an active timestamp")
+      stamp=selected.stamp
+      command.offset=Array.from(form.text.replaceAll("\r\n","\n").slice(0,selected.from)).length
+      command.delta=day-dateNumber(selected.day)
+    } else {
+      stamp=form[action]?.stamp
+      otherPlanning=form[action==="scheduled"?"deadline":"scheduled"]?.stamp
+    }
+  }
+  const {key,revision}=ref,bytes=batch.original(key,revision)
+  const {settings,hash}=batch.metadata[key]
+  const input={...decode(bytes,key),key,settings,hash}
+  const {results}=await exchange(new Map([[key,input]]),{emacs:process.env.EMACS},command)
+  const change=map(results[0].change),lines=list(change.lines)
+  // Org returns the destinations of markers on the original separators.
+  // Their coordinates count Emacs characters, including astral characters once.
+  requireEntry(change.size===Array.from(form.text.replaceAll("\r\n","\n")).length,
+    "Org selected a different entry boundary. No change made.")
+  const original=form.text.match(/\r?\n/g)??[]
+  requireEntry(lines.length===original.length,"Invalid Org newline map")
+  const endings=new Map(lines.map((pos,i)=>[pos,original[i]]))
+  const text=Array.from(str(change.text),(ch,i)=>ch==="\n"?endings.get(i)??form.newline:ch).join("")
+  const plan=prepare(batch,ref,{kind:"update",text})
+  Object.assign(plan.layout[ref.alias][plan.edited!.index],{task:op,stamp,otherPlanning})
+  return plan
 }

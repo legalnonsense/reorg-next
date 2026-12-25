@@ -1,0 +1,12 @@
+#+TITLE: Exhibitions
+#+TODO: EVENT | HELD CANCELLED
+#+TODO: TASK NEXT WAIT | DONE CANCELLED
+
+* EVENT Walkthrough with the curator :gallery:
+<2026-12-25 Fri 11:30-12:15>
+* EVENT Meet the installation crew
+<2026-12-25 Fri 14:00>
+* TASK Book a delivery slot
+SCHEDULED: <2026-12-24 Thu>
+* TASK Check wall labels
+DEADLINE: <2026-12-26 Sat>

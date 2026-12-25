@@ -1,5 +1,5 @@
 import type { Fields, Origin, RecordKey, Snapshot } from "../index.js"
-import { acquire, str, check, exchange, fail, OrgError, decode, digest, list, type Input } from "./wire.js"
+import { acquire, str, check, map, exchange, fail, OrgError, decode, digest, list, type Input } from "./wire.js"
 import type { Options, Source } from "./wire.js"
 import { normalize } from "./normalize.js"
 
@@ -71,6 +71,10 @@ async function parseInputs(inputs:Map<string,Input>,aliases:Map<string,string>,o
   const snapshots: Record<string,Snapshot> = Object.fromEntries(
     Array.from(aliases,([alias,key]) => [alias,files.get(key)!.snapshot]))
   const metadata = Object.fromEntries(Array.from(inputs,([key,input],i) => [key,{
+    sequences:list(results[i].sequences??[]).map(raw=>{
+      const seq=map(raw)
+      return {open:list(seq.open).map(str),done:list(seq.done).map(str)}
+    }),
     todos:list(results[i].todoKeywords??[]).map(str), priorities:list(results[i].priorities??[]).map(str),
     settings:input.settings, hash:input.hash, preamble:files.get(key)!.preamble, properties:files.get(key)!.publicProperties
   }]))

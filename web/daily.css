@@ -1,0 +1,79 @@
+.organizer .org-tools { flex:none; padding:6px 16px; gap:4px }
+.org-tools button.capture-button { color:var(--paper); padding:5px 12px; margin-right:6px }
+.org-tools kbd,.daily-tabs kbd { margin-left:2px; font-size:11px }
+.capture-button kbd { color:inherit; background:none; border-color:color-mix(in srgb,currentColor 44%,transparent) }
+.org-tools button[aria-pressed=true],.daily-types button[aria-pressed=true] { background:var(--selected); color:var(--active); font-weight:600 }
+.org-tools [role=status] { color:var(--accent); overflow-wrap:anywhere }
+.daily-tabs,.filter-bar { flex:none; padding:0 16px; border-bottom:1px solid var(--rule); white-space:nowrap; overflow:auto; font-size:13px; color:var(--sub) }
+.daily-tabs button { padding:9px 10px; min-height:39px; border-radius:0; border-bottom:2px solid transparent }
+.daily-tabs button[aria-current] { color:var(--active); border-color:var(--accent); font-weight:650 }
+.shortcut-guide { font-size:12px }
+.filter-bar { padding-block:6px; background:var(--surface) }
+.filter-bar input { max-width:420px; min-width:120px; padding:6px 9px }
+.filter-bar select,.daily-dialog select { font:inherit; color:var(--ink); background:var(--paper); border:1px solid var(--rule); border-radius:5px; padding:6px; min-width:0 }
+.filter-bar select { max-width:220px }
+.filter-bar select:focus-visible,.daily-dialog select:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+.organizer .tree { line-height:1.95rem }
+.organizer .mixed .row-text { line-height:1.95rem }
+.organizer .mixed.heading { padding-block:4px; border-block:1px solid var(--rule); font:640 15px/1.95rem system-ui,sans-serif; color:var(--active) }
+.organizer .inline-action { font:540 13px system-ui,sans-serif; text-decoration:none; padding:3px 5px; border-radius:4px }
+.organizer .inline-action:hover { background:var(--selected) }
+.organizer .row:not(.mixed) { min-width:100% }
+.daily-dialog { margin:min(15vh,105px) auto auto; padding:16px 19px; width:min(460px,94vw); max-height:84dvh }
+.daily-dialog strong { font-size:17px; color:var(--active) }
+.daily-subject { margin:9px 0; font-weight:630; overflow-wrap:anywhere }
+.daily-dialog small { display:block; color:var(--sub); font-size:13px; font-weight:400; margin-top:4px }
+.daily-dialog .daily-option { width:100%; padding:8px; border-top:1px solid var(--rule); border-radius:0; color:var(--ink) }
+.daily-dialog button:disabled { opacity:.55; cursor:default }
+.daily-dialog fieldset { display:flex; flex-direction:column; gap:12px; border:0; min-width:0; padding:10px 0 16px; margin:0 }
+.daily-dialog [aria-label="Capture title"] { font-size:16px; padding:10px }
+.daily-dialog label { display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:600; min-width:0 }
+.daily-dialog label :is(select,input) { width:100%; font-size:14px; font-weight:400 }
+.daily-fields { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:12px }
+.daily-dialog p { margin:0; color:var(--literal) }
+.daily-types { gap:2px; font-size:13px; color:var(--sub) }
+.daily-types button { padding-inline:14px }
+.daily-offsets { flex-wrap:wrap; font-size:13px; color:var(--accent) }
+.daily-buttons { border-top:1px solid var(--rule); padding-top:12px }
+.daily-error { padding:0 0 12px; overflow-wrap:anywhere }
+.daily-error button { color:var(--accent) }
+.building .tools.panel-title { background:var(--surface); border-top:2px solid transparent }
+.building section:focus-within>.panel-title { border-top-color:var(--accent) }
+.entry-edit .entry-left:focus-within .entry-label,.entry-edit .entry-right:focus-within .entry-label { box-shadow:inset 0 -2px var(--accent) }
+@media(max-width:1000px){
+  .shortcut-guide { display:none }
+  .organizer .org-tools kbd { display:none }
+  .organizer .org-tools { padding-inline:6px }
+}
+@media(max-width:760px){
+  .organizer header { overflow:auto }
+  .organizer header button,.organizer .daily-tabs button { flex:none }
+  .organizer .org-tools { gap:2px; padding-block:3px; font-size:12px }
+  .organizer .org-tools button { padding:3px 6px; margin-right:0 }
+  .organizer .org-tools select { max-width:105px }
+  .daily-tabs,.filter-bar { padding-inline:6px }
+  .filter-bar { flex-wrap:wrap }
+  .filter-bar input { flex:1; max-width:none }
+  .daily-dialog { margin:4dvh auto auto; max-height:92dvh }
+  .entry-edit .entry-title,.entry-edit .entry-footer { padding:4px 10px; gap:4px }
+  .entry-edit .entry-title span:not(.grow) { display:block; font-size:11px; overflow-wrap:anywhere }
+  .entry-edit .entry-title button { font-size:12px; padding:4px }
+}
+@media(max-width:420px){
+  .daily-fields { grid-template-columns:1fr }
+  .entry-pair { grid-template-columns:1fr }
+}
+.organizer .tree { container-type:inline-size }
+@container (max-width:540px) {
+  .organizer .mixed .columns { display:flex; flex-wrap:wrap; gap:0 1ch; line-height:1.5; padding:5px 0 }
+  .organizer .mixed .cell { white-space:pre-wrap; max-width:100% }
+  .organizer .mixed .cell.wrap { flex:1 1 14ch }
+  .organizer .mixed.heading .logical-line { white-space:normal }
+}
+@media(max-width:900px) {
+  .building { --panel-min:min(286px,86vw) }
+}
+@media(max-width:490px){
+  .organizer header button.mode:nth-of-type(n),.organizer header button[aria-label="Find in outline"]:nth-of-type(n) { display:inline-flex }
+  .organizer header kbd { display:none }
+}

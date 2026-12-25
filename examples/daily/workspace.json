@@ -1,0 +1,19 @@
+{
+  "name": "Workshop",
+  "today": "2026-12-25",
+  "capture": {
+    "task": {"alias":"inbox"},
+    "event": {"alias":"events","keyword":"EVENT"},
+    "note": {"alias":"inbox"}
+  },
+  "org": {
+    "inbox": {"file":"inbox.org","editable":true},
+    "studio": {"file":"studio.org","editable":true,"settings":{"inheritProperties":["AREA"]}},
+    "events": {"file":"events.org","editable":true}
+  },
+  "templates": [
+    {"name":"Daily","file":"daily.reorg"},
+    {"name":"All entries","file":"all.reorg"},
+    {"name":"Inbox","file":"inbox.reorg"}
+  ]
+}

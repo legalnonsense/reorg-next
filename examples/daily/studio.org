@@ -1,0 +1,24 @@
+#+TITLE: Workshop
+#+TODO: TASK NEXT WAIT | FINISHED CANCELLED
+#+TODO: OPP_DUE DEADLINE | SUBMITTED
+
+* Winter edition :print:
+:PROPERTIES:
+:ID: winter-edition
+:AREA: Studio
+:END:
+** NEXT [#A] Review the final proofs
+SCHEDULED: <2026-12-25 Fri 09:00>
+:PROPERTIES:
+:BATCH: 04
+:END:
+# Preserve the colour profile.
+** TASK Clean the ink rollers
+SCHEDULED: <2026-12-25 Fri 17:30 +1d>
+** TASK Send invoice for framing
+DEADLINE: <2026-12-23 Wed>
+** OPP_DUE Makers fellowship
+DEADLINE: <2026-12-28 Mon -2d>
+** DEADLINE Winter catalogue
+DEADLINE: <2026-12-30 Wed>
+** FINISHED Choose the paper

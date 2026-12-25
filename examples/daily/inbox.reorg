@@ -1,0 +1,5 @@
+(view inbox
+  (use org as o)
+  (from ["inbox"])
+  (where (not (o/done? record)))
+  (format (line (span emphasis (coalesce .todo "Note")) "   " .title)))

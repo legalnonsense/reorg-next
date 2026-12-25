@@ -152,7 +152,7 @@ export class Coordinator {
   // Generation commits clear this LRU. Capture exact text before queueing.
   private cache = new Map<string,Packed>()
   private published?:Publication
-  private opened?:{alias:string,token:string,ref?:EntryRef}
+  private opened?:{alias:string,token:string,ref?:EntryRef,capture?:boolean}
   private past:SavedEdit[]=[]
   private future:SavedEdit[]=[]
   private writing=false
@@ -162,7 +162,7 @@ export class Coordinator {
   readonly metrics = {loads:0,projections:0,hits:0,cloneMs:0,projectionMs:0,tableMs:0,encodeMs:0,
     source:undefined as Info["timings"]}
   constructor(private library: Library, private timeout=15_000) {
-    this.state={libraries:library.libraries,today:library.today,generation:0,sources:[],warnings:[],templates:library.templates,name:library.name,
+    this.state={capture:library.capture,libraries:library.libraries,today:library.today,generation:0,sources:[],warnings:[],templates:library.templates,name:library.name,
       functions:Object.entries({...standard,...functions}).map(([name,f])=>({name,description:f.description,
         signature:name+"("+[...f.args,...(f.rest?["..."+f.rest]:[])].join(", ")+") → "+f.returns}))}
   }
@@ -199,6 +199,7 @@ export class Coordinator {
       const data=await next.load()
       if (this.staged!==next || job.status.state!=="pending") return
       this.publish(next,data)
+      this.state.today=this.library.today
       this.clearHistory()
       job.status.generation=this.state.generation
       job.finish("ready")
@@ -233,6 +234,15 @@ export class Coordinator {
     requireInput(generation===this.state.generation && this.active,"Source generation expired. Reload and review.")
     return this.active
   }
+  // Capture already has the file's metadata. It needs no placeholder parse
+  // and never needs to download the workspace-wide refile picker.
+  captureTicket(generation:number,alias:string) {
+    this.available(generation)
+    writable(this.library.inputs,alias)
+    const token=randomUUID()
+    this.opened={alias,token,capture:true}
+    return {token}
+  }
   async openEntry(generation:number,target:Target|string):Promise<OpenEntry> {
     const active=this.available(generation)
     let ref:EntryRef|undefined
@@ -253,6 +263,7 @@ export class Coordinator {
   private ticket(change:EntryChange) {
     const active=this.available(change.generation)
     requireInput(this.opened && this.opened.token===change.token,"Entry selection expired. Reopen it.")
+    requireInput(!this.opened.capture || change.op.kind==="capture","Capture ticket requires a capture")
     return {active,...this.opened}
   }
   async checkEntry(change:EntryChange) {
@@ -270,7 +281,9 @@ export class Coordinator {
     return this.commitOrg(change.generation,change.token,async()=>{
       const plan=await active.provide<Plan>({action:"prepare",op:change.op,alias,ref})
       requireInput(this.opened?.token===change.token,"Session changed")
-      const action={update:"edit",create:"new entry",delete:"subtree deletion",move:"subtree move"}[change.op.kind]
+      const action=change.op.kind==="task"?
+        {complete:"completion",scheduled:"schedule",deadline:"deadline",active:"event date",priority:"priority"}[change.op.action]:
+        {capture:"capture",update:"edit",create:"new entry",delete:"subtree deletion",move:"subtree move"}[change.op.kind]
       return {plan,label:action+" · "+plan.changes.map(c=>c.alias).join(", ")}
     })
   }

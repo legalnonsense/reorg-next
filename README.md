@@ -27,6 +27,14 @@ The [demo library](examples/workspace/workspace.json) loads two synthetic Org fi
 
 Shortcuts live in [commands.ts](web/commands.ts). Selection, folds and scroll stay with each template in the current window. Browsing, changing templates and running template commands reuse the loaded Org data. The two most recent successful outlines are cached. Other switches reuse the same snapshots. There is no automatic file watcher.
 
+### Manage the day
+
+Run `npm run daily` on Linux for a writable **Daily**, **All entries** and **Inbox** workspace. Each launch makes a fresh temporary copy of three synthetic Org files and dates the example for today. The terminal prints the path for reopening that copy. Writes require `/usr/bin/python3` and a filesystem supporting atomic rename exchange.
+
+Press **q** to capture a task, type its title and press Enter. Select either appearance in Daily, then **s** to reschedule, **!** to set priority or **x** to complete. **a** or right-click opens all actions. Use **F3** to customize the dashboard. Completion uses isolated Org. If you rely on personal hooks, configure `externalCompletion` and finish those tasks in Emacs.
+
+[Daily guide and file configuration](docs/DAILY.md) · [Dashboard screenshot](docs/screenshots/daily-dashboard.png) · [Correctness and data-loss review](docs/DAILY-REVIEW.md)
+
 ### Edit Org entries
 
 Files open read-only by default. To try [entry editing](docs/ORG-EDITING.md) on Linux, use a temporary copy of the [synthetic workspace](examples/editing/workspace.json). Writes require `/usr/bin/python3` and a local filesystem supporting atomic rename exchange.
@@ -215,4 +223,4 @@ Functions receive only evaluated arguments. Null and the exported `Missing` sent
 
 ## Scope
 
-The [semantics](docs/TEMPLATE-SEMANTICS.md) and [architecture](docs/ARCHITECTURE.md) define the projection contract. Tests use synthetic data. The Org adapter reads stored dates only. Recurrence generation, editing, synchronization, persistence, legacy execution and UI remain out of scope.
+The [semantics](docs/TEMPLATE-SEMANTICS.md) and [architecture](docs/ARCHITECTURE.md) define the projection contract. Tests use synthetic data. Projections show stored dates only. Org may advance a repeater during explicit completion. The local workspace owns the UI, template library and authorized file edits. There is no background sync or legacy code execution.
