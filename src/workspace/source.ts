@@ -28,7 +28,11 @@ function fieldPaths(s:Snapshot, org:boolean) {
       visit(v,next)
     }
   }
-  if(org) visit({...describe.fields,descendantClockMinutes:"number"},[])
+  if(org) {
+    const stamp={day:"date",time:"time",raw:"string",active:true}
+    visit({...describe.fields,descendantClockMinutes:0,clockedMinutes:0,category:"",clocks:[{minutes:0}],
+      scheduled:stamp,deadline:stamp,closed:stamp,agendaPoints:[stamp],timestamps:[stamp],file:{name:"",stem:""}},[])
+  }
   for(const item of s.records) visit(item.fields,[])
   return Array.from(paths,str=>JSON.parse(str) as string[])
 }
@@ -62,7 +66,7 @@ async function load(inputs: Inputs) {
     ...(editable.has(alias) && {filename:basename(inputs.org.find(f=>f.alias===alias)!.file.path),
       externalCompletion:inputs.org.find(f=>f.alias===alias)!.externalCompletion,
       openKeywords:batch!.metadata[s.key].sequences.flatMap(seq=>seq.open)}),
-    count:s.records.length, fields:fieldPaths(s,!!batch && Object.hasOwn(batch.snapshots,alias))}))
+    count:s.records.length, fields:fieldPaths(native?.snapshots[alias]??s,!!batch && Object.hasOwn(batch.snapshots,alias))}))
   // Retain the read-only batch here. Only data goes over the worker port.
   const durable = new Set<string>()
   for (const [,s] of Object.entries(batch?.snapshots ?? {}))

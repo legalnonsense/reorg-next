@@ -1,0 +1,6 @@
+view "Outline" {
+  from org
+  where .level > 1
+  group .!outlinePath
+  format .title
+}

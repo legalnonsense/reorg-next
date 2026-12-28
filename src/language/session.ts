@@ -16,7 +16,7 @@ export type Action=Readonly<{
   key?:string, conflict?:"reserved"|"shadowed", node?:string
 }>
 export type Candidate=Readonly<{view:View}>
-type Entry={program:Compilation, sources:Fields, options:RunOptions, view:View}
+type Entry={program:Compilation, sources:Fields, inputs:Fields, options:RunOptions, view:View}
 type Selection={row:Row, route:string[]}
 
 function freeze<T>(v:T):T {
@@ -52,9 +52,9 @@ export function unchanged(previous:Fields,patch:Fields) {
   })
 }
 function preview(entry:string,revision:number,program:Compilation,sources:Fields,options:RunOptions):Entry {
-  const {result,params,state}=evaluate(sources,program,options)
+  const {result,params,state,inputs}=evaluate(sources,program,options)
   const view=freeze({entry,revision,text:program.document.text,...result,params:{...params},state:{...state}})
-  return {program,sources,options:{...options,state:view.state},view}
+  return {program,sources,inputs,options:{...options,state:view.state},view}
 }
 
 /** One window. Row references, menu descriptors and proposals are capabilities
@@ -142,7 +142,7 @@ export class ReorgSession {
     }
   }
   private context():{machine:Machine,target:Value} {
-    const {program,sources,options,view}=this.entry()
+    const {program,sources,inputs,options,view}=this.entry()
     const b=new Budget(options,root(program))
     if (this.invalid.has(view.entry)) blame(b.at,"STALE","Draft or generation has changed")
     const machine=new Machine(b,new WeakMap())
@@ -152,7 +152,7 @@ export class ReorgSession {
     if (row) {
       let values:Fields
       if (row.kind==="leaf") {
-        const snapshot=sources[row.source] as Snapshot
+        const snapshot=inputs[row.source] as Snapshot
         const record=snapshot.records.find(r=>{ b.work(); return r.id===row.record[2] })!
         values={kind:"leaf",record:record.fields,bindings:row.bindings,computed:row.computed}
       } else values={kind:"heading",path:row.path,key:row.key!,total:row.summary}

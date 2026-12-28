@@ -84,7 +84,7 @@ export async function serve(library:Library) {
       const pairing=route==="/api/pair"
       const authenticated=()=>token && equal(h.authorization,"Bearer "+token) && Date.now()-last<idleMs
       if (!pairing && !authenticated()) return send({error:"Session expired. Request a new code in the terminal."},401)
-      const data=await body(req,route==="/api/view" || route==="/api/org/check" || route==="/api/org/save" ? 8*(1<<20) : 4096)
+      const data=await body(req,route==="/api/fields" || route==="/api/view" || route==="/api/org/check" || route==="/api/org/save" ? 8*(1<<20) : 4096)
       const only=(...keys:string[])=>requireInput(Object.keys(data).every(k=>keys.includes(k)),"Unknown parameter")
       if (pairing) {
         only("code")
@@ -99,6 +99,20 @@ export async function serve(library:Library) {
       last=Date.now()
       switch(route) {
         case "/api/state": only(); return send(coordinator.state)
+        case "/api/fields": {
+          only("generation","revision","mode","defs","alias","index","target","template")
+          integer(data.generation)
+          requireInput(typeof data.revision==="string" && (data.mode==="inspect" || data.mode==="preview" || data.mode==="save"))
+          if(data.alias!==undefined)requireInput(typeof data.alias==="string")
+          if(data.index!==undefined)integer(data.index)
+          if(data.template!==undefined)requireInput(typeof data.template==="string" && Buffer.byteLength(data.template)<=1<<20)
+          const t=data.target
+          if(t!==undefined){
+            requireInput(t && typeof t==="object" && !Array.isArray(t) && typeof t.key==="string" && typeof t.base==="string")
+            integer(t.row)
+          }
+          return send(await coordinator.fields(data as import("./protocol.js").FieldRequest))
+        }
         case "/api/org/capture": {
           only("generation","alias")
           integer(data.generation)

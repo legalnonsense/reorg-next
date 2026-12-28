@@ -1,0 +1,30 @@
+#+TODO: TASK WAITING EVENT | FINISHED
+#+CATEGORY: Print
+* Winter exhibition
+:PROPERTIES:
+:CLIENT: North Gallery
+:END:
+** TASK [#A] Order paper #print #stock                           :buy:
+SCHEDULED: <2026-12-25 Fri 10:30> DEADLINE: <2026-12-26 Sat>
+:PROPERTIES:
+:RATE: 48
+:END:
+:LOGBOOK:
+CLOCK: [2026-12-24 Thu 09:00]--[2026-12-24 Thu 09:30] =>  0:30
+:END:
+Ask about recycled paper.
+** TASK Design invitation #art #print
+SCHEDULED: <2026-12-25 Fri 09:15>
+:PROPERTIES:
+:RATE: 60
+:END:
+** WAITING Confirm venue #logistics
+DEADLINE: <2026-12-28 Mon>
+** FINISHED Submit poster #art
+CLOSED: [2026-12-20 Sun]
+* Studio
+** EVENT Review samples #print
+<2026-12-25 Fri 14:00>
+** TASK File receipts
+SCHEDULED: <2026-12-26 Sat>
+

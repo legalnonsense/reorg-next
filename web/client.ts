@@ -27,6 +27,9 @@ export class Client {
     this.idleMs=session.idleMs
   }
   state() { return this.post<State>("state",{}) }
+  fields(data:import("../src/workspace/protocol.js").FieldRequest){
+    return this.post<import("../src/workspace/protocol.js").FieldReport>("fields",data)
+  }
   captureTicket(generation:number,alias:string){return this.post<{token:string}>("org/capture",{generation,alias})}
   openEntry(generation:number,target:Target|string) {
     return this.post<OpenEntry>("org/open",{generation,...(typeof target==="string"?{alias:target}:target)})

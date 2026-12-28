@@ -202,7 +202,21 @@ export class RetainedInputs {
   readonly locations: Locations = new WeakMap()
   readonly records: ReadonlyMap<string, Input[]>
   readonly sources: Fields
-  constructor(raw: unknown, cancelled?: () => boolean) {
+  constructor(raw: unknown, cancelled?: () => boolean, overlay?:{base:RetainedInputs,derive:(row:Input)=>Fields}) {
+    // Preserve source vector positions when a derived field selects existing objects.
+    if(overlay){
+      this.locations=overlay.base.locations
+      const records=new Map<string,Input[]>()
+      this.sources=Object.create(null)
+      for(const [alias,rows] of overlay.base.records){
+        const source=overlay.base.sources[alias] as Fields
+        const derived=rows.map(row=>({...row,fields:overlay.derive(row)}))
+        records.set(alias,derived)
+        this.sources[alias]={...source,records:(source.records as Fields[]).map((v,i)=>({...v,fields:derived[i].fields}))}
+      }
+      this.records=records
+      return
+    }
     this.sources = shape(raw, {path:["sources"]})
     let count = 0
     this.records = snapshots(this.sources, new Set(Object.keys(this.sources)), this.locations, {

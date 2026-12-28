@@ -3,6 +3,9 @@ import { project, parseDocument, ProjectionError, type Snapshot } from "../index
 import { LanguageError, type RunOptions } from "../language/index.js"
 import type { DraftInput, Interaction, Language } from "./protocol.js"
 import { RetainedInputs } from "../data.js"
+import { workspaceFields } from "../language/fields.js"
+import { fieldReport } from "./field-report.js"
+import type {FieldJob} from "./protocol.js"
 import { nativeTable } from "./native.js"
 import { Problem } from "./config.js"
 import type {EntryRef} from "../org/entry-model.js"
@@ -21,9 +24,21 @@ input.once("message", ({sources,durable,start,native,editable}: {
   for(const [alias,s] of Object.entries(sources)) if(s.adapter==="org" && editable.size)
     states.set(alias,new Map(s.records.map(r=>[r.id,String(r.fields.todoType??"none")])))
   let retained:RetainedInputs|undefined
-  port.on("message", ({draft,flag,interaction,env}:{
-    draft:DraftInput,flag:Int32Array,interaction?:Interaction,env:Pick<Language,"libraries"|"today">
-  }) => {
+  let cached:{key:string,batch:RetainedInputs}|undefined
+  port.on("message", (message:{
+    draft:DraftInput,flag:Int32Array,interaction?:Interaction,env:Pick<Language,"libraries"|"today"|"fieldDefinitions">
+  }|{inspect:FieldJob,reply:MessagePort}) => {
+    if("inspect" in message){
+      const {reply,inspect}=message
+      try {
+        const base=inspect.mode==="save"?(retained??=new RetainedInputs(enriched)):undefined
+        reply.postMessage({value:fieldReport(enriched,inspect,base)})
+      }
+      catch(e){reply.postMessage({error:String(e).slice(0,2000)})}
+      finally {reply.close()}
+      return
+    }
+    const {draft,flag,interaction,env}=message
     const {text}=draft
     const cancelled = () => Atomics.load(flag,0) !== 0
     try {
@@ -31,16 +46,25 @@ input.once("message", ({sources,durable,start,native,editable}: {
       let finished=0
       // Keep the qualified identities in the host, keyed by actual view rows.
       const entries=new Map<string,EntryRef>()
-      const capture:Capture|undefined=editable.size?(leaf,row)=>{
+      const picks=new Map<string,{handle:string,alias:string,id:string|number}>()
+      const capture:Capture=(leaf,row)=>{
+        picks.set(row[0],{handle:row[0],alias:leaf.source,id:leaf.record[2]})
+        if(!editable.size)return
         const detail=row[4]??={kind:"leaf"}
         detail.source=leaf.source
         detail.taskState=states.get(leaf.source)?.get(leaf.record[2])
         if(!editable.has(leaf.source) || leaf.record[0]!=="org" || typeof leaf.record[2]!=="string") return
         entries.set(row[0],{alias:leaf.source,key:leaf.record[1],id:leaf.record[2],revision:leaf.revision})
         detail.editable=true
-      }:undefined
-      const result = draft.format==="reorg" ? nativeTable(draft,retained??=new RetainedInputs(enriched,cancelled),durable,
-        {...env,descriptors:native?.descriptors,cancelled},interaction,()=>{finished=performance.now()},capture) : project(sources,parseDocument(text),{functions,cancelled})
+      }
+      const key=JSON.stringify([env.fieldDefinitions,env.today])
+      const needsFields=!!env.fieldDefinitions?.length
+      if((draft.format==="reorg"||needsFields) && cached?.key!==key){
+        retained??=new RetainedInputs(enriched,cancelled)
+        cached={key,batch:workspaceFields(retained,env.fieldDefinitions??[],{today:env.today,cancelled})}
+      }
+      const result = draft.format==="reorg" ? nativeTable(draft,cached!.batch,durable,
+        {...env,descriptors:native?.descriptors,cancelled},interaction,()=>{finished=performance.now()},capture) : project(needsFields?cached!.batch:enriched,parseDocument(text),{functions,cancelled})
       const projected = finished || performance.now()
       const table = "rows" in result ? result : flatten(result,durable,text,undefined,undefined,undefined,undefined,capture)
       const built = performance.now()
@@ -48,7 +72,7 @@ input.once("message", ({sources,durable,start,native,editable}: {
       if (bytes.length > maxTableBytes) throw new Problem("Outline exceeds 16 MiB")
       // Commands may render twice. Publish only the final projection.
       const targets=entries.size?table.rows.map(([key])=>entries.has(key)?{handle:key,ref:entries.get(key)!}:null):undefined
-      port.postMessage({bytes,targets,config:table.native?.config,projectionMs:projected-begin,tableMs:built-projected,
+      port.postMessage({bytes,targets,picks:table.rows.map(([key])=>picks.get(key)??null),config:table.native?.config,projectionMs:projected-begin,tableMs:built-projected,
         encodeMs:performance.now()-built},[bytes.buffer])
     } catch (e) {
       let error = "Projection failed"

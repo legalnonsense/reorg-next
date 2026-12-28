@@ -112,7 +112,7 @@ function scope(doc:ObjectValue,path:Path,language:Language){
   let node=object(doc.root), local=path.slice(1)
   const aliases=new Set(list(doc.from).map(string))
   const bindings=new Map<string,string[][]>(), computed=new Set<string>(), groups=new Map<string,string[]>()
-  const fields=()=>language.sources.filter(s=>aliases.has(s.alias)).flatMap(s=>s.fields)
+  const fields=()=>language.sources.filter(s=>aliases.has(s.alias)).flatMap(s=>[...s.fields,...(language.fieldDefinitions??[]).filter(d=>(!d.source||d.source===s.alias)&&(!d.adapter||d.adapter===s.adapter)).map(d=>[d.name])])
   const selectedPaths=(expr:unknown)=>{
     const [,ns,first,...rest]=list(expr)
     const paths=ns==="r"?fields():ns==="b"?bindings.get(string(first))??[]:[]

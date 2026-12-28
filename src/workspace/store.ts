@@ -55,6 +55,30 @@ export class Store {
     })
   }
 
+  private fieldText?:string
+  private get fieldPath(){return join(this.dir,"fields.json")}
+  get fieldRevision(){return digest(this.fieldText??"")}
+  loadFields(seed:unknown){
+    if(!existsSync(this.fieldPath))return seed
+    this.fieldText=read(this.fieldPath)
+    return parseDocument(this.fieldText)
+  }
+  saveFields(defs:import("./protocol.js").FieldSpec[]){
+    if(!existsSync(this.dir))mkdirSync(this.dir,{mode:0o700})
+    checkDirectory(this.dir)
+    const lock=join(this.dir,".writing")
+    try {writeFileSync(lock,"",{flag:"wx",mode:0o600})}
+    catch {throw new Problem("Template library is busy. Retry when the writer has finished.")}
+    try{
+      requireInput((existsSync(this.fieldPath)?read(this.fieldPath):undefined)===this.fieldText,
+        "Field definitions changed on disk. Restart the launcher and review.")
+      const text=JSON.stringify(defs,null,2)+"\n"
+      requireInput(Buffer.byteLength(text)<=1<<20,"Field definitions too large")
+      this.replace(this.fieldPath,text)
+      this.fieldText=text
+    }finally{unlinkSync(lock)}
+  }
+
   private replace(path:string,text:string) {
     const tmp=join(this.dir,randomUUID()+".tmp")
     writeFileSync(tmp,text,{mode:0o600,flag:"wx"})

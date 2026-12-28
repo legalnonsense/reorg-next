@@ -126,7 +126,7 @@ export class Resolver {
     const root=namedList(this.source,doc.forms[0])
     const index=root.items.findIndex(f=>direct(f)==="from")
     this.body=root.items.slice(index<0 ? root.items.length : index)
-    this.module(this.source,root.items.slice(2,index<0 ? undefined : index))
+    this.module(this.source,root.items.slice(2,index<0 ? undefined : index).filter(f=>direct(f)!=="field"))
   }
   private count(source:Source) {
     const u=this.usage

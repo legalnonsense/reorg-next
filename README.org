@@ -26,9 +26,38 @@ The [[file:examples/workspace/workspace.json][demo library]] loads two synthetic
 | Shift+Left / Shift+Right, ~-~ / ~+~, ~*~ | Fold/open subtree, fold/open all, open siblings                |
 | ~/~, Enter / Shift+Enter, Escape         | Search all rows, reveal next / previous match, leave search    |
 | ~f~, ~r~, Escape                         | List sources and warnings, reload sources, cancel pending work |
+| F7                                      | Inspect the selected record and define reusable fields        |
 | ~d~, F8                                  | Switch light/dark theme, search commands                       |
 
 Shortcuts live in [[file:web/commands.ts][commands.ts]]. Selection, folds and scroll stay with each template in the current window. Browsing, changing templates and running template commands reuse the loaded Org data. The two most recent successful outlines are cached. Other switches reuse the same snapshots. There is no automatic file watcher.
+
+** Discover fields and write a JavaScript-style view
+:PROPERTIES:
+:CUSTOM_ID: record-fields
+:END:
+
+#+begin_src sh
+npm run workspace -- examples/fields/workspace.json
+#+end_src
+
+Select *Order paper* in Firefox and press *F7*. Search for ~CLIENT~ to see the inherited property. Select ~.title~, choose *New field* and try the hashtag extractor. You can inspect the results on five records before saving. The original Org files stay unchanged.
+
+Choose *＋ View* to create a JavaScript-style ~.reorg~ template. Type a dot for field suggestions. *F3* opens visual controls for the same clauses. This example puts a task under every matching hashtag.
+
+#+begin_src js
+view "By topic" {
+  from org
+  field topics: String[] = capture(.title, /#([\w-]+)/g, 1)
+  where .todoType === "todo"
+  group .@topics
+  sort .effectivePriority, .title
+  format `${.todo}  ${.title}`
+}
+#+end_src
+
+The [[file:docs/FIELDS.md][field and JavaScript guide]] covers the expression subset, types, saved fields and visual controls. Try [[file:examples/language/agenda-script.reorg][the agenda-cases translation]] as *Agenda · JavaScript* in a fresh ~examples/workspace/native.json~ workspace. Existing Lisp and JSON templates continue to open in their own editors.
+
+[[file:docs/screenshots/fields-inspect.png][Inspect a record]] · [[file:docs/screenshots/fields-designer.png][Define a field]] · [[file:docs/screenshots/fields-group.png][Group by hashtag]] · [[file:docs/screenshots/fields-editor.png][Edit the source]]
 
 ** Manage the day
 :PROPERTIES:
@@ -111,7 +140,7 @@ Run ~npm run test:workspace~ for outline, host and real headless Firefox tests. 
 :CUSTOM_ID: headless-library
 :END:
 
-Use Node.js 26 and npm. TypeScript and the Node type declarations are development dependencies. The compiled engine has no runtime dependencies.
+Use Node.js 26 and npm. TypeScript and the Node type declarations are development dependencies. The JSON engine has no runtime dependencies. Native templates use Acorn for parsing JavaScript expressions and RE2JS for bounded pattern matching.
 
 #+begin_src sh
 npm ci

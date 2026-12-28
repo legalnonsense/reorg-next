@@ -1,5 +1,7 @@
 # Visual template builder · Milestone 4
 
+The following controls apply to Lisp templates. See [Fields and JavaScript views](FIELDS.md) for the F7 inspector, field designer and the clause controls used by JavaScript-style templates.
+
 ## Start in Firefox
 
 Use Node 26, Firefox and Emacs with bundled Org. Run `npm ci` once, then start the synthetic studio workspace from this checkout.

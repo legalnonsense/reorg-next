@@ -1,3 +1,4 @@
+import {isScript,scriptDocument,type ScriptClause} from "./script.js"
 import { finite, type Diagnostic, type Scalar } from "../model.js"
 
 export type Span = { from: number, to: number }
@@ -11,7 +12,7 @@ export type Sequence = Span & { kind: "list" | "vector" | "map", items: Form[], 
 export type Form = Atom | Sequence
 export type Token = Atom | (Span & { kind: "comment" | "space" | "open" | "close" | "error" })
 export type Document = {
-  text: string, tokens: Token[], forms: Form[], diagnostics: Issue[], lines: number[]
+  script?:ScriptClause, text: string, tokens: Token[], forms: Form[], diagnostics: Issue[], lines: number[]
 }
 
 export function issue(doc: Document, span: Span, code: string, message: string, suggestion: string): Issue {
@@ -81,6 +82,7 @@ export function readReorg(text: string): Document {
   for (const m of text.matchAll(/\r\n?|\n/g)) doc.lines.push(m.index! + m[0].length)
   const surrogate = /[\uD800-\uDFFF]/u.exec(text)
   if (surrogate) report({from:surrogate.index,to:surrogate.index+1}, "UNICODE", "Unpaired surrogate", "Use valid Unicode.")
+  if(isScript(text)) return scriptDocument(doc)
   function unclosed(to: number) {
     const form = stack.pop()!
     form.to = to

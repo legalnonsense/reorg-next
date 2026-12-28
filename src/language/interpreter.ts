@@ -3,6 +3,7 @@ import { isIndex, own, position, shape, type Locations, type Position } from "..
 import { mergeSort } from "../buckets.js"
 import { creation, type Expr } from "../expressions.js"
 import { access, checked, compare, compatible, integer, kind, scalar, test } from "./catalog.js"
+import { extract } from "./extract.js"
 import { civil } from "./civil.js"
 import { blame, type Budget, type At } from "./runtime.js"
 import { construct, render, Visual } from "./display.js"
@@ -16,7 +17,7 @@ class Callable {
 // Each yield delegates to a new instruction or invocation. Only the driver
 // advances generators, so recursion never consumes the JavaScript call stack.
 interface Task extends Generator<Task,Data,Data> {}
-const inspected = new Set(["missing?","null?","=","!=","not","at","in?","rank"])
+const inspected = new Set(["js-truth","missing?","null?","=","!=","not","at","in?","rank"])
 
 export type Watch = {
   code:Code
@@ -33,8 +34,8 @@ export class Machine {
   private readonly sizes=new WeakMap<object,number>()
   private ctx?:Context
   private refs:Expr[]=[]
-  constructor(readonly b:Budget,readonly locations:Locations) {}
-  initialize(resolver:Resolver,sources:Fields,paramsOnly=false) {
+  constructor(readonly b:Budget,readonly locations:Locations,private namespace="definition:") {}
+  initialize(resolver:Resolver,sources:Fields,paramsOnly=false,fieldsOnly=false) {
     const {b}=this
     const {params={},state={},descriptors={}}=b.options
     for (const alias of Object.keys(sources)) {
@@ -46,7 +47,7 @@ export class Machine {
         this.locations,"descriptor:"+alias,"copy",b) as Fields
       this.info.set(alias,info)
     }
-    for (const [isState,values] of [[true,state],[false,params]] as const) {
+    for (const [isState,values] of fieldsOnly?[]:[[true,state],[false,params]] as const) {
       const known=new Set(resolver.definitions.filter(d=>d.param && d.state===isState).map(d=>d.slot.name))
       for (const k of Object.keys(values)) if (!known.has(k)) blame(b.at,isState?"STATE":"PARAM","Unknown input "+k)
     }
@@ -91,6 +92,9 @@ export class Machine {
       values[write.name]=this.item(result)
     }
     return {state,params}
+  }
+  derive(index:number,record:Fields):Value {
+    return this.data(this.run(this.invoke(this.globals[0][index],[record],this.b.at)))
   }
   sources(code:Code):string[] {
     const result=this.data(this.run(this.evaluate(code,this.globals)))
@@ -172,7 +176,7 @@ export class Machine {
     if (!positions) {
       derived=site && this.ctx ?
         creation(this.ctx,{...site,path:[...site.path,...(literal??["native",++this.serial])]}) :
-        "definition:"+ ++this.globalSerial
+        this.namespace+ ++this.globalSerial
       this.b.string(derived)
     }
     this.locations.set(items,{path:[],derived,positions,contributors})
@@ -309,6 +313,18 @@ export class Machine {
       }
       return this.vector(result)
     }
+    if(op==="js-slice" && Array.isArray(args[0])){
+      const xs=args[0],base=this.locations.get(xs)!
+      const offset=(v:Data)=>{
+        const n=integer(b,v as Value)
+        return n<0?Math.max(0,xs.length+n):Math.min(n,xs.length)
+      }
+      const start=offset(args[1]),end=args.length>2?offset(args[2]):xs.length
+      b.allocate(Math.max(0,end-start))
+      const items=xs.slice(start,end)
+      return this.vector(items,items.map((_,i)=>position(base,start+i)))
+    }
+    if (op==="extract") return this.vector(extract(b,args as Value[]))
     if (op==="split") {
       const [s,t]=args as string[]
       if (!t) blame(loc,"TYPE","Empty separator")

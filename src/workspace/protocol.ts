@@ -24,7 +24,15 @@ export type Mutation = {
   action:"save"|"rename"|"delete"|"revert", id:string, revision:string, name:string,
   job?:string, version?:number
 }
+export type FieldSpec=import("../language/fields.js").FieldSpec
+export type FieldRequest={
+  generation:number,revision:string,mode:"inspect"|"preview"|"save",defs?:FieldSpec[],alias?:string,
+  index?:number,target?:Target,template?:string
+}
+export type FieldReport={alias:string,index:number,samples:Fields[],warning?:string}
+export type FieldJob=FieldRequest & {id?:string|number,today?:string}
 export type Language = {
+  fieldDefinitions?:FieldSpec[],fieldRevision?:string
   sources:SourceInfo[], functions:{name:string, signature:string, description:string}[]
   libraries?:Record<string,Library>, today?:string
 }

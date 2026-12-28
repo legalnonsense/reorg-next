@@ -1,0 +1,30 @@
+.fields[open] { width:min(900px,95vw); margin:auto; height:min(680px,92dvh); max-height:92dvh; display:flex; flex-direction:column; padding:0; font-size:14px }
+.fields .menu-head,.field-actions { flex-wrap:wrap; padding:12px 16px; background:var(--surface); border-bottom:1px solid var(--rule) }
+.field-actions { border-top:1px solid var(--rule); border-bottom:none; display:flex; align-items:center; gap:8px }
+.fields .menu-head strong { font-size:16px; margin-right:12px }
+.field-grid { display:grid; grid-template-columns:minmax(0,45%) minmax(0,1fr); flex:1; min-height:0 }
+.field-list,.field-form,.field-sample { padding:16px; overflow:auto; min-width:0 }
+.field-list,.field-form { border-right:1px solid var(--rule) }
+.field-list { display:flex; flex-direction:column; gap:10px }
+.field-label { color:var(--sub); font-weight:600; font-size:12px; margin:9px 7px 4px; border-bottom:1px solid var(--rule); padding-bottom:5px }
+.field-scroll { overflow:auto; padding-right:4px }
+.field-scroll button { width:100%; justify-content:space-between; text-align:left; overflow-wrap:anywhere }
+.field-scroll button[aria-pressed=true],.script-list button[aria-current=true] { color:var(--active); background:var(--selected) }
+.fields small,.fields p { color:var(--sub); font-size:13px }
+.fields .field-error { color:var(--error); margin:10px 16px; overflow-wrap:anywhere; max-height:100px; overflow:auto }
+.fields select,.fields textarea,.builder textarea { font:inherit; color:inherit; background:var(--paper); border:1px solid var(--rule); border-radius:4px; padding:6px; min-width:0; max-width:100% }
+.fields textarea,.builder textarea { width:100%; font:14px/1.45 monospace; resize:vertical }
+.field-form label { display:flex; flex-direction:column; gap:4px; margin-bottom:12px; font-weight:550; font-size:13px; flex:1; min-width:0 }
+.field-form label :is(input,select,textarea) { font-weight:400 }
+.field-sample { padding:20px 24px; overflow-wrap:anywhere }
+.field-sample strong { font-size:16px; color:var(--accent) }
+.fields pre,.builder pre { font:14px/1.5 monospace; background:var(--surface); white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0 18px; padding:10px 12px; border-left:2px solid var(--rule); max-height:12em; overflow:auto }
+.script-list button { width:100%; justify-content:flex-start }
+.script-list code { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--sub) }
+.builder .stack textarea { margin-top:5px }
+.fields .danger { color:var(--error) }
+@media(max-width:650px) {
+  .field-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:1fr 1fr }
+  .field-list,.field-form { border-right:none; border-bottom:1px solid var(--rule) }
+  .field-sample,.field-form,.field-list { padding:10px }
+}

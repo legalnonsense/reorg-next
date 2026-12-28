@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url"
 import { constants } from "node:fs"
 import { open, realpath, stat } from "node:fs/promises"
 import { resolve, dirname, basename } from "node:path"
-import { requireInput } from "./problem.js"
+import { Problem,requireInput } from "./problem.js"
+import {checkedFields,type FieldSpec} from "../language/fields.js"
 import { Store } from "./store.js"
 import { parseDocument } from "../index.js"
 import type { Language, Format } from "./protocol.js"
@@ -16,7 +17,7 @@ export type Inputs = {
   snapshots: Pin[]
 }
 export type Library = Pick<Language,"libraries"|"today"> & {
-  name: string, capture?:CaptureSettings, inputs: Inputs, templates: Store["entries"], store:Store
+  name: string, fieldDefinitions?:FieldSpec[], capture?:CaptureSettings, inputs: Inputs, templates: Store["entries"], store:Store
 }
 
 export {Problem,requireInput} from "./problem.js"
@@ -122,6 +123,9 @@ export async function library(path: string): Promise<Library> {
   requireInput(today===undefined || typeof today==="string" && /^\d{4}-\d{2}-\d{2}$/.test(today),"Invalid host date")
   let pinned:string|undefined=today
   const store=new Store(dir,entries)
+  let fieldDefinitions:FieldSpec[]
+  try {fieldDefinitions=checkedFields(store.loadFields(config.fields??[]))}
+  catch(e){throw new Problem("Invalid field definitions · "+String(e))}
   const capture=config.capture??{}
   requireInput(object(capture),"Expected capture destinations")
   for(const [kind,d] of Object.entries(capture)) {
@@ -132,7 +136,7 @@ export async function library(path: string): Promise<Library> {
       (d.parentId===undefined || typeof d.parentId==="string" && d.parentId),"Invalid capture destination")
   }
   // The host can also pin the date programmatically, e.g. for a replay.
-  return {name:config.name,capture:capture as CaptureSettings,libraries,inputs,templates:store.entries,store,
+  return {name:config.name,fieldDefinitions,capture:capture as CaptureSettings,libraries,inputs,templates:store.entries,store,
     get today():string {return pinned??new Intl.DateTimeFormat("sv-SE").format(new Date())},
     set today(day:string){pinned=day}}
 }

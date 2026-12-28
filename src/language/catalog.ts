@@ -10,6 +10,16 @@ export const catalog = new Map<string,Signature>()
 function add(names:string, inputs:Kind[], result:Kind, min=inputs.length, max=inputs.length) {
   for (const name of names.split(" ")) catalog.set(name,{inputs,result,min,max})
 }
+add("extract",["string","string","string","number"],"array")
+add("js-truth",["any"],"boolean")
+add("js-plus",["scalar","scalar"],"scalar")
+add("js-number",["scalar"],"number")
+add("js-string",["scalar"],"string")
+add("js-includes",["any","scalar"],"boolean")
+add("js-slice",["any","number","number"],"any",2)
+add("js-remainder",["number","number"],"number")
+add("js-fixed",["number","number"],"string")
+add("floor ceil round",["number"],"number")
 add("missing? null?",["any"],"boolean")
 add("not",["boolean"],"boolean")
 add("= != < <= > >=",["scalar","scalar"],"boolean")
@@ -102,6 +112,25 @@ export function scalar(b:Budget,op:string,args:Value[]):Value {
     return strings.join(sep)
   }
   switch(op) {
+    case "js-truth": return a!==Missing && !!a
+    case "js-plus": return typeof a==="string" || typeof c==="string" ? String(a)+String(c) : Number(a)+Number(c)
+    case "js-string": return String(a)
+    case "js-number": return Number(a)
+    case "js-remainder": return x%y
+    case "js-slice":
+      if(typeof a!=="string")blame(b.at,"TYPE","Expected a string or array")
+      return s.slice(integer(b,c),args.length>2?integer(b,d):undefined)
+    case "js-fixed":
+      if(integer(b,c)<0 || y>100) blame(b.at,"TYPE","Expected 0 to 100 decimal places")
+      return x.toFixed(y)
+    case "floor": return Math.floor(x)
+    case "ceil": return Math.ceil(x)
+    case "round": return Math.round(x)
+    case "js-includes":
+      if(typeof a==="string") return a.includes(String(c))
+      if(!Array.isArray(a)) blame(b.at,"TYPE","Expected a string or array")
+      b.work(a.length)
+      return a.some(v=>v===c)
     case "at": return access(b,a,c)
     case "not": return !test(b,a)
     case "missing?": return a===Missing

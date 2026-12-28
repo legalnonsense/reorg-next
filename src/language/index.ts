@@ -1,3 +1,4 @@
+import {localFields,prepareFields} from "./fields.js"
 import { traverse, ProjectionError } from "../index.js"
 import { compiler, type Compile } from "../expressions.js"
 import { own, shape, isIndex, RetainedInputs } from "../data.js"
@@ -78,6 +79,7 @@ export function completeHead(doc: Document, cursor: number): (Span & { names: st
 
 export type Compilation = {
   document: Document
+  derive?:ReturnType<typeof prepareFields>
   template: Template<Native>
   resolver: Resolver
   selections: Map<string,number>
@@ -474,6 +476,7 @@ export function compileReorg(input:string|Document,options:Libraries={}):Compila
   const doc=typeof input==="string"?readReorg(input):input
   if (doc.diagnostics.length) throw new LanguageError(doc.diagnostics[0])
   const program=lower(doc,options)
+  program.derive=prepareFields(localFields(doc),doc,"local:")
   const inputs: Fields = Object.create(null)
   function collect(node: Node) {
     for (const key of node.append ?? []) inputs[key] = {adapter:"alias",key}
@@ -513,20 +516,22 @@ export function evaluate(sources:unknown,input:string|Compilation,options:RunOpt
       budget.charge("sourceBytes",usage.sourceBytes)
       function count(n:Node) { budget.charge("nodes",1); n.children?.forEach(count) }
       count(program.template.root)
-      const retained=sources instanceof RetainedInputs?sources:undefined
-      const inputs=retained?.sources??shape(sources,{path:["sources"]})
-      const machine=new Machine(budget,retained?.locations??new WeakMap())
+      const base=sources instanceof RetainedInputs?sources:undefined
+      const indexed=base??(program.derive?new RetainedInputs(sources,options.cancelled):undefined)
+      const inputs=indexed?.sources??shape(sources,{path:["sources"]})
+      const machine=new Machine(budget,indexed?.locations??new WeakMap())
       machine.watch=watch
       machine.initialize(resolver,inputs)
       budget.poll()
       const compiled=prepare(program,inputs,machine)
       budget.poll()
+      const retained=program.derive?program.derive(indexed!,budget,compiled.selected):indexed
       const result=traverse(inputs,compiled,machine.locations,{maxRows,maxDepth,cancelled:options.cancelled},budget,retained)
       const warnings=result.warnings.map(w=>diagnostic(program,w))
       for (const hint of resolver.hints) warnings.push(issue(doc,hint.span,"HINT",
         "Headless host ignores "+doc.text.slice(hint.span.from,hint.span.to),"Use explicit reload."))
       budget.poll()
-      return {result:{tree:result.tree,warnings},params:machine.params,state:machine.state}
+      return {inputs:retained?.sources??inputs,result:{tree:result.tree,warnings},params:machine.params,state:machine.state}
     } catch(e) { return budget.enrich(e) }
   })
 }

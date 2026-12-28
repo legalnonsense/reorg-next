@@ -72,6 +72,6 @@ export const nativeExtensions=[
 ]
 
 export function hints(state:EditorState,language:Language) {
-  const doc=state.field(reorgState).doc
+  const doc=state.field(reorgState,false)?.doc??readReorg(state.doc.toString())
   return nativeHints(doc.text,state.selection.main.head,language,doc)
 }

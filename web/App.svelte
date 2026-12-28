@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from "svelte"
   import { Client, Rejected } from "./client.js"
+  import FieldDialog from "./Fields.svelte"
+  import ScriptBuilder from "./ScriptBuilder.svelte"
+  import {scriptReference} from "../src/workspace/script-tools.js"
+  import {isScript} from "../src/language/script.js"
   import Builder from "./Builder.svelte"
   import {starter as starterSource} from "../src/workspace/controls.js"
   import type {Span} from "../src/language/reader.js"
@@ -24,7 +28,7 @@
   type Panel="structure"|"properties"|"editor"|"preview"
   const panels:Panel[]=["structure","properties","editor","preview"]
   const titles={structure:"Structure",properties:"Properties",editor:"Source",preview:"Preview"}
-  let building=$state(false),builder=$state.raw<Builder>(),pos=$state(0),linked=$state.raw<Span>()
+  let building=$state(false),builder=$state.raw<Pick<Builder,"focus"|"sync">>(),pos=$state(0),linked=$state.raw<Span>()
   let templateStyle=$state("blank")
   let hidden=$state<Panel[]>(["editor"]),weights=$state({structure:22,properties:34,editor:36,preview:44})
   function visible(p:Panel) {return maximized?maximized===p:!hidden.includes(p)}
@@ -71,7 +75,7 @@
       void load("view","",false,{...selection(),cursor:span.from,end:span.to})
     }
   }
-  type Management="visual"|"native"|"create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
+  type Management="script"|"visual"|"native"|"create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
   let aliases=$state<string[]>([])
   let values=$state<Record<string,string>>({})
   let selected=$state(-1),resultJob=$state(""),probing=$state(false)
@@ -105,6 +109,33 @@
   const activeDraft=$derived(drafts[entry])
   const stale=$derived(outline && (activeDraft.valid!==activeDraft.version || activeDraft.generation!==workspace?.generation))
   const native=$derived(activeDraft?.format==="reorg")
+  const script=$derived(native && isScript(activeDraft.text))
+  let exploring=$state(false)
+  function closeFields(){exploring=false;void tick().then(focus)}
+  async function applyField(text:string,edit:Edit){
+    if(!await ensureEditor())throw Error("Cannot open the template editor")
+    editing=true
+    if(visual)showPanel("editor")
+    else maximized=""
+    await tick()
+    if(!editor)throw Error("Editor unavailable")
+    editor.apply(text,[edit],edit.from+edit.insert.length)
+  }
+  async function insertField(path:string){
+    const range=editor?.selection()
+    if(!range)return
+    await applyField(normalized(activeDraft.text),{from:range.cursor,to:range.end,insert:path})
+    closeFields()
+  }
+  async function refreshFields(){
+    const next=await client.state()
+    if(!workspace)return
+    workspace=next
+    resultJob=""
+    lastGood.clear()
+    await load("view")
+    if(!error)notice="Workspace fields saved"
+  }
   const visual=$derived(building && editing && native)
   const info=$derived(outline?.table.native)
   const params=$derived(native && (stale || !info)?declaredParameters(normalized(activeDraft.text)):
@@ -214,7 +245,7 @@
   })
   const title=$derived(menu==="params"?"Template parameters":menu==="probe"?"Evaluate expression":menu==="module"?moduleId+" · read only":menu==="manage"?commands[operation][1]:menu==="help"?"Commands":menu==="sources"?"Sources":
     menu==="reference"?"Template language":"Templates")
-  const management:Management[]=["visual","native","create","duplicate","saveAs","rename","revert","delete"]
+  const management:Management[]=["script","visual","native","create","duplicate","saveAs","rename","revert","delete"]
 
   function expired(){
     if(orgDirty) priorOrg=orgText
@@ -493,7 +524,7 @@
     templateStyle="blank"
     problem=""
     aliases=workspace?.sources.map(s=>s.alias)??[]
-    name=action==="rename"?activeDraft.name:action==="create" || action==="native" || action==="visual"?"":activeDraft.name+" copy"
+    name=action==="rename"?activeDraft.name:action==="script" || action==="create" || action==="native" || action==="visual"?"":activeDraft.name+" copy"
     void show("manage")
   }
   async function confirm(e:SubmitEvent){
@@ -506,16 +537,16 @@
       problem="Choose a unique, non-empty template name."
       return
     }
-    if(action==="duplicate" || action==="create" || action==="native" || action==="visual" || action==="saveAs"){
+    if(action==="script" || action==="duplicate" || action==="create" || action==="native" || action==="visual" || action==="saveAs"){
       if(!EditorComponent && !await ensureEditor()){dismiss();return}
       dismiss()
       editing=true
       maximized=""
-      const create=action==="native" || action==="create" || action==="visual"
+      const create=action==="script" || action==="native" || action==="create" || action==="visual"
       if(create) building=action==="visual"
       if(building) hidden=["editor"]
       const title=workspace?.sources.some(s=>aliases.includes(s.alias) && s.fields.some(p=>p.length===1 && p[0]==="title"))
-      const initial=action==="visual"?starterSource(templateStyle,aliases,!!title,next):create?undefined:d.text
+      const initial=action==="script"?"view "+JSON.stringify(next)+" {\n  from "+JSON.stringify(aliases)+"\n  format "+(title?".title":"meta.id")+"\n}\n":action==="visual"?starterSource(templateStyle,aliases,!!title,next):create?undefined:d.text
       drafts.push(fresh(next,initial,create?action!=="create":native))
       choose(drafts.length-1,action==="saveAs")
     } else if(!d.revision){
@@ -590,7 +621,7 @@
     void load("view","",false,{...selection(),command:action.command})
   }
   function bound(e:KeyboardEvent) {
-    if(daily || openedOrg || orgBusy) return
+    if(exploring || daily || openedOrg || orgBusy) return
     if(e.isComposing || e.defaultPrevented || menu || finding || !interactive || e.metaKey || e.altKey || e.ctrlKey) return
     const key=e.key===" "?"Space":e.shiftKey && e.key.length>1?"Shift+"+e.key:e.key
     const action=offered.find(a=>a.key===key && !conflict(a))
@@ -634,7 +665,7 @@
     void load("view")
   }
   async function dispatch(action:Command){
-    if(daily || openedOrg || orgBusy) return
+    if(exploring || daily || openedOrg || orgBusy) return
     if(!EditorComponent && ["build","undo","redo","edit","editor","preview","complete","replace","problem","prior","focusEditor","definition","evaluate"].includes(action))
       if(!await ensureEditor()) return
     if(!workspace) return
@@ -716,7 +747,8 @@
         if(action==="evaluate") evaluate()
         else editor?.definition()
         break
-      case "visual":case "native":case "create":case "duplicate":case "delete":case "rename":case "revert":case "saveAs":
+      case "fields":if(!busy && workspace.generation)exploring=true;return
+      case "script":case "visual":case "native":case "create":case "duplicate":case "delete":case "rename":case "revert":case "saveAs":
         if(action!=="revert" || activeDraft.revision) manage(action)
         break
       case "copy":
@@ -744,7 +776,7 @@
     }
   }
   function capture(e:KeyboardEvent){
-    if(daily || openedOrg || orgBusy) return
+    if(exploring || daily || openedOrg || orgBusy) return
     if(!workspace || menu || e.isComposing || e.altKey || e.metaKey) return
     if(!visual && writable.length && e.ctrlKey && ["z","y"].includes(e.key.toLowerCase()) &&
        (e.target as Element).closest(".tree")){
@@ -759,14 +791,14 @@
       return
     }
     const cmd=shortcut(e)
-    if(cmd && (cmd==="build" && native || ["edit","run","save","problem","prior","help"].includes(cmd))){
+    if(cmd && (cmd==="build" && native || ["edit","run","save","problem","prior","help","fields"].includes(cmd))){
       e.preventDefault()
       e.stopPropagation()
       dispatch(cmd)
     }
   }
   function globalKey(e:KeyboardEvent){
-    if(daily || openedOrg || orgBusy) return
+    if(exploring || daily || openedOrg || orgBusy) return
     if(!workspace || menu || e.defaultPrevented || e.isComposing) return
     const cmd=shortcut(e)
     if(cmd==="cancel" && filtering && !finding && (e.target as Element).closest(".filter-bar,.tree")){
@@ -853,6 +885,8 @@
         {visual?"Text view":"Build"} <kbd>F3</kbd>
       </button>
     {:else}<button class="mode" onclick={()=>manage("visual")}>New visual view</button>{/if}
+    <button onclick={()=>manage("script")} title="New JavaScript view">＋ View</button>
+    <button disabled={!!busy || !workspace.generation} onclick={()=>dispatch("fields")} title="Browse record fields (F7)">Fields <kbd>F7</kbd></button>
     <span class="grow"></span>
     {#if native && (params.length || info?.inputs.length || activeDraft.config)}<button onclick={parameters}>Parameters</button>{/if}
     {@render tool("find","find")}
@@ -963,10 +997,17 @@
   <main class={["panes",{building:visual,split:editing && !visual && !maximized}]} style:grid-template-columns={visual?tracks:undefined} style:--split={split+"%"} bind:this={main} tabindex="-1">
     {#if visual}
       {#key activeDraft.id+":"+activeDraft.reset}
+        {#if script}
+          <ScriptBuilder draft={activeDraft} language={workspace} bind:this={builder} bind:pos
+            {reveal} link={v=>linked=v} fields={()=>dispatch("fields")}
+            apply={(expected,edits,anchor)=>{if(!editor)throw Error("Editor loading");editor.apply(expected,edits,anchor)}}
+            {visible} {bar} {divider} showProps={()=>{if(!visible("properties"))showPanel("properties")}}/>
+        {:else}
         <Builder draft={activeDraft} language={workspace} bind:this={builder} bind:pos {selected} ready={!!interactive}
           table={stale?undefined:outline?.table} {reveal} probe={inspect} link={v=>linked=v}
           apply={(expected,edits,anchor)=>{if(!editor) throw new Error("Editor loading");editor.apply(expected,edits,anchor)}}
           {visible} {bar} {divider} showProps={()=>{if(!visible("properties"))showPanel("properties")}}/>
+        {/if}
       {/key}
     {/if}
     {#if editing && EditorComponent}
@@ -1028,7 +1069,7 @@
   </main>
   <footer>
     <span class="optional">{workspace.name}</span>
-    {#if editing}<span>{native?".reorg":"JSON"}</span>{/if}
+    {#if editing}<span>{script?"JS view":native?".reorg":"JSON"}</span>{/if}
     {#if stale && (!editing || maximized==="editor")}<strong class="stale">Stale preview</strong>{/if}
     {#if outline}
       <span>{outline.table.occurrences.toLocaleString()} occurrences</span>
@@ -1038,10 +1079,14 @@
       <button onclick={()=>show("sources")}>Warnings</button>
     {/if}
     <span class="grow"></span>
-    <span class="hints">{#if visual}<kbd>Insert</kbd> Add <kbd>Alt + arrows</kbd> Move <kbd>F3</kbd> Toggle builder{:else if editing}<kbd>Ctrl+Space</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
+    <span class="hints">{#if visual && !script}<kbd>Insert</kbd> Add <kbd>Alt + arrows</kbd> Move <kbd>F3</kbd> Toggle builder{:else if editing}<kbd>Ctrl+Space</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
   </footer>
 
-  {#if daily}
+  {#if exploring}
+    <FieldDialog {client} {workspace} template={native?normalized(activeDraft.text):undefined}
+      target={resultJob&&!stale&&selected>=0&&outline?.rows[selected]?.[4]?.kind!=="heading"?selection():undefined}
+      close={closeFields} apply={applyField} refresh={refreshFields} insert={script && editing && !visual?insertField:undefined}/>
+  {:else if daily}
     <Quick initial={daily} entry={openedOrg} {workspace} {client} done={finishOrg} reload={reloadTask}
       seed={captureDraft} remember={s=>captureDraft=s} close={()=>{if(daily==="quick")captureDraft=undefined;closeOrg()}}/>
   {:else if openedOrg && EntryDialog}
@@ -1123,7 +1168,7 @@
               </select>
             </label>
           {/if}
-          {#if operation==="native" || operation==="visual"}
+          {#if operation==="native" || operation==="visual" || operation==="script"}
             <fieldset><legend>Sources</legend>
             {#each workspace.sources as s}
               <label><input type="checkbox" bind:group={aliases} value={s.alias}/> {s.alias}</label>
@@ -1139,7 +1184,15 @@
     {:else if menu==="reference"}
       <input bind:this={input} aria-label="Search reference" placeholder="Search properties, functions and fields…" bind:value={query}/>
       <div class="choices" role="region" aria-label="Language reference">
-        {#if native}
+        {#if script}
+          <p>Each view starts with a source. Type a dot to see fields, or press F7 on a record to see sample values. Use Ctrl+Space for completion.</p>
+          <p>Use <code>.tags[0]</code> for the first tag, <code>.@tags</code> for every tag, and <code>.!outlinePath</code> to group by successive ancestors.</p>
+          <dl>
+            {#each scriptReference as example}
+              {#if example.toLowerCase().includes(query.toLowerCase())}<dt><code>{example}</code></dt>{/if}
+            {/each}
+          </dl>
+        {:else if native}
           <p>Start with <code>(view tasks (from ["source"]) (format .title))</code>. Use Ctrl+Space for suggestions, F4 to visit a problem and Evaluate to inspect an expression at the cursor.</p>
           <dl>
             {#each [...referenceNative().values()] as h}

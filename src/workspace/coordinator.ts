@@ -4,7 +4,8 @@ import type { Library, Inputs } from "./config.js"
 import { Problem, requireInput } from "./config.js"
 import type { DraftInput, Mutation, Operation, State, Status, Interaction, Configuration, Language } from "./protocol.js"
 import { standard } from "../expressions.js"
-import type {Target} from "./protocol.js"
+import {applies,checkedFields} from "../language/fields.js"
+import type {FieldRequest,FieldReport,FieldJob,Target} from "./protocol.js"
 import type {EntryRef,EntryChange,OpenEntry,EntryForm,OrgResult} from "../org/entry-model.js"
 import type {Plan} from "../org/entries.js"
 import type {Request} from "./entry-provider.js"
@@ -44,8 +45,9 @@ function receive<T>(thread: Worker, timeout: number): Promise<T> {
 
 type Info = {info: State["sources"], warnings:string[], timings?: Record<string,number>}
 type Targets=({ref:EntryRef,handle:string}|null)[]
-type Packed={bytes:Uint8Array,config?:Configuration,targets?:Targets}
-type Publication={job:string,draft:DraftInput,targets?:Targets}
+type Picks=({handle:string,alias:string,id:string|number}|null)[]
+type Packed={picks?:Picks,bytes:Uint8Array,config?:Configuration,targets?:Targets}
+type Publication={picks?:Picks,job:string,draft:DraftInput,targets?:Targets}
 type SavedEdit={changes:Plan["changes"],label:string}
 type Result = Packed & { projectionMs:number, tableMs:number, encodeMs:number}
 
@@ -58,7 +60,7 @@ class Generation {
   constructor(inputs:Inputs,plan?:Plan) {
     this.source=worker("./source.js",{inputs,plan})
   }
-  provide<T>(request:Request):Promise<T> {
+  provide<T>(request:Request|FieldJob):Promise<T> {
     const {port1,port2}=new MessageChannel()
     return new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{port1.close();reject(new Problem("Entry check timed out"))},45000)
@@ -69,7 +71,10 @@ class Generation {
         else resolve(value)
       })
       port1.once("close",()=>{clearTimeout(timer);reject(new Problem("Source worker expired"))})
-      this.source.postMessage({request,reply:port2},[port2])
+      if("mode" in request){
+        requireInput(this.projection && this.projection.threadId!==-1,"Projection worker expired. Reload sources.")
+        this.projection.postMessage({inspect:request,reply:port2},[port2])
+      }else this.source.postMessage({request,reply:port2},[port2])
     })
   }
 
@@ -97,7 +102,7 @@ class Generation {
       throw e
     }
   }
-  async evaluate(draft:DraftInput, flag:Int32Array, timeout:number, env:Pick<Language,"libraries"|"today">,interaction?:Interaction) {
+  async evaluate(draft:DraftInput, flag:Int32Array, timeout:number, env:Pick<Language,"libraries"|"today"|"fieldDefinitions">,interaction?:Interaction) {
     if (!this.projection || this.projection.threadId === -1) await this.connect()
     const thread=this.projection!
     requireInput(!this.retired && !Atomics.load(flag,0),"Cancelled")
@@ -162,7 +167,7 @@ export class Coordinator {
   readonly metrics = {loads:0,projections:0,hits:0,cloneMs:0,projectionMs:0,tableMs:0,encodeMs:0,
     source:undefined as Info["timings"]}
   constructor(private library: Library, private timeout=15_000) {
-    this.state={capture:library.capture,libraries:library.libraries,today:library.today,generation:0,sources:[],warnings:[],templates:library.templates,name:library.name,
+    this.state={fieldDefinitions:library.fieldDefinitions,fieldRevision:library.store?.fieldRevision,capture:library.capture,libraries:library.libraries,today:library.today,generation:0,sources:[],warnings:[],templates:library.templates,name:library.name,
       functions:Object.entries({...standard,...functions}).map(([name,f])=>({name,description:f.description,
         signature:name+"("+[...f.args,...(f.rest?["..."+f.rest]:[])].join(", ")+") → "+f.returns}))}
   }
@@ -242,6 +247,40 @@ export class Coordinator {
     const token=randomUUID()
     this.opened={alias,token,capture:true}
     return {token}
+  }
+  async fields(request:FieldRequest) {
+    const active=this.available(request.generation),session=this.session
+    requireInput(request.revision===this.state.fieldRevision,"Field definitions changed. Reopen Fields.")
+    const target=request.target
+    const pick=target?this.published?.picks?.[target.row]:undefined
+    if(target)requireInput(this.published?.job===target.base && pick && pick.handle===target.key,"Choose a current result row")
+    let defs=this.state.fieldDefinitions
+    if(request.mode!=="inspect"){
+      try{
+        defs=checkedFields(request.defs)
+        if(request.mode==="save")for(const d of defs){
+          const affected=this.state.sources.filter(s=>applies(d,s))
+          requireInput(affected.length,"No source matches ."+d.name)
+          for(const s of affected)requireInput(!s.fields.some(p=>p.length===1 && p[0]===d.name),
+            "Field ."+d.name+" already exists on "+s.alias)
+        }
+      }
+      catch(e){throw new Problem(String(e))}
+    }
+    const data=await active.provide<FieldReport>({...request,alias:pick?.alias??request.alias,id:pick?.id,defs,today:this.state.today})
+    requireInput(this.available(request.generation)===active && this.session===session && request.revision===this.state.fieldRevision,"Stale field request")
+    if(request.mode==="save"){
+      this.library.store.saveFields(defs!)
+      this.state.fieldDefinitions=defs
+      this.state.fieldRevision=this.library.store.fieldRevision
+      this.jobs.view?.finish("cancelled")
+      delete this.jobs.view
+      this.opened=undefined
+      this.published=undefined
+      this.cache.clear()
+      this.state.generation++
+    }
+    return data
   }
   async openEntry(generation:number,target:Target|string):Promise<OpenEntry> {
     const active=this.available(generation)
@@ -345,13 +384,13 @@ export class Coordinator {
             this.cache.delete(entry)
           } else {
             this.metrics.projections++
-            const {libraries,today}=this.state
+            const {libraries,today,fieldDefinitions}=this.state
             const result=await this.active.evaluate(draft,job.flag,this.timeout,
-              draft.format==="reorg"?{libraries,today}:{},job.interaction)
+              {libraries,today,fieldDefinitions},job.interaction)
             if (job.status.state!=="pending" || this.jobs.view!==job) continue
-            const {bytes,config,targets,...timings}=result
+            const {bytes,config,targets,picks,...timings}=result
             Object.assign(this.metrics,timings)
-            packed={bytes,config,targets}
+            packed={bytes,config,targets,picks}
           }
           // A stateful view comes back with its effective configuration.
           // A command's input key must never cache its new state.
@@ -361,7 +400,7 @@ export class Coordinator {
             this.cache.set(stateful?key(config):entry,packed)
             if (this.cache.size>2) this.cache.delete(this.cache.keys().next().value!)
           }
-          if (packed.config || !job.interaction) this.published={job:job.id,targets:packed.targets,draft:{...draft,config:packed.config}}
+          if (packed.config || !job.interaction) this.published={job:job.id,targets:packed.targets,picks:packed.picks,draft:{...draft,config:packed.config}}
           job.bytes=packed.bytes
           job.finish("ready")
         } catch(e) { job.fail(e) }

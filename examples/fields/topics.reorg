@@ -1,0 +1,11 @@
+view "By hashtag" {
+  from org
+  // One heading may appear under several topics.
+  field topics: String[] = capture(.title, /#([\w-]+)/g, 1)
+  field fees: Number = .rate * .clockedMinutes / 60
+  where .todoType === "todo"
+  group .@topics
+  order key
+  sort .scheduled.day, .title
+  format [column(.todo, {width: 9, color: "blue"}), .title, column((.fees ?? 0).toFixed(2), {width: 9, align: "right"})]
+}

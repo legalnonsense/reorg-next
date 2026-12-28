@@ -1,4 +1,6 @@
-import {EditorState, StateEffect} from "@codemirror/state"
+import {javascript} from "@codemirror/lang-javascript"
+import {isScript} from "../src/language/script.js"
+import {Compartment,EditorState, StateEffect} from "@codemirror/state"
 import {EditorView, lineNumbers, keymap, highlightActiveLine, highlightActiveLineGutter} from "@codemirror/view"
 import {bracketMatching, foldGutter, foldKeymap, indentOnInput, HighlightStyle, syntaxHighlighting} from "@codemirror/language"
 import {defaultKeymap, history, historyKeymap, invertedEffects} from "@codemirror/commands"
@@ -25,11 +27,13 @@ const colors=HighlightStyle.define([
 export function editor(parent:HTMLElement, text:string, previous:Session|undefined,
   language:()=>Language, changed:(edits:Edit[],composing:boolean,separators?:string)=>void,
   native=false, help?:(hint:ReturnType<typeof nativeHints>)=>void, cursor?:(pos:number)=>void, raw?:()=>string) {
+  const mode=new Compartment()
+  const extension=(script:boolean)=>script?[javascript(),bracketMatching(),syntaxHighlighting(colors)]:nativeExtensions
   function complete(context:CompletionContext) {
     if(!context.explicit && !context.matchBefore(native?/["\w.!?:@/-]+$/:/["\w@.-]+$/)) return null
     const source=context.state.doc.toString()
     const {from,to,options}=native ?
-      nativeHints(source,context.pos,language(),context.state.field(reorgState).doc) :
+      nativeHints(source,context.pos,language(),context.state.field(reorgState,false)?.doc) :
       completions(source,context.pos,language())
     if(!options.length) return null
     const start=Math.min(context.pos,from+Number(source[from]==='"'))
@@ -44,11 +48,17 @@ export function editor(parent:HTMLElement, text:string, previous:Session|undefin
   const extensions=[
     EditorView.cspNonce.of(document.querySelector<HTMLMetaElement>('meta[name="style-nonce"]')?.content??""),
     EditorView.contentAttributes.of({"aria-label":native?"Template Reorg":"Template JSON",spellcheck:"false"}),
-    native?nativeExtensions:[json(),bracketMatching(),syntaxHighlighting(colors)],history(),lineNumbers(),foldGutter(),highlightActiveLine(),highlightActiveLineGutter(),
+    native?mode.of(extension(isScript(text))):[json(),bracketMatching(),syntaxHighlighting(colors)],history(),lineNumbers(),foldGutter(),highlightActiveLine(),highlightActiveLineGutter(),
     indentOnInput(),closeBrackets(),
     search({top:true}),highlightSelectionMatches(),
     autocompletion({override:[complete],interactionDelay:0}),
     keymap.of([...closeBracketsKeymap,...searchKeymap,...historyKeymap,...foldKeymap,...defaultKeymap]),
+    EditorState.transactionExtender.of(tr=>{
+      if(!native || !tr.docChanged)return null
+      const script=isScript(tr.newDoc.toString())
+      if(!!tr.startState.field(reorgState,false)===script)return {effects:mode.reconfigure(extension(script))}
+      return null
+    }),
     invertedEffects.of(tr=>raw && tr.effects.some(e=>e.is(separators))?[separators.of(endings(raw()))]:[]),
     EditorView.updateListener.of(update=>{
       if(native && (update.selectionSet || update.docChanged)) help?.(hints(update.state,language()))

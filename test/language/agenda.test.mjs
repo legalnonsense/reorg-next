@@ -108,6 +108,19 @@ test('complete legacy and modern agenda on one retained Org generation',async t=
     assert.deepEqual(outline(just('A12',{'scheduled-field':true})),[['Alpha',[['—ARCHIVE—',['A12']]]]])
     assert.deepEqual(outline(just('A6'))[0][1],[['--DEADLINES--',['A6']]])
   })
+  await t.test('JavaScript agenda matches modern hierarchy, order, records and date navigation',()=>{
+    const script=file('examples/language/agenda-script.reorg')
+    const original=new ReorgSession(),translated=new ReorgSession()
+    const same=(a,b)=>{
+      assert.deepEqual(outline(a.tree),outline(b.tree))
+      assert.deepEqual(leaves(a.tree).map(l=>l.record),leaves(b.tree).map(l=>l.record))
+      assert.deepEqual(a.state,b.state)
+    }
+    for(const params of [{},{files:['x']},{cutoff:'2025-01-06'}]){
+      same(original.open('a',modern,snapshots,opts(descriptors,params)),translated.open('b',script,snapshots,opts(descriptors,params)))
+      for(const [a,b] of [['n','n'],['p','p'],['t','0'],['a','v']])same(original.press(a),translated.press(b))
+    }
+  })
   await t.test('modern policy, displayed time, local totals, selectable cutoff and commands',()=>{
     const v=session.open('modern',modern,snapshots,opts(descriptors))
     const actual=outline(v.tree)

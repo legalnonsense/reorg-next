@@ -16,6 +16,7 @@
     {"name":"Calendar","file":"../language/calendar-styled.reorg"},
     {"name":"Time report","file":"../language/time-report.reorg"},
     {"name":"Catalog","file":"../language/catalog-styled.reorg"},
-    {"name":"Catalog · JSON","file":"../catalog.json"}
+    {"name":"Catalog · JSON","file":"../catalog.json"},
+    {"name":"Agenda · JavaScript","file":"../language/agenda-script.reorg"}
   ]
 }

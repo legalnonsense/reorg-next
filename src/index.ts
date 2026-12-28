@@ -3,7 +3,7 @@ import type {
   Binding, Bucket, Context, Diagnostic, Origin, Json, Leaf, Options,
   Projection, Row, Scalar, Site, Value
 } from "./model.js"
-import type { Locations, RetainedInputs } from "./data.js"
+import { type Locations, RetainedInputs } from "./data.js"
 import type { Meter } from "./meter.js"
 import { position, isIndex, own, shape, snapshots } from "./data.js"
 import { compiler, standard, truth, type Expr } from "./expressions.js"
@@ -38,11 +38,12 @@ export function project(rawSources: unknown, template: unknown, options: Options
   const maxDepth = options.maxDepth ?? 64
   const maxRows = options.maxRows ?? 100_000
   if (!isIndex(maxRows) || !isIndex(maxDepth)) fail({ path: [] }, "LIMIT", "Invalid limits")
-  const locations: Locations = new WeakMap()
+  const retained=rawSources instanceof RetainedInputs?rawSources:undefined
+  const locations: Locations = retained?.locations??new WeakMap()
   const catalog = new Map(Object.entries({ ...standard, ...options.functions }))
-  const inputs = shape(rawSources, { path: ["sources"] })
+  const inputs = retained?.sources??shape(rawSources, { path: ["sources"] })
   const doc = plan(own(template, { path: [] }), inputs, compiler(catalog, locations), maxDepth)
-  return traverse(inputs, doc, locations, options)
+  return traverse(inputs, doc, locations, options, undefined, retained)
 }
 
 export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeof plan>, locations: Locations,

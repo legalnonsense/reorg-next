@@ -61,13 +61,13 @@ export function nativeTable(draft:DraftInput,batch:RetainedInputs,durable:Set<st
       options.state=config.state
   }
   function render(opts:RunOptions,interaction?:Interaction):Table {
-    const {result,params,state}=evaluate(batch,program,opts)
+    const {inputs:inputRows,result,params,state}=evaluate(batch,program,opts)
     projected?.()
     const controls:Native={owners:[],counts:{},inputs,config:{params:opts.params??{},state,defaults:params,schema:signature},
       values:params,rich:false,menus:[],root:0,issues:result.warnings}
     const hasCommands=resolver.commands.size>0
     const machine=setup(program,sources,{...opts,state})
-    const target=targets(machine,sources)
+    const target=targets(machine,inputRows as Sources)
     const menus=new Map<string,number>()
     function menu(route:string[],item?:Item) {
       if (!hasCommands) return 0

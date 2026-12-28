@@ -125,7 +125,51 @@ export function orgLibraryInputs(batch:Awaited<ReturnType<typeof readOrg>>, name
       check(Number.isSafeInteger(n),"Clock total overflow")
       minutes.set(parent,n)
     }
-    const records=s.records.map(r=>({...r,fields:{...r.fields,descendantClockMinutes:minutes.get(r.id)??0}}))
+    const records=s.records.map(r=>{
+      const f=r.fields,events=f.events as Fields[],file=descriptors[alias]
+      const stem=file.name.replace(/\.[^.]+$/,"")
+      const clocks:Fields[]=[],timestamps:Fields[]=[],agendaPoints:Fields[]=[]
+      const fields:Fields={...f,descendantClockMinutes:minutes.get(r.id)??0,
+        category:(f.properties as Fields).CATEGORY??file.properties.CATEGORY??stem,
+        file:{...f.file as Fields,name:file.name,stem},clocks,timestamps,agendaPoints}
+      // Aliases of a selected token or clock must retain its original identity.
+      const origins=[...r.origins??[]]
+      const byPath=new Map(origins.map(o=>[JSON.stringify(o.path),o]))
+      function link(path:Origin["path"],i:number,j?:number) {
+        const o=byPath.get(JSON.stringify(j===undefined?["events",i]:["events",i,"tokens",j]))
+        if(o)origins.push({...o,path,derived:true})
+      }
+      let total=0
+      const planning=new Map<string,number>()
+      events.forEach((event,i)=>{
+        if(event.kind==="clock"){
+          link(["clocks",clocks.length],i)
+          clocks.push(event)
+          if(typeof event.minutes==="number")total+=event.minutes
+          return
+        }
+        const tokens=event.tokens as Fields[]
+        tokens.forEach((token,j)=>{link(["timestamps",timestamps.length],i,j);timestamps.push(token)})
+        const kind=String(event.kind)
+        if(["scheduled","deadline","closed"].includes(kind)){
+          if(!planning.has(kind) && tokens.length){
+            fields[kind]=tokens[0]
+            planning.set(kind,i)
+            link([kind],i,0)
+          }
+        }else if((event.context as Fields).place!=="planning" && kind!=="diary" &&
+                 event.form!=="pair" && tokens[0]?.active){
+          link(["agendaPoints",agendaPoints.length],i,0)
+          agendaPoints.push(tokens[0])
+        }
+      })
+      for(const k of ["deadline","scheduled"])if(planning.has(k)){
+        link(["agendaPoints",agendaPoints.length],planning.get(k)!,0)
+        agendaPoints.push(fields[k] as Fields)
+      }
+      fields.clockedMinutes=total
+      return {...r,fields,origins}
+    })
     return [alias,{...s,records}]
   }))
   return freeze({snapshots,descriptors})

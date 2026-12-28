@@ -31,7 +31,7 @@ export const append=(f:Sequence,text:string)=>insert(f.to-1," "+text)
 export const one=(edit:Edit,focus?:number):Patch=>({edits:[edit],focus})
 export const wrap=(f:Form,left:string,right:string):Edit[]=>[insert(f.from,left),insert(f.to,right)]
 export const describes:Record<string,string>={
-  view:"View",branch:"Branch",section:"Section",use:"Library",defn:"Function",def:"Constant",style:"Style",
+  field:"Field",view:"View",branch:"Branch",section:"Section",use:"Library",defn:"Function",def:"Constant",style:"Style",
   param:"Parameter",state:"State",command:"Command",from:"Sources",append:"Add sources",compute:"Calculate",
   expand:"Expand",group:"Group",scope:"Scope",drill:"Drill down",where:"Filter",measure:"Measure",bind:"Shortcut",
   "bind-heading":"Heading shortcut",heading:"Heading",format:"Result format",sort:"Sort results",order:"Order headings",

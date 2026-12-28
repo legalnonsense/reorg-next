@@ -1,3 +1,6 @@
+import {applies} from "../language/fields.js"
+import {isScript} from "../language/script.js"
+import {scriptHints,safeLocal} from "./script-tools.js"
 import { identifier, readReorg, type Document, type Form, type Sequence, type Issue as NativeIssue } from "../language/reader.js"
 import { catalog } from "../language/catalog.js"
 import { tones } from "../presentation.js"
@@ -6,7 +9,7 @@ import type { Language, InputSpec } from "./protocol.js"
 import type { Hint, Issue } from "./language.js"
 
 const clauses:Record<string,string>={
-  view:"name declarations… from body…",use:"library as alias",param:"name type default?",state:"name type initial",
+  field:'name "expression" "type" "description"',view:"name declarations… from body…",use:"library as alias",param:"name type default?",state:"name type initial",
   def:"name value",defn:'name [arguments] "documentation"? expression',style:"name :attribute value…",
   command:'name "label" guard? assignments…',set:"name expression",when:"available?",from:"sources",
   append:"sources",branch:"body…",section:"name heading body…",scope:"name",where:"condition",expand:"name collection",
@@ -18,6 +21,14 @@ const clauses:Record<string,string>={
   row:"cell…",cell:"width alignment overflow inline…",flex:"weight minimum",span:"style inline…",action:'command "label"'
 }
 const descriptions:Record<string,string>={
+  field:"Define a read-only record field using a JavaScript expression.",
+  extract:"Capture a numbered group using a bounded regular expression. Use g for all matches.",
+  "js-string":"Convert a present scalar to text.", "js-number":"Convert a present scalar to a finite number.",
+  "js-truth":"Test truthiness, including absent values.",
+  "js-plus":"Concatenate when either argument is text, otherwise add numbers.",
+  "js-remainder":"Signed remainder after division.", "js-slice":"Select part of a string or array with optional negative offsets.",
+  "js-includes":"Find a scalar in an array or a substring in text.", "js-fixed":"Display a number with fixed decimal places.",
+  floor:"Round down to an integer.", ceil:"Round up to an integer.", round:"Round to the nearest integer.",
   view:"Declare a view, then imports, definitions, sources and the projection body.",
   use:"Import only the public exports of a workspace library, qualified by the alias.",
   def:"Bind an immutable value.",defn:"Define a reusable lexical function with an optional documentation string.",
@@ -97,7 +108,7 @@ const descriptions:Record<string,string>={
   "pad-right":"Append a single grapheme repeatedly to reach the minimum width.",
   truncate:"Truncate by grapheme including the suffix."
 }
-const declarations="use param state def defn style command from".split(" ")
+const declarations="use param state def defn field style command from".split(" ")
 const steps="where expand compute measure order sort format reset-sort hide keep-empty bind bind-heading".split(" ")
 const expressions="fn let if and or coalesce line lines row cell flex span action".split(" ")
 const types="Bool Number Int String Date Time Strings Sources".split(" ")
@@ -167,6 +178,7 @@ function libraryDoc(language:Language,id:string) {
 /** Editor scope is tolerant and based solely on authorized path shapes.
  * It never evaluates an expression or fetches data to complete a path. */
 export function nativeHints(text:string,pos:number,language:Language,doc=readReorg(text),visual=false) {
+  if(isScript(text))return scriptHints(text,pos,language,doc)
   const path=containers(doc,pos), inner=path.at(-1),root=path[0]
   const token=visual?undefined:doc.tokens.find(t=>t.from<pos && t.to>=pos && t.kind!=="space" && t.kind!=="open" && t.kind!=="close")
   const from=token?.from??pos,to=token?.to??pos
@@ -176,7 +188,10 @@ export function nativeHints(text:string,pos:number,language:Language,doc=readReo
   const help=new Map(builtin),globals=new Map<string,Help>(),vars=new Map<string,Help>(),commands=new Set<string>()
   const orgAliases=new Set<string>()
   const shapes=new Map<string,string[]>([["record",[]],["",[]]])
-  let sources=language.sources
+  const locals=safeLocal(doc)
+  const available=language.sources.map(s=>({...s,fields:[...s.fields,...(language.fieldDefinitions??[])
+    .filter(d=>applies(d,s)).map(d=>[d.name]),...locals.map(d=>[d.name])]}))
+  let sources=available
   const add=(name:string,detail:string,at?:Form,store=vars)=>{
     if(name) store.set(name,{label:name,detail,info:detail,definition:at?.from})
   }
@@ -255,7 +270,7 @@ export function nativeHints(text:string,pos:number,language:Language,doc=readReo
         row=true
         if(a?.kind==="vector" && a.items.every(x=>x.kind==="literal")){
           const names=a.items.map(x=>x.kind==="literal"?x.value:null)
-          sources=language.sources.filter(x=>names.includes(x.alias) || op(c)==="append" && sources.includes(x))
+          sources=available.filter(x=>names.includes(x.alias) || op(c)==="append" && sources.includes(x))
         }
       }
       if(!after(c)) continue

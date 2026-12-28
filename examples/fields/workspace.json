@@ -1,0 +1,14 @@
+{
+  "name": "Fields · Print studio",
+  "today": "2026-12-25",
+  "org": {"studio": {"file": "studio.org", "settings": {"inheritProperties": ["CLIENT"]}}},
+  "fields": [
+    {"name": "rate", "expr": "Number(.properties.RATE)", "type": "Number", "description": "Hourly rate from the local properties drawer."}
+  ],
+  "templates": [
+    {"name":"Open tasks","file":"tasks.reorg"},
+    {"name":"By hashtag","file":"topics.reorg"},
+    {"name":"Day planner","file":"day.reorg"},
+    {"name":"Outline","file":"outline.reorg"}
+  ]
+}
