@@ -55,6 +55,8 @@ view "By topic" {
 }
 #+end_src
 
+See the [[file:docs/RECORD-FIELDS.md][Org record field reference]] for every built-in heading field, its type and the contents of nested objects such as timestamps, date ranges and clocks.
+
 The [[file:docs/FIELDS.md][field and JavaScript guide]] covers the expression subset, types, saved fields and visual controls. Try [[file:examples/language/agenda-script.reorg][the agenda-cases translation]] as *Agenda · JavaScript* in a fresh ~examples/workspace/native.json~ workspace. Existing Lisp and JSON templates continue to open in their own editors.
 
 [[file:docs/screenshots/fields-inspect.png][Inspect a record]] · [[file:docs/screenshots/fields-designer.png][Define a field]] · [[file:docs/screenshots/fields-group.png][Group by hashtag]] · [[file:docs/screenshots/fields-editor.png][Edit the source]]

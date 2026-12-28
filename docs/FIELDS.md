@@ -14,6 +14,8 @@ Run `npm ci` once and then `npm run workspace -- examples/fields/workspace.json`
 
 ## What a dot means
 
+See the [Org record field reference](RECORD-FIELDS.md) for all built-in fields, their types and nested values.
+
 A **record** represents one parsed heading. A **field** is a named piece of data on that record. An **occurrence** is one appearance of a record in the view. Selecting a clock, expanding a tag list and displaying a task under two sections can all produce several occurrences of one record. An expansion also supplies a selected value for that occurrence. The Fields dialog shows the record. Use **Evaluate** for the selected occurrence’s expression where available.
 
 | Path | Value |
