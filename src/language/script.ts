@@ -80,7 +80,7 @@ export function scriptDocument(doc:Document) {
         axis:(k)=>{
           if(!axes.has(k)){
             const id=fresh()
-            add("(expand "+id+" ."+k+")")
+            add("(expand "+id+" (js-axis ."+k+" "+quote(k)+"))")
             axes.set(k,id)
           }
           return axes.get(k)!

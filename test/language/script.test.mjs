@@ -25,6 +25,26 @@ test('JS view • multiple hashtag memberships, first item sorting, explicit dri
     ['ink/art','art',''])
 })
 
+test('JS view • .@ accepts mixed single values and arrays without losing positions',()=>{
+  const values=['work',['work','work',null],false,0,'',null,[]]
+  const inputs=freeze({s:snapshot([...values.map((tags,i)=>record(i,{tags})),record(7,{})])})
+  const rows=leaves(projectReorg(inputs,view('format .@tags ?? "none"')).tree)
+  assert.deepEqual(rows.map(r=>r.history[0].value),['work','work','work',null,false,0,''])
+  assert.deepEqual(rows.map(r=>r.history[0].origin.path),
+    [['tags'],['tags',0],['tags',1],['tags',2],['tags'],['tags'],['tags']])
+  assert.deepEqual(result('group .@todo format .@todo'),[['TASK','TASK','TASK'],['DONE','DONE']])
+})
+
+test('JS view • .@ binds one whole object and explicit expand and drill remain strict',()=>{
+  assert.deepEqual(result('field owner = .properties group .@owner.RATE format .title'),
+    [['48','Order #ink #art'],['3','Print #art']])
+  const rows=leaves(run('group .@tags format .@properties.RATE'))
+  assert.deepEqual(rows.map(r=>r.text),['48','48'])
+  assert.equal(rows[0].history[1].objectKey,rows[1].history[1].objectKey)
+  for(const body of ['expand item = .title','group .!title'])
+    assert.throws(()=>run(body),e=>e.diagnostic.code==='COLLECTION')
+})
+
 test('JS view • functions, typed forward dependencies, lexical capture, parameters and template strings',()=>{
   const t=view('param factor: Number = 2\nfunction fee(x) { const round = n => Math.round(n); return round(x) }\n'+
     'field price: Number = fee(.rate * .hours) description "Amount"\nfield rate = Number(.properties.RATE)\n'+

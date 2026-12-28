@@ -11,6 +11,7 @@ function add(names:string, inputs:Kind[], result:Kind, min=inputs.length, max=in
   for (const name of names.split(" ")) catalog.set(name,{inputs,result,min,max})
 }
 add("extract",["string","string","string","number"],"array")
+add("js-axis",["any","string"],"array")
 add("js-truth",["any"],"boolean")
 add("js-plus",["scalar","scalar"],"scalar")
 add("js-number",["scalar"],"number")

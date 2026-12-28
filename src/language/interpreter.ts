@@ -313,6 +313,16 @@ export class Machine {
       }
       return this.vector(result)
     }
+    if(op==="js-axis"){
+      // Null and Missing already propagated. Keep array positions and bind
+      // singletons at the field itself, even after another axis multiplies rows.
+      const value=this.item(args[0]),key=args[1] as string
+      if(Array.isArray(value))return value
+      const fields=this.ctx?.row?.input.fields
+      const source=fields && Object.hasOwn(fields,key) && fields[key]===value
+      b.allocate(1)
+      return this.vector([value],source?[{path:[key]}]:undefined)
+    }
     if(op==="js-slice" && Array.isArray(args[0])){
       const xs=args[0],base=this.locations.get(xs)!
       const offset=(v:Data)=>{
