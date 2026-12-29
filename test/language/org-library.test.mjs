@@ -109,3 +109,52 @@ CLOCK: [2025-01-01 Wed 09:00]--[2025-01-01 Wed 09:10] =>  0:10
   assert.equal(descriptors.empty.properties.CATEGORY,'Empty')
   assert.equal(batch.snapshots.tree.records[0].fields.descendantClockMinutes,undefined)
 })
+
+test('Org dot fields match the library, including overlapping ranges and nested origins',async t=>{
+  const batch=await read(samples(t,{dates:`* TODO Review
+SCHEDULED: <2025-01-01 Wed> DEADLINE: <2025-01-02 Thu>
+<2025-01-03 Fri 14:00> <2025-01-03 Fri 09:00-10:00>
+<2025-01-04 Sat>--<2025-01-06 Mon>
+<2025-01-05 Sun>--<2025-01-06 Mon>
+[2025-01-07 Tue] [2025-01-08 Wed]--[2025-01-09 Thu]
+** DONE Printed
+CLOCK: [2025-01-01 Wed 08:00]--[2025-01-01 Wed 08:20] =>  0:20
+* Notes
+`}))
+  const {snapshots,descriptors}=orgLibraryInputs(batch,{},'2025-01-03')
+  const fields=snapshots.dates.records.map(r=>r.fields)
+  const selectors={
+    active:'org.active(record)',inactive:'org.inactive(record)',
+    activeRanges:'org.ranges(record, true)',inactiveRanges:'org.ranges(record, false)',
+    agendaSlots:'org["agenda-slots"](record)',subtreeMinutes:'org["subtree-minutes"](record)',
+    hasTodo:'org["todo?"](record)',isOpen:'org["open?"](record)',isDone:'org["done?"](record)'
+  }
+  const clauses=Object.entries(selectors).map(([k,v])=>'let '+k+' = '+v).join('\n')
+  const expected=leaves(projectReorg(snapshots,'view Test { use org as org from org '+clauses+' }',{libraries,descriptors}).tree)
+  for(const [i,f] of fields.entries())for(const key of Object.keys(selectors))
+    assert.deepEqual(f[key],expected[i].computed[key],key)
+  assert.deepEqual(fields.map(f=>[f.hasTodo,f.isOpen,f.isDone,f.subtreeMinutes]),
+    [[true,true,false,20],[true,false,true,20],[false,false,false,0]])
+  const view=body=>projectReorg(snapshots,'view Test { from org '+body+' }').tree
+  assert.deepEqual(fields[0].activeDays,['2025-01-03','2025-01-04','2025-01-05','2025-01-06'])
+  assert.deepEqual(fields.map(r=>[r.hasDate,r.hasTime,r.isScheduled,r.isOverdue]),
+    [[true,true,true,true],[false,false,false,false],[false,false,false,false]])
+  assert.equal(orgLibraryInputs(batch,{},'2025-01-02').snapshots.dates.records[0].fields.isOverdue,false)
+  assert.deepEqual(lines(view('where .active.on("2025-01-03") format .agendaPoints.timedOn("2025-01-03").time')),['14:00'])
+  assert.deepEqual(lines(view('where .activeRanges.on("2025-01-05") && .deadline.before("2025-01-03")')),['Review'])
+  assert.deepEqual(lines(view('where .scheduled.after("2024-12-31") && "2025-01-06" in .activeDays')),['Review'])
+  assert.deepEqual(lines(view('where .activeRanges.on("2025-01-07") || .scheduled.after("2025-01-01")')),[])
+  assert.deepEqual(lines(view('where .agendaPoints.timedOn("2025-01-01")')),[])
+  assert.throws(()=>view('where .active.on("2025-02-30")'),/Invalid civil/)
+  const tree=view('group .@agendaSlots.day order key sort .@agendaSlots.time format .@agendaSlots.time ?? "—"')
+  assert.deepEqual(lines(tree).slice(2),[['2025-01-03','09:00','14:00'],['2025-01-04','—'],
+    ['2025-01-05','—','—'],['2025-01-06','—','—']])
+  assert.ok(leaves(tree).every(r=>r.history.length===1))
+  for(const key of ['active','inactive','activeRanges','inactiveRanges','agendaSlots']){
+    const origins=body=>leaves(projectReorg(snapshots,body,{libraries,descriptors}).tree)
+      .map(r=>r.history.map(h=>[h.objectKey,h.origin.spans]))
+    for(const tail of key.endsWith('Ranges')?[' expand t = item.tokens',' expand s = item.slots']:[''])
+      assert.deepEqual(origins('view Test { from org expand item = .'+key+tail+' }'),
+        origins('view Test { use org as org from org expand item = '+selectors[key]+tail+' }'))
+  }
+})

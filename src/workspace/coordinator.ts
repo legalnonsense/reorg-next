@@ -57,8 +57,8 @@ class Generation {
   private reading=true
   private retired=false
   cloneMs=0
-  constructor(inputs:Inputs,plan?:Plan) {
-    this.source=worker("./source.js",{inputs,plan})
+  constructor(inputs:Inputs,today:string|undefined,plan?:Plan) {
+    this.source=worker("./source.js",{inputs,plan,today})
   }
   provide<T>(request:Request|FieldJob):Promise<T> {
     const {port1,port2}=new MessageChannel()
@@ -101,6 +101,20 @@ class Generation {
       this.projection=undefined
       throw e
     }
+  }
+  private dynamic=false
+  needsSelection(draft:DraftInput){
+    return this.dynamic || (draft.format==="reorg" && /\b(?:org|json|collection)\s*[(\/]/.test(draft.text))
+  }
+  async select(draft:DraftInput){
+    const text=draft.format==="reorg"?draft.text:""
+    this.source.postMessage({select:text})
+    const data=await receive<Info & {changed?:boolean,dynamic?:boolean}>(this.source,90_000)
+    if(!data.changed)return
+    this.dynamic=!!data.dynamic
+    void this.projection?.terminate()
+    this.projection=undefined
+    return data
   }
   async evaluate(draft:DraftInput, flag:Int32Array, timeout:number, env:Pick<Language,"libraries"|"today"|"fieldDefinitions">,interaction?:Interaction) {
     if (!this.projection || this.projection.threadId === -1) await this.connect()
@@ -154,6 +168,7 @@ export class Coordinator {
   private jobs: Partial<Record<Operation,Job>>={}
   private latest={reload:0,view:0}
   private running=false
+  private selectionChanged=false
   // Generation commits clear this LRU. Capture exact text before queueing.
   private cache = new Map<string,Packed>()
   private published?:Publication
@@ -198,13 +213,14 @@ export class Coordinator {
     return {job:job.id}
   }
   private async reload(job:Job) {
-    const next=this.staged=new Generation(this.library.inputs)
+    const today=this.library.today
+    const next=this.staged=new Generation(this.library.inputs,today)
     this.metrics.loads++
     try {
       const data=await next.load()
       if (this.staged!==next || job.status.state!=="pending") return
       this.publish(next,data)
-      this.state.today=this.library.today
+      this.state.today=today
       this.clearHistory()
       job.status.generation=this.state.generation
       job.finish("ready")
@@ -224,6 +240,7 @@ export class Coordinator {
     this.cache.clear()
     this.metrics.cloneMs=next.cloneMs
     this.metrics.source=data.timings
+    this.selectionChanged=false
     this.state.sources=data.info
     this.state.warnings=data.warnings
     this.state.generation++
@@ -345,7 +362,7 @@ export class Coordinator {
       for(const c of plan.changes) writable(this.library.inputs,c.alias)
       requireInput(plan.changes.some(c=>!Buffer.from(c.before).equals(c.after)),"No change to save.")
       // Parse and stage the entire replacement generation before touching disk.
-      next=new Generation(this.library.inputs,plan)
+      next=new Generation(this.library.inputs,this.state.today,plan)
       this.metrics.loads++
       const data=await next.load()
       requireInput(this.session===session && this.active===active && generation===this.state.generation,"Session changed")
@@ -378,6 +395,18 @@ export class Coordinator {
         const key=(config?:Configuration)=>JSON.stringify([draft.id,draft.format,draft.text,config])
         const entry=key(draft.config)
         try {
+          if(!job.interaction && this.active.needsSelection(draft)){
+            const generation=this.active
+            const data=await generation.select(draft)
+            if(this.active!==generation)continue
+            if(data){
+              this.cache.clear()
+              this.state.sources=data.info
+              this.state.warnings=data.warnings
+              this.selectionChanged=true
+            }
+            if(job.status.state!=="pending" || job!==this.jobs.view)continue
+          }
           let packed=!job.interaction?this.cache.get(entry):undefined
           if (packed) {
             this.metrics.hits++
@@ -403,6 +432,7 @@ export class Coordinator {
           if (packed.config || !job.interaction) this.published={job:job.id,targets:packed.targets,picks:packed.picks,draft:{...draft,config:packed.config}}
           job.bytes=packed.bytes
           job.finish("ready")
+          if(this.selectionChanged)job.status.selection={sources:this.state.sources,warnings:this.state.warnings}
         } catch(e) { job.fail(e) }
       }
     } finally { this.running=false }

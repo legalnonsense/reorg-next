@@ -2,7 +2,7 @@
   import {tick,untrack,type Snippet} from "svelte"
   import {readReorg,compileReorg,type Span} from "../src/language/index.js"
   import type {ScriptClause as Clause} from "../src/language/script.js"
-  import {paths} from "../src/workspace/script-tools.js"
+  import {paths,insertScriptClause} from "../src/workspace/script-tools.js"
   import {normalized,type Draft,type Edit} from "../src/workspace/drafts.js"
   import type {Language} from "../src/workspace/protocol.js"
   type Panel="structure"|"properties"
@@ -31,19 +31,26 @@
   let host=$state.raw<HTMLDivElement>(),message=$state(""),kind=$state(""),raw=$state(""),confirm=$state(false)
   let key=$state(".title"),mode=$state("value"),op=$state("==="),value=$state(""),descending=$state(false)
   let aliases=$state<string[]>([])
-  const labels:Record<string,string>={view:"View",from:"Sources",where:"Filter",group:"Group",sort:"Sort",
-    format:"Display",section:"Section",branch:"Branch",field:"Field",heading:"Heading",expand:"Expand",measure:"Total"}
+  const labels:Record<string,string>={view:"View",from:"Sources",sources:"Source collection",append:"Append sources",where:"Filter",group:"Group",sort:"Sort",
+    format:"Display",section:"Section",branch:"Branch",field:"Field",heading:"Heading",order:"Sort groups",navigate:"Navigate by day",keepEmpty:"Keep empty",expand:"Expand",measure:"Total"}
   const selected=$derived(kind||c?.kind)
-  const additions=["where","group","sort","format","heading","section","branch"]
+  const pinned=$derived(language.sources.filter(s=>!s.selectedByPath))
+  const grouped=$derived(owner?.kind==="group" && !!content(owner) || owner?.children?.some(n=>n.kind==="group" && !n.children))
+  const additions=$derived([
+    ...(owner?.kind!=="view" && !owner?.children?.some(n=>["from","append"].includes(n.kind))?["from","append"]:[]),
+    "where","group","sort","format",...(grouped?["heading","order","keepEmpty"]:[])
+  ])
   const snippet=$derived.by(()=>{
     if(selected==="where"){
       const val=/^(true|false|null|-?\d+(\.\d+)?)$/.test(value)?value:JSON.stringify(value)
+      if(op==="in" || op==="not in")return key+" "+op+" "+value
       return op==="has"?key+".includes("+val+")":op==="exists"?"!missing("+key+")":key+" "+op+" "+val
     }
-    if(selected==="group")return mode==="each"?".@"+key.slice(1):mode==="drill"?".!"+key.slice(1):key
-    if(selected==="sort")return key+(mode==="first"?"[0]":"")+(descending?" desc":"")
+    if(selected==="group")return mode==="fixed"?JSON.stringify(value):mode==="none"?"":mode==="each"?".@"+key.slice(1):mode==="drill"?".!"+key.slice(1):key
+    if(selected==="sort")return key+(mode==="first"?"[0]":"")+(descending?" descending":"")
+    if(selected==="order")return (kind || text.startsWith("sort",c.from)?"":"key ")+(descending?"descending":"ascending")
     if(selected==="format")return key
-    if(selected==="from")return JSON.stringify(aliases)
+    if(selected==="from" || selected==="append")return JSON.stringify(aliases)
     return raw
   })
   function reset(clause:Clause){
@@ -52,9 +59,11 @@
     const field=raw.replace(/^\.[@!]/,".").replace(/\[0\](?=\s*(?:desc|asc)?$)/,"")
     key=keys.filter(k=>field.startsWith(k)).sort((a,b)=>b.length-a.length)[0]??(keys.includes(".title")?".title":keys[0]??"meta.id")
     mode=raw.startsWith(".@")?"each":raw.startsWith(".!")?"drill":raw.startsWith(key+"[0]")?"first":"value"
-    descending=/\sdesc(ending)?$/.test(raw);value="";op="==="
+    descending=/(?:^|\s)desc(ending)?$/.test(raw);value="";op="==="
     if(clause.kind==="where"){
       const tail=raw.slice(key.length).trim()
+      const membership=/^(not in|in)\s+(.+)$/.exec(tail)
+      if(membership){op=membership[1];value=membership[2]}
       const compare=/^(===|!==|<|>)\s*(.+)$/.exec(tail)
       const includes=/^\.includes\((.+)\)$/.exec(tail)
       if(compare||includes){
@@ -62,10 +71,12 @@
         try{value=String(JSON.parse(compare?.[2]??includes![1]))}catch{value=""}
       }
     }
+    if(clause.kind==="group" && !raw)mode="none"
     try{
       const arr=JSON.parse(raw)
+      if(clause.kind==="group" && typeof arr==="string"){mode="fixed";value=arr}
       aliases=Array.isArray(arr)?arr:[]
-    }catch{aliases=language.sources.filter(s=>raw!=="org"||s.adapter==="org").map(s=>s.alias)}
+    }catch{aliases=pinned.filter(s=>raw==="all"||raw==="org"&&s.adapter==="org").map(s=>s.alias)}
   }
   $effect(()=>{const clause=c;if(clause)untrack(()=>reset(clause));link(owner)})
   export function focus(){host?.querySelector<HTMLElement>('[aria-current=true]')?.focus()}
@@ -79,7 +90,8 @@
   function add(k:string){
     reset(c)
     mode="value";descending=false;value="";op="==="
-    kind=k;raw=k==="section"?'"New section"':k==="heading"?"key":k==="branch"?"":key
+    kind=k
+    raw=k==="from"||k==="append"?'org("*.org")':k==="heading"?"key":k==="order"?"ascending":key
     showProps()
   }
   function patch(edit:Edit,anchor=edit.from){
@@ -91,14 +103,13 @@
     }catch(e){message=String(e)}
   }
   function commit(payload:string){
-    if(!kind)return patch({from:c.value,to:c.end,insert:payload},c.from)
-    const at=owner.to-(text[owner.to-1]===";"?2:1)
-    const depth=list.find(p=>p.c===owner)!.depth
-    const pad="  ".repeat(depth)
-    const block=kind==="branch" || kind==="section"
-    const before="\n"+pad+"  "
-    const insert=before+kind+(payload?" "+payload:"")+(block?" {\n"+pad+"    format "+key+"\n"+pad+"  }":"")+"\n"+pad
-    patch({from:at,to:at,insert},at+before.length)
+    if(!kind){
+      if(c.bare && !payload)payload="{}"
+      const gap=c.kind==="group" && c.children && !content(c) && payload?" ":""
+      return patch({from:c.value,to:c.end,insert:payload+gap},c.from)
+    }
+    const edit=insertScriptClause(text,owner,kind,payload)
+    patch(edit,edit.from+Math.max(0,edit.insert.indexOf(kind==="order"?"sort groups":kind)))
   }
 </script>
 {#if visible("structure")}
@@ -124,46 +135,59 @@
         {#if kind}<button onclick={()=>reset(c)}>Cancel</button>{:else}<button class="link" onclick={()=>reveal(c,true)}>Edit source ↗</button>{/if}
       </div>
       {#if !kind}<pre>{text.slice(c.from,c.end)}</pre>{/if}
-      {#if ["where","group","sort","format"].includes(selected)}
-        <label class="stack">Record field<select bind:value={key}>{#each keys as k}<option>{k}</option>{/each}</select></label>
+      {#if ["where","group","sort","order","format"].includes(selected)}
+        {#if selected!=="order" && (selected!=="group" || !["fixed","none"].includes(mode))}
+          <label class="stack">Record field<select bind:value={key}>{#each keys as k}<option>{k}</option>{/each}</select></label>
+        {/if}
         {#if selected==="where"}
           <label class="stack">Condition<select bind:value={op}>
             <option value="===">Equals</option><option value="!==">Does not equal</option>
+            <option value="in">In list</option><option value="not in">Not in list</option>
             <option value="has">Contains</option><option value="exists">Is present</option>
             <option value="<">Before or less than</option><option value=">">After or greater than</option>
           </select></label>
+          {#if op==="in" || op==="not in"}<small>Use a list such as ["TASK", "WAITING"] or a variable name.</small>{/if}
           {#if op!=="exists"}<label class="stack">Value<input bind:value/></label>{/if}
         {:else if selected==="group"}
           <label class="stack">Group by<select bind:value={mode}>
             <option value="value">One value</option><option value="each">Each item in a list</option>
             <option value="drill">Each level of a path</option>
+            <option value="fixed">Fixed heading</option>
+            {#if kind || c.children}<option value="none">No heading</option>{/if}
           </select></label>
+          {#if mode==="fixed"}<label class="stack">Heading text<input bind:value/></label>{/if}
+        {:else if selected==="order"}
+          <label class="check"><input type="checkbox" bind:checked={descending}/> Descending</label>
         {:else if selected==="sort"}
           <label class="stack">Sort by<select bind:value={mode}><option value="value">Value</option><option value="first">First item in a list</option></select></label>
           <label class="check"><input type="checkbox" bind:checked={descending}/> Descending</label>
         {/if}
         {#if !kind && raw!==snippet}<small>Using Replace changes the entire {selected} expression. To keep other terms, edit the expression below.</small>{/if}
-        <pre>{selected} {snippet}</pre>
+        <pre>{selected==="order" && (kind || text.startsWith("sort",c.from))?"sort groups":selected} {snippet}{selected==="group" && (kind || c.children)?" { … }":""}</pre>
         <button class="primary" onclick={()=>commit(snippet)}>{kind?"Add":"Replace"} {labels[selected].toLowerCase()}</button>
-      {:else if selected==="from"}
-        {#each language.sources as s}<label class="check"><input type="checkbox" value={s.alias} bind:group={aliases}/>{s.alias}</label>{/each}
-        <button class="primary" onclick={()=>commit(snippet)}>Set sources</button>
-      {:else if selected==="branch" && kind}
-        <button class="primary" onclick={()=>commit("")}>Add branch</button>
+      {:else if selected==="from" || selected==="append"}
+        <p>{selected==="append"?"Add files to inherited rows.":"Select files for this group."} Use <code>org("*.org")</code> or <code>json("items.json")</code> below.</p>
+        {#each pinned as s}<label class="check"><input type="checkbox" value={s.alias} bind:group={aliases}/>{s.alias}</label>{/each}
+        {#if pinned.length}<button class="primary" onclick={()=>commit(snippet)}>Set sources</button>{/if}
+      {:else if selected==="keepEmpty" && kind}
+        <button class="primary" onclick={()=>commit("")}>Keep empty heading</button>
       {:else if selected==="field"}<button onclick={fields}>Open Fields</button>
       {/if}
       {#if !["branch","field","keepEmpty","hide"].includes(selected)}
         <label class="stack">Custom {selected}<textarea rows="3" bind:value={raw}></textarea></label>
+        {#if selected==="format" || selected==="heading"}
+          <small>Quote separators and use commas for columns. Try <code>{selected==="format"?'.todo:10 bold, .title':'"Group " key bold'}</code>.</small>
+        {/if}
         <button onclick={()=>commit(raw)}>Apply expression</button>
       {/if}
-      {#if !kind && !["view","from"].includes(selected)}
+      {#if !kind && selected!=="view" && (selected!=="from" || owner.kind!=="view")}
         <button class="danger" onclick={()=>confirm?patch({from:c.from,to:c.to,insert:""},owner.from):confirm=true}>{confirm?"Confirm delete":"Delete"}</button>
       {/if}
       {#if message}<p role="alert">{message}</p>{/if}
       <p class="section-label">Add to {owner.kind}</p>
       <div class="bar">
         {#each additions as k}
-          {#if ["where","branch","section"].includes(k)||!owner.children?.some(n=>n.kind===k)}
+          {#if ["where","group"].includes(k)||!owner.children?.some(n=>n.kind===k)}
             <button class="link" onclick={()=>add(k)}>＋ {labels[k]}</button>
           {/if}
         {/each}

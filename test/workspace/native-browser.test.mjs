@@ -1,10 +1,10 @@
 import {readFileSync,writeFileSync} from 'node:fs'
-import {join,resolve} from 'node:path'
+import {join} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {firefox,ready,active} from './firefox.mjs'
-import {jsonLibrary,directory} from './fixtures.mjs'
-import {library} from '../../dist/workspace/config.js'
+import {library} from "../../dist/workspace/config.js"
+import {directory,jsonLibrary,demoLibrary} from './fixtures.mjs'
 import {serve} from '../../dist/workspace/server.js'
 
 async function start(t,lib){
@@ -93,12 +93,7 @@ test('Firefox creates, completes, probes, corrects and saves a native template f
 })
 
 test('Firefox renders layered rich rows, scoped commands, parameters, literal editor input and empty days',async t=>{
-  const dir=directory(t), file=join(dir,'manifest.json')
-  const manifest=JSON.parse(readFileSync('examples/workspace/native.json','utf8'))
-  for(const entry of [...Object.values(manifest.org),...manifest.templates]) entry.file=resolve('examples/workspace',entry.file)
-  manifest.snapshots=manifest.snapshots.map(f=>resolve('examples/workspace',f))
-  writeFileSync(file,JSON.stringify(manifest))
-  const lib=await library(file)
+  const lib=await demoLibrary(t,'native')
   const {page,key,chord,command,wait,row,app}=await start(t,lib)
   await wait('.columns')
   await key('n')
@@ -216,4 +211,56 @@ test('Firefox opens pinned diagnostics, assists at the call site and preserves i
   await page.type('[aria-label=date]','2025-01-06')
   await key('Enter')
   await row('2025')
+})
+
+test('Firefox toggles Emacs keys only in the template pane and restores standard shortcuts',async t=>{
+  const {lib}=await jsonLibrary(t,4)
+  const {page,key,chord,command,replace,wait}=await start(t,lib)
+  await key('F2')
+  await wait('[aria-label="Template JSON"]')
+  const line='{"title":"Draft"}'
+  await replace(line)
+  await command('Emacs')
+  await wait('#editor .tools button[aria-pressed=true]')
+  await page.waitForFunction(()=>document.activeElement?.classList.contains('cm-content'))
+  await chord('Control','a')
+  await chord('Control','Space')
+  await chord('Control','f')
+  assert.equal(await page.evaluate(()=>getSelection().toString()),'{')
+  await chord('Control','g')
+  await chord('Control','k')
+  assert.equal(await page.$eval('.cm-content',el=>el.textContent),'{')
+  await chord('Control','y')
+  assert.equal(await page.$eval('.cm-content',el=>el.textContent),line)
+  await chord('Control','s')
+  await wait('.cm-search input')
+  await chord('Control','g')
+  await page.waitForSelector('.cm-search',{hidden:true})
+  await page.click('#editor .tools button[aria-pressed=true]')
+  await chord('Control','a')
+  assert.equal(await page.evaluate(()=>getSelection().toString()),line)
+})
+
+test('Firefox selects and reorders a named source collection without editing the template',async t=>{
+  const dir=directory(t),path=join(dir,'Sources.reorg')
+  for(const alias of ['north','south']){
+    writeFileSync(join(dir,alias+'.json'),JSON.stringify({[alias]:{
+      adapter:'memory',key:alias,revision:'1',records:[{id:1,fields:{name:alias}}]
+    }}))
+  }
+  writeFileSync(path,'sources areas = json("*.json")\nview Places { from areas }')
+  const {page,command,wait,row}=await start(t,await library(path))
+  const fields='.file-choices'
+  await command('Template parameters')
+  await wait(fields)
+  await page.click('[aria-label="Move south up"]')
+  const checked=()=>page.$$eval('.file-choices label',labels=>labels.filter(l=>l.firstElementChild.checked).map(l=>l.textContent.trim()))
+  assert.deepEqual(await checked(),['south','north'])
+  await page.click('.file-choices .line:last-child input')
+  assert.deepEqual(await checked(),['south'])
+  await page.click('dialog[open] form.manage button.primary')
+  await row('south')
+  await command('Template parameters')
+  await wait(fields)
+  assert.deepEqual(await checked(),['south'])
 })

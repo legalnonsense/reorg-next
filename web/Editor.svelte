@@ -1,7 +1,8 @@
 <script lang="ts">
   import {isolateHistory,undo,redo} from "@codemirror/commands"
   import type {Span} from "../src/language/reader.js"
-  import {onMount,tick} from "svelte"
+  import {templateKeys,emacsBindings} from "./emacs.js"
+  import {onMount,tick,untrack} from "svelte"
   import {EditorView} from "@codemirror/view"
   import {setDiagnostics} from "@codemirror/lint"
   import {openSearchPanel} from "@codemirror/search"
@@ -12,8 +13,8 @@
   import type {Language} from "../src/workspace/protocol.js"
   import type {Issue} from "../src/workspace/language.js"
 
-  let {draft,language,sessions,change,composed,openModule,cursor}:{
-    draft:Draft,language:Language,sessions:Map<string,Session>,
+  let {draft,language,sessions,change,composed,openModule,cursor,emacs,save}:{
+    emacs:boolean,save:()=>void,draft:Draft,language:Language,sessions:Map<string,Session>,
     cursor:(pos:number)=>void,change:(edits:Edit[],composing:boolean,separators?:string)=>void,composed:()=>void,openModule:(id:string,line:number)=>void
   }=$props()
   let hint=$state.raw<ReturnType<typeof nativeHints>>()
@@ -41,6 +42,10 @@
       sessions.set(key,{state:cm.state,scroll,reset})
       cm.destroy()
     }
+  })
+  $effect(()=>{
+    const cm=view,keys=emacs?emacsBindings(save):[]
+    if(cm)untrack(()=>cm.dispatch({effects:templateKeys.reconfigure(keys)}))
   })
   $effect(()=>{
     const cm=view, issues=draft.issues
@@ -121,7 +126,7 @@
       {#if hint.signature.args?.[hint.argument]}<b>{hint.signature.args[hint.argument]}</b>{/if}
       {#if hint.signature.info!==hint.signature.detail}<span>{hint.signature.info}</span>{/if}
     {:else}
-      <span>Reorg · Ctrl+Space to complete · F8 for commands</span>
+      <span>Reorg · {emacs?"Alt+/":"Ctrl+Space"} to complete · F8 for commands</span>
     {/if}
   </div>
 {/if}

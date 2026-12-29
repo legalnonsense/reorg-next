@@ -7,6 +7,7 @@ export type At = Source & { span: Span }
 export type Library = { text: string, revision: string }
 export type Libraries = { libraries?: Record<string,Library>, pins?: Record<string,string> }
 export type RunOptions = Libraries & Pick<Options,"cancelled"|"maxRows"|"maxDepth"> & {
+  fileGroups?:string[][]
   params?: Fields, state?: Fields, today?: string, descriptors?: Record<string,{name:string, properties?:Fields}>
   limits?: Partial<typeof ceilings>
 }

@@ -1,7 +1,8 @@
-import {readFileSync,mkdtempSync, writeFileSync, rmSync} from 'node:fs'
+import {sample} from '../../examples/samples.mjs'
+import {mkdtempSync, writeFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {library} from '../../dist/workspace/config.js'
+import {openLibrary} from '../../dist/workspace/config.js'
 import {template, r, b, expand} from '../helpers.mjs'
 
 export function directory(t) {
@@ -29,9 +30,8 @@ export async function jsonLibrary(t,n=200) {
     writeFileSync(join(dir,i+'.json'),JSON.stringify(doc))
     return {name:['Flat','Upper','Empty','Broken','Literal','Error'][i],file:i+'.json'}
   })
-  const file=join(dir,'workspace.json')
-  writeFileSync(file,JSON.stringify({name:'JSON fixture',snapshots:['data.json'],templates}))
-  return {lib:await library(file),write,data,dir}
+  const lib=await openLibrary(dir,{name:'JSON fixture',snapshots:['data.json'],templates})
+  return {lib,write,data,dir}
 }
 
 export async function result(host,entry,serial) {
@@ -44,12 +44,6 @@ export async function result(host,entry,serial) {
 }
 
 // A user's saved demo library must never become test input.
-export function demoLibrary(t) {
-  const dir=directory(t)
-  const manifest=JSON.parse(readFileSync('examples/workspace/workspace.json','utf8'))
-  for(const entry of [...Object.values(manifest.org),...manifest.templates])
-    entry.file=join(process.cwd(),'examples/workspace',entry.file)
-  const file=join(dir,'workspace.json')
-  writeFileSync(file,JSON.stringify(manifest))
-  return library(file)
+export function demoLibrary(t,name='studio') {
+  return sample(name,join(directory(t),'templates'))
 }

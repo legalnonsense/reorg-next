@@ -32,17 +32,17 @@ function checkDirectory(dir:string) {
 export class Store {
   readonly entries:Saved[]
   private expectedIndex?:string
-  private get manifest(){return join(this.dir,"index.json")}
+  private get indexPath(){return join(this.dir,"index.json")}
   private path(id:string,format?:Format){return join(this.dir,id+(format==="reorg"?".reorg":".json"))}
 
   constructor(readonly dir:string, seeds:{name:string,text:string,format?:Format}[]) {
     requireInput(seeds.every(s=>validName(s.name)),"Expected template names of 1–120 characters without control codes")
     if(existsSync(dir)) checkDirectory(dir)
-    if(!existsSync(this.manifest)) {
+    if(!existsSync(this.indexPath)) {
       this.entries=seeds.map(({name,text,format},i)=>record(digest(JSON.stringify([i,name])),name,text,format))
       return
     }
-    const rows=parseDocument(this.expectedIndex=read(this.manifest))
+    const rows=parseDocument(this.expectedIndex=read(this.indexPath))
     requireInput(Array.isArray(rows),"Invalid managed library index")
     const seen=new Set<string>()
     this.entries=rows.map(row=>{
@@ -89,7 +89,7 @@ export class Store {
   private writeIndex(items:Saved[]) {
     const text=index(items)
     requireInput(Buffer.byteLength(text)<=1<<20,"Library index too large")
-    this.replace(this.manifest,text)
+    this.replace(this.indexPath,text)
     this.expectedIndex=text
   }
 
@@ -103,17 +103,17 @@ export class Store {
     if(action==="save") requireInput(validated!==undefined && Buffer.byteLength(validated)<=1<<20,"Expected validated text")
     if(action!=="delete" && action!=="revert")
       requireInput(!this.entries.some(e=>e.id!==id && e.name===name),"That template name is already used")
-    if(action==="revert" && this.expectedIndex===undefined && !existsSync(this.manifest)) return current
+    if(action==="revert" && this.expectedIndex===undefined && !existsSync(this.indexPath)) return current
     if(!existsSync(this.dir)) mkdirSync(this.dir,{mode:0o700})
     checkDirectory(this.dir)
     const lock=join(this.dir,".writing")
     try { writeFileSync(lock,"",{flag:"wx",mode:0o600}) }
     catch { throw new Problem("Template library is busy. Retry when the writer has finished.") }
     try {
-      requireInput((existsSync(this.manifest)?read(this.manifest):undefined)===this.expectedIndex,
+      requireInput((existsSync(this.indexPath)?read(this.indexPath):undefined)===this.expectedIndex,
         "Library membership changed. Copy your draft and restart the launcher.")
       if(this.expectedIndex===undefined){
-        // Seed only on first use. A manifest-only session never writes anything.
+        // Seed only on first use. Opening a template alone never writes anything.
         for(const seed of this.entries) {
           const path=this.path(seed.id,seed.format)
           if(existsSync(path)) requireInput(read(path)===seed.text,conflict)

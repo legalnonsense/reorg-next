@@ -1,7 +1,8 @@
 view "Open tasks" {
-  from org
+  from org("studio.org")
   where .todo === "TASK"
-  group .properties.CLIENT ?? "Studio"
-  sort .effectivePriority, .title
-  format `${.effectivePriority}  ${.title}`
+  group .properties.CLIENT ?? "Studio" {
+    sort .effectivePriority, .title
+    format .effectivePriority "  " .title
+  }
 }

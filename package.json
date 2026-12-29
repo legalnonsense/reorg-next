@@ -16,6 +16,7 @@
     "bench:org": "npm run build --silent && node test/org/benchmark.mjs",
     "build:workspace": "tsc -p tsconfig.workspace.json && vite build",
     "workspace": "npm run build:workspace --silent && node dist/workspace/launch.js",
+    "example": "npm run build:workspace --silent && node examples/launch.mjs",
     "daily": "npm run build:workspace --silent && node examples/daily/launch.mjs",
     "test:workspace": "npm run build:workspace --silent && node --test --test-isolation=none test/workspace/*.test.mjs",
     "bench:workspace": "npm run build:workspace --silent && node test/workspace/benchmark.mjs"

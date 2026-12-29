@@ -64,7 +64,10 @@ export class Client {
         if (status.state==="pending") continue
         if (status.state==="error") throw Object.assign(new Error(status.message),{diagnostic:status.diagnostic,issue:status.issue})
         if (status.state==="cancelled") return
-        if(kind==="view") return this.post<Table>("result",ticket,controller.signal)
+        if(kind==="view") {
+          const table=await this.post<Table>("result",ticket,controller.signal)
+          return {...table,selection:status.selection}
+        }
         return
       }
     }

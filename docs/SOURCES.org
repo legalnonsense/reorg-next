@@ -1,0 +1,119 @@
+#+title: Choosing files in an outline
+
+* Open one template
+
+Save this as ~agenda.reorg~ beside your Org files.
+
+#+begin_src js
+view "Agenda" {
+  from org("*.org")
+  where .isOpen
+  let slot = .@agendaSlots
+  group slot.day {
+    sort groups ascending
+    sort slot.time ?? "24:00", .title
+    format (slot.time ?? "—") "  " .title
+  }
+}
+#+end_src
+
+Each ~slot~ is one date or time selected from a heading. The [[file:FIELDS.org::#sorting][two sort rules]] put days in chronological order, then place untimed tasks after timed ones within each day.
+
+From the Reorg Next checkout, run the launcher with the template path. You can try the [[file:../examples/fields/calendar.reorg][studio example]].
+
+#+begin_src sh
+npm run workspace -- examples/fields/calendar.reorg
+#+end_src
+
+Open the printed address in Firefox and enter the pairing code. When creating a JavaScript view, enter an expression like ~org("*.org")~ in *From expression*. Edit ~from~ in Source or press *F3*, choose *Sources*, edit the custom expression and click *Apply expression*. Use *Reload sources* after adding or changing files on disk.
+
+A standalone launch grants read access to Org and JSON data under the template directory. Use a directory you trust. Give the launcher another directory explicitly if your data lives elsewhere.
+
+#+begin_src sh
+npm run workspace -- /path/to/agenda.reorg --allow-source "$HOME/org"
+#+end_src
+
+In this example, use ~from org("~/org/**/*.org")~ in the template. Repeat ~--allow-source~ for more directories. Relative paths in selectors and additional grants use the directory of the launched template, the chosen folder or the working directory for a blank start. Absolute paths and a leading =~/= home shortcut also work.
+
+The original template seeds the workspace. Firefox saves templates to the private managed library printed by the launcher. It leaves the original seed file unchanged. See [[file:../README.org::#where-templates-live][where templates live]].
+
+* Choose data
+
+| Clause | Selection |
+|--------+-----------|
+| ~from org("work.org", "clients.org")~ | Two files in written order. |
+| ~from org("projects/")~ | Org files immediately inside that directory. |
+| ~from org("projects/*.org")~ | Same selection using a wildcard. |
+| ~from org("projects/**/*.org")~ | Include subdirectories at any depth. |
+| ~from org("work.org"), json("projects.json")~ | Combine Org and JSON records. Both can expose a field such as ~.title~. |
+| ~from ["work", "clients"]~ | Use aliases already registered with ~--org~ or ~--edit~. |
+| ~from org~ | All available Org sources. This performs no directory search. |
+| ~from all~ | All available sources, including other adapters. |
+
+File selectors take quoted strings. They never run a shell or evaluate a row to obtain a path. Each pattern contributes files in sorted path order. Overlapping patterns within a clause load each file once. Directory searches skip hidden entries and symbolic links. An unmatched selector gives a diagnostic so a misspelled filename cannot silently remove rows.
+
+~json(...)~ accepts an [[file:../examples/items.json][alias-to-snapshot map]] or a JSON array of objects. Each array item supplies the fields of one record, identified by its zero-based position. Snapshot maps retain their own aliases and record IDs. Use distinct aliases when combining snapshot maps.
+
+* Reuse a collection and select files per group
+
+#+begin_src js
+sources work = org("clients/*.org", "projects/*.org")
+view "Dashboard" {
+  from work
+  where .isOpen
+  format .title
+
+  group "Open work" {}
+
+  group "Personal" {
+    from org("personal.org")
+    where .isOpen
+  }
+
+  group "Work and inbox" {
+    append org("inbox.org")
+    where .isOpen
+  }
+}
+#+end_src
+
+Open *Parameters* to choose which members of ~work~ to include. Use the arrows to reorder checked sources. *None* selects an empty list. *All in default order* follows the whole collection again, including new matches after a reload. An explicit selection uses the checked aliases in the chosen order. Row or group sorts may then change their display order. The source picker accepts only members of the named collection. It grants no new access.
+
+You can also put a ~sources~ declaration inside the view. Refer to the collection by name in multiple groups.
+
+- Without a source clause, a child inherits the parent’s current occurrences.
+- Put ~from~ first in a group block to replace incoming rows, even when the replacement list is empty. The child keeps enclosing group context and inherited formatting. Its records start with empty occurrence history.
+- ~append~ keeps the incoming rows and adds fresh records. If an appended file was already selected by the parent, its records can appear twice.
+- Parent filters, expansions and row calculations are not replayed on fresh records. Put shared conditions in each group that needs them. Under a grouped parent each child runs once per parent bucket.
+
+* Start without a template
+
+Run ~npm run workspace~ to start with an untitled JavaScript view or reopen your saved views. Use *Manage → Open .reorg file…* to import a draft. Opening a file in Firefox keeps the original launch directory and permissions. To use the file's own directory as the base, launch that template directly.
+
+Passing a directory starts a library with the visible ~.reorg~ files directly inside it. Hidden files, symbolic links, subdirectories and files registered with ~--library~ are skipped. Use ~t~ to switch. After the first save, the [[file:../README.org::#where-templates-live][saved library]] controls membership.
+
+* Share sources and permissions across templates
+
+Use a trusted directory for launch. Reorg can read Org and JSON data below that directory. Name any additional read-only directory with ~--allow-source~. For example, run the following command with a folder of views and a data directory inside it.
+
+#+begin_src sh
+npm run workspace -- /path/to/views \
+  --collection 'work=org:data/clients/*.org' \
+  --collection 'work=org:data/projects/*.org' \
+  --inherit CLIENT,PROJECT
+#+end_src
+
+Use ~from collection("work")~ in any of those templates. Repeat ~--collection~ to add patterns in order, including ~json:~ patterns. Quote wildcards so the shell leaves them intact. Naming a collection grants no extra permissions.
+
+| Option | Effect |
+|--------+--------|
+| ~--org work=data/work.org~ | Register a read-only Org file for ~from ["work"]~ or ~from org~. |
+| ~--edit inbox=data/inbox.org~ | Allow [[file:ORG-EDITING.org][editing]] this file through the alias ~inbox~. |
+| ~--inherit CLIENT,PROJECT~ | Inherit those properties on Org records. Use ~--inherit '*'~ for all. |
+| ~--snapshot data/items.json~ | Load a JSON source at startup. |
+| ~--library tools=tools.reorg~ | Pin a library by logical name. |
+| ~--capture task=inbox:TODO~ | Send [[file:DAILY.org][new tasks]] to the editable inbox. |
+| ~--external-completion inbox~ | Require completion in Emacs for that alias. |
+| ~--today 2026-12-25~ | Use a fixed host date for views. |
+
+Registered files load on reload. A path selector matching a registered file reuses its alias and permissions. Other selected files are read on demand and stay read-only. The host caches the two most recent selections until eviction or reload. Launch flags last for one session. Save a frequently used command in a shell script to reuse it.

@@ -1,3 +1,4 @@
+import {templateKeys} from "./emacs.js"
 import {javascript} from "@codemirror/lang-javascript"
 import {isScript} from "../src/language/script.js"
 import {Compartment,EditorState, StateEffect} from "@codemirror/state"
@@ -51,7 +52,7 @@ export function editor(parent:HTMLElement, text:string, previous:Session|undefin
     native?mode.of(extension(isScript(text))):[json(),bracketMatching(),syntaxHighlighting(colors)],history(),lineNumbers(),foldGutter(),highlightActiveLine(),highlightActiveLineGutter(),
     indentOnInput(),closeBrackets(),
     search({top:true}),highlightSelectionMatches(),
-    autocompletion({override:[complete],interactionDelay:0}),
+    templateKeys.of([]),autocompletion({override:[complete],interactionDelay:0}),
     keymap.of([...closeBracketsKeymap,...searchKeymap,...historyKeymap,...foldKeymap,...defaultKeymap]),
     EditorState.transactionExtender.of(tr=>{
       if(!native || !tr.docChanged)return null

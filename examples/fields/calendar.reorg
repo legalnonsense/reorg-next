@@ -1,0 +1,10 @@
+view "Studio calendar" {
+  from org("studio.org")
+  where !.archived && !.isDone
+  let slot = .@agendaSlots
+  group slot.day {
+    sort groups ascending
+    sort slot.time ?? "24:00", .title
+    format (slot.time ?? "—") "  " .title
+  }
+}

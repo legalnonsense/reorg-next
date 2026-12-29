@@ -107,7 +107,8 @@ async function parseInputs(inputs:Map<string,Input>,aliases:Map<string,string>,o
 
 // Opt-in enrichment of retained snapshots. Descendants are not available in
 // a single record expression. Index their clock contribution once in postorder.
-export function orgLibraryInputs(batch:Awaited<ReturnType<typeof readOrg>>, names:Record<string,string>={}) {
+export function orgLibraryInputs(batch:Awaited<ReturnType<typeof readOrg>>, names:Record<string,string>={},
+  today=new Intl.DateTimeFormat("sv-SE").format(new Date())) {
   const descriptors=Object.fromEntries(Object.entries(batch.snapshots).map(([alias,s])=>{
     const name=Object.hasOwn(names,alias) ? names[alias] : alias
     if (!name || /[\/\\]/.test(name)) fail("SOURCE","Expected a public basename")
@@ -129,14 +130,18 @@ export function orgLibraryInputs(batch:Awaited<ReturnType<typeof readOrg>>, name
       const f=r.fields,events=f.events as Fields[],file=descriptors[alias]
       const stem=file.name.replace(/\.[^.]+$/,"")
       const clocks:Fields[]=[],timestamps:Fields[]=[],agendaPoints:Fields[]=[]
-      const fields:Fields={...f,descendantClockMinutes:minutes.get(r.id)??0,
+      const active:Fields[]=[],inactive:Fields[]=[],activeRanges:Fields[]=[],inactiveRanges:Fields[]=[],agendaSlots:Fields[]=[]
+      const activeDays=new Set<string>()
+      const descendantClockMinutes=minutes.get(r.id)??0
+      const fields:Fields={...f,descendantClockMinutes,active,inactive,activeRanges,inactiveRanges,agendaSlots,
+        hasTodo:f.todo!==undefined,isOpen:f.todoType==="todo",isDone:f.todoType==="done",
         category:(f.properties as Fields).CATEGORY??file.properties.CATEGORY??stem,
         file:{...f.file as Fields,name:file.name,stem},clocks,timestamps,agendaPoints}
-      // Aliases of a selected token or clock must retain its original identity.
+      // Preserve identity across field aliases, including nested range endpoints and slots.
       const origins=[...r.origins??[]]
       const byPath=new Map(origins.map(o=>[JSON.stringify(o.path),o]))
-      function link(path:Origin["path"],i:number,j?:number) {
-        const o=byPath.get(JSON.stringify(j===undefined?["events",i]:["events",i,"tokens",j]))
+      function link(path:Origin["path"],i:number,...suffix:Origin["path"]) {
+        const o=byPath.get(JSON.stringify(["events",i,...suffix]))
         if(o)origins.push({...o,path,derived:true})
       }
       let total=0
@@ -149,25 +154,59 @@ export function orgLibraryInputs(batch:Awaited<ReturnType<typeof readOrg>>, name
           return
         }
         const tokens=event.tokens as Fields[]
-        tokens.forEach((token,j)=>{link(["timestamps",timestamps.length],i,j);timestamps.push(token)})
+        tokens.forEach((token,j)=>{link(["timestamps",timestamps.length],i,"tokens",j);timestamps.push(token)})
         const kind=String(event.kind)
+        // Match the Org library selectors. Calendar slots and ordinary
+        // timestamps have different inclusion rules for planning and metadata.
+        if(["scheduled","deadline","active","range"].includes(kind)){
+          for(const [j,slot] of (event.slots as Fields[]).entries()){
+            link(["agendaSlots",agendaSlots.length],i,"slots",j)
+            agendaSlots.push(slot)
+          }
+        }
         if(["scheduled","deadline","closed"].includes(kind)){
           if(!planning.has(kind) && tokens.length){
             fields[kind]=tokens[0]
             planning.set(kind,i)
-            link([kind],i,0)
+            link([kind],i,"tokens",0)
           }
-        }else if((event.context as Fields).place!=="planning" && kind!=="diary" &&
-                 event.form!=="pair" && tokens[0]?.active){
-          link(["agendaPoints",agendaPoints.length],i,0)
-          agendaPoints.push(tokens[0])
+          return
+        }
+        if((event.context as Fields).place==="planning" || kind==="diary")return
+        const name=tokens[0].active?"active":"inactive"
+        if(tokens[0].active){
+          const dates=event.form==="pair"?event.slots as Fields[]:tokens
+          for(const stamp of dates)if(typeof stamp.day==="string")activeDays.add(stamp.day)
+        }
+        if(event.form==="pair"){
+          const ranges=tokens[0].active?activeRanges:inactiveRanges
+          const path=[name+"Ranges",ranges.length]
+          link(path,i)
+          for(const key of ["tokens","slots"])
+            for(const j of (event[key] as Fields[]).keys())link([...path,key,j],i,key,j)
+          ranges.push(event)
+        }else{
+          const singles=tokens[0].active?active:inactive
+          link([name,singles.length],i,"tokens",0)
+          singles.push(tokens[0])
+          if(tokens[0].active){
+            link(["agendaPoints",agendaPoints.length],i,"tokens",0)
+            agendaPoints.push(tokens[0])
+          }
         }
       })
       for(const k of ["deadline","scheduled"])if(planning.has(k)){
-        link(["agendaPoints",agendaPoints.length],planning.get(k)!,0)
+        link(["agendaPoints",agendaPoints.length],planning.get(k)!,"tokens",0)
         agendaPoints.push(fields[k] as Fields)
       }
+      fields.activeDays=[...activeDays]
+      fields.hasDate=agendaSlots.length>0
+      fields.hasTime=agendaSlots.some(slot=>typeof slot.time==="string")
+      fields.isScheduled=planning.has("scheduled")
+      const due=(fields.deadline as Fields|undefined)?.day
+      fields.isOverdue=!fields.isDone && typeof due==="string" && due<today
       fields.clockedMinutes=total
+      fields.subtreeMinutes=total+descendantClockMinutes
       return {...r,fields,origins}
     })
     return [alias,{...s,records}]

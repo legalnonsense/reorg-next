@@ -39,7 +39,7 @@ async function setup(t,configure){
   return {...data,host,view,entry,capture,save,act,undo:()=>host.orgHistory(generation(),'undo')}
 }
 
-test('source reload respects a programmatic date pin even without a manifest date',async t=>{
+test('source reload respects a programmatic date pin even without a launch date',async t=>{
   const {lib}=await daily(t,config=>{delete config.today})
   lib.today='2026-12-25'
   const host=new Coordinator(lib)

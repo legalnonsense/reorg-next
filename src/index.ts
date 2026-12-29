@@ -102,9 +102,9 @@ export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeo
   }
 
   function transform(node: Plan, ctx: Context, inherited: Row[], level: number): Row[] {
-    let rows = inherited
+    let rows = node.replaceSources ? [] : inherited
     if (node.sources.length) {
-      rows = inherited.slice()
+      rows = rows.slice()
       for (const source of node.sources) for (const input of sources.get(source)!) {
         const seed: Row = { input, introducedAt: node.id, b: {}, c: {}, history: [] }
         Object.freeze(seed.history)
@@ -247,9 +247,16 @@ export function traverse(inputs: ReturnType<typeof shape>, doc: ReturnType<typeo
     if (node.section) return partition(node, ctx, new Map([[node.section, rows]]), level, depth)
     if (node.group) {
       const buckets = new Map<Scalar, Row[]>()
+      const expr = node.group.by
+      // A fixed heading can retain an empty day or supply a parent for
+      // children with their own sources, even without an incoming record.
+      if (node.fixedGroup) {
+        const raw = key(expr.read(ctx), expr.site)
+        if (raw !== Missing) buckets.set(raw, rows)
+        return partition(node, ctx, buckets, level, depth)
+      }
       for (const row of rows) {
         meter?.work(1, node.site)
-        const expr = node.group.by
         const raw = key(expr.read({ ...ctx, row }), expr.site, row)
         if (raw !== Missing) append(buckets, raw, row)
       }

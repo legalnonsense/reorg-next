@@ -11,7 +11,9 @@ export type Atom = Span & ({ kind: "symbol", value: string } | { kind: "literal"
 export type Sequence = Span & { kind: "list" | "vector" | "map", items: Form[], closed: boolean }
 export type Form = Atom | Sequence
 export type Token = Atom | (Span & { kind: "comment" | "space" | "open" | "close" | "error" })
+export type FileSelector = {adapter:"org"|"json"|"collection",pattern:string}
 export type Document = {
+  fileGroups?:FileSelector[][]
   script?:ScriptClause, text: string, tokens: Token[], forms: Form[], diagnostics: Issue[], lines: number[]
 }
 

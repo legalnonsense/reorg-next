@@ -11,6 +11,9 @@ function add(names:string, inputs:Kind[], result:Kind, min=inputs.length, max=in
   for (const name of names.split(" ")) catalog.set(name,{inputs,result,min,max})
 }
 add("extract",["string","string","string","number"],"array")
+add("date-on date-before date-after",["any","string"],"boolean")
+add("date-timed-on",["any","string"],"any")
+add("js-label",["object","scalar"],"string")
 add("js-axis",["any","string"],"array")
 add("js-truth",["any"],"boolean")
 add("js-plus",["scalar","scalar"],"scalar")
@@ -59,6 +62,7 @@ add("days-between",["string","string"],"number")
 add("time-plus",["string","number"],"object")
 add("format-time format-date",["string","string"],"string")
 add("today",[],"string")
+add("source-files",["number"],"array")
 add("sources",["string"],"array",0)
 add("source-info",["string"],"object")
 
@@ -113,6 +117,13 @@ export function scalar(b:Budget,op:string,args:Value[]):Value {
     return strings.join(sep)
   }
   switch(op) {
+    case "js-label":{
+      for(const key of ["title","filename","name"]){
+        const value=access(b,a,key)
+        if(typeof value==="string" || typeof value==="number")return String(value)
+      }
+      return String(c)
+    }
     case "js-truth": return a!==Missing && !!a
     case "js-plus": return typeof a==="string" || typeof c==="string" ? String(a)+String(c) : Number(a)+Number(c)
     case "js-string": return String(a)

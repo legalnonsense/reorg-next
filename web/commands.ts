@@ -23,6 +23,7 @@ export const commands = {
   definition:["","Go to definition"], create:["","New template"], duplicate:["","Duplicate template"], rename:["","Rename template"],
   delete:["","Delete template"], revert:["","Revert to disk"], saveAs:["","Save As"],
   library:["","Manage templates"], copy:["","Copy draft"], reference:["","Template language"],
+  emacs:["","Toggle Emacs keys in template editor"],
   pause:["","Pause or resume live preview"], complete:["Ctrl+Space","Complete at cursor"], replace:["Ctrl+F","Search and replace template"],
   cancel:["Escape","Cancel loading"]
 } as const

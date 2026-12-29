@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync, writeFileSync} from 'node:fs'
-import {join,resolve} from 'node:path'
+import {join} from 'node:path'
 import {Coordinator} from '../../dist/workspace/coordinator.js'
 import {library} from '../../dist/workspace/config.js'
-import {directory,result,jsonLibrary} from './fixtures.mjs'
+import {demoLibrary,result,jsonLibrary} from './fixtures.mjs'
 
 async function settle(host,ticket){
   let status
@@ -15,12 +15,7 @@ async function settle(host,ticket){
 }
 
 test('native replay uses the retained selection, never runs Emacs again and rejects expired commands',async t=>{
-  const dir=directory(t), manifest=JSON.parse(readFileSync('examples/workspace/native.json','utf8'))
-  for (const x of [...Object.values(manifest.org),...manifest.templates]) x.file=resolve('examples/workspace',x.file)
-  manifest.snapshots=manifest.snapshots.map(f=>resolve('examples/workspace',f))
-  const path=join(dir,'config.json')
-  writeFileSync(path,JSON.stringify(manifest))
-  const lib=await library(path),host=new Coordinator(lib)
+  const lib=await demoLibrary(t,'native'),host=new Coordinator(lib)
   t.after(()=>host.close())
   await result(host,-1,1)
   let serial=1
@@ -62,7 +57,7 @@ test('native managed format, BOM and mixed endings survive a validated save and 
   const req={...ticket,version:0,action:'save',name:'Native',id,revision:''}
   const saved=host.mutate(req)
   assert.equal(readFileSync(join(lib.store.dir,id+'.reorg'),'utf8'),text)
-  assert.deepEqual((await library(join(dir,'workspace.json'))).templates.at(-1),saved)
+  assert.deepEqual((await library(dir)).templates.at(-1),saved)
   assert.throws(()=>host.mutate(req),/changed/)
 })
 
@@ -179,11 +174,10 @@ test('late cancellation, stale selection and source reload cannot commit an old 
 
 test('native timeout and cancellation recover, probe filtered records with launch-pinned imports',async t=>{
   const {dir}=await jsonLibrary(t,5000)
-  const file=join(dir,'test.json'), libpath=join(dir,'mathlib.reorg')
+  const libpath=join(dir,'mathlib.reorg')
   const source='(library mathlib (export even?) (defn even? [n] (= (mod n 2) 0)))'
   writeFileSync(libpath,source)
-  writeFileSync(file,JSON.stringify({name:'Pin',snapshots:['data.json'],libraries:{mathlib:'mathlib.reorg'},templates:[]}))
-  const host=new Coordinator(await library(file),0)
+  const host=new Coordinator(await library(dir,[],{snapshots:['data.json'],libraries:{mathlib:'mathlib.reorg'}}),0)
   t.after(()=>host.close())
   await result(host,-1,1)
   const text='(view test (use mathlib as m) (from ["main"]) (where (m/even? meta.id)) (sort .title) (format .title))'

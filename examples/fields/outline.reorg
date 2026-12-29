@@ -1,6 +1,5 @@
 view "Outline" {
-  from org
+  from org("studio.org")
   where .level > 1
   group .!outlinePath
-  format .title
 }

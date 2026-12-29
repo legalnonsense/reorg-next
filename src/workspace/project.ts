@@ -13,8 +13,8 @@ import { flatten, functions, maxTableBytes,type Capture } from "./table.js"
 
 const port = parentPort!
 const input: MessagePort = workerData
-input.once("message", ({sources,durable,start,native,editable}: {
-  editable:Set<string>,
+input.once("message", ({sources,durable,start,native,editable,fileGroups}: {
+  fileGroups?:string[][],editable:Set<string>,
   sources: Record<string,Snapshot>, durable: Set<string>, start:number, native?:{snapshots:Record<string,Snapshot>,descriptors:RunOptions["descriptors"]}
 }) => {
   input.close()
@@ -64,7 +64,7 @@ input.once("message", ({sources,durable,start,native,editable}: {
         cached={key,batch:workspaceFields(retained,env.fieldDefinitions??[],{today:env.today,cancelled})}
       }
       const result = draft.format==="reorg" ? nativeTable(draft,cached!.batch,durable,
-        {...env,descriptors:native?.descriptors,cancelled},interaction,()=>{finished=performance.now()},capture) : project(needsFields?cached!.batch:enriched,parseDocument(text),{functions,cancelled})
+        {...env,descriptors:native?.descriptors,fileGroups,cancelled},interaction,()=>{finished=performance.now()},capture) : project(needsFields?cached!.batch:enriched,parseDocument(text),{functions,cancelled})
       const projected = finished || performance.now()
       const table = "rows" in result ? result : flatten(result,durable,text,undefined,undefined,undefined,undefined,capture)
       const built = performance.now()

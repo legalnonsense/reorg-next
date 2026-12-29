@@ -23,6 +23,13 @@ const clauses:Record<string,string>={
 const descriptions:Record<string,string>={
   field:"Define a read-only record field using a JavaScript expression.",
   extract:"Capture a numbered group using a bounded regular expression. Use g for all matches.",
+  "date-on":"Match a day against a date, timestamp, range or list.",
+  "date-before":"Test whether any covered day precedes the given day.",
+  "date-after":"Test whether any covered day follows the given day.",
+  "date-timed-on":"First timed appointment on this day, in input order.",
+  "js-label":"Default label, using the title, filename, name or record ID.",
+  "js-axis":"Expand an array or bind a single present field value for .@.",
+  "source-files":"Resolve a file selector group supplied by the workspace for a script view.",
   "js-string":"Convert a present scalar to text.", "js-number":"Convert a present scalar to a finite number.",
   "js-truth":"Test truthiness, including absent values.",
   "js-plus":"Concatenate when either argument is text, otherwise add numbers.",
@@ -36,7 +43,7 @@ const descriptions:Record<string,string>={
   state:"Initialize a typed value that commands can update during this session.",
   set:"Propose one state or parameter assignment. All assignments succeed together.",
   when:"Enable the command only while this condition holds.",
-  from:"Select authorized source aliases in traversal order.",
+  from:"Select sources in order. In a child, replace inherited rows with fresh records.",
   append:"Add fresh records for each invocation of this child branch.",
   branch:"Project another independent view of the incoming rows.",
   scope:"Name the current unpartitioned bucket for references from descendants.",
@@ -332,7 +339,7 @@ export function nativeHints(text:string,pos:number,language:Language,doc=readReo
             words(steps)
             if(owner!=="section") words(["scope","drill","group","heading"])
             else options.delete("order")
-            if(owner!=="view") words(["append"])
+            if(owner!=="view") words(["from","append"])
           }
           words(["branch","section"])
         }

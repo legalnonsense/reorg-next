@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
+import { homedir } from "node:os"
 import { constants } from "node:fs"
-import { open, realpath, stat } from "node:fs/promises"
+import { open, readdir, realpath, stat } from "node:fs/promises"
 import { resolve, dirname, basename } from "node:path"
 import { Problem,requireInput } from "./problem.js"
 import {checkedFields,type FieldSpec} from "../language/fields.js"
+import type {FileSelector} from "../language/reader.js"
 import { Store } from "./store.js"
-import { parseDocument } from "../index.js"
 import type { Language, Format } from "./protocol.js"
 import type { CaptureSettings } from "../org/entry-model.js"
 import type { Settings } from "../org/index.js"
@@ -15,6 +16,7 @@ export type Pin = { path: string, canonical: string }
 export type Inputs = {
   org: { alias: string, file: Pin, settings?: Settings, key?: string, editable?:boolean, externalCompletion?:boolean }[]
   snapshots: Pin[]
+  selection?: {base:string,roots:string[],dir:string,settings?:Settings,collections:Record<string,FileSelector[]>}
 }
 export type Library = Pick<Language,"libraries"|"today"> & {
   name: string, fieldDefinitions?:FieldSpec[], capture?:CaptureSettings, inputs: Inputs, templates: Store["entries"], store:Store
@@ -26,7 +28,7 @@ function object(v: unknown): v is Record<string,unknown> {
 }
 async function pin(base: string, name: unknown): Promise<Pin> {
   requireInput(typeof name === "string" && name)
-  const path = resolve(base,name)
+  const path = sourcePath(base,name)
   const canonical = await realpath(path)
   requireInput((await stat(canonical)).isFile(), "Expected a regular file")
   return {path,canonical}
@@ -57,14 +59,47 @@ export async function readText(file: Pin, limit: number, preserveBOM=false) {
   } finally { await handle.close() }
 }
 
-// Paths come exclusively from the launcher's local manifest.
-export async function library(path: string): Promise<Library> {
-  const file = await pin(".",path)
-  const base = dirname(file.canonical)
-  const config = parseDocument(await readText(file,1<<20))
-  requireInput(object(config) && typeof config.name === "string" && config.name.trim())
+export function sourcePath(base:string,path:string) {
+  return path.startsWith("~/") ? resolve(homedir(),path.slice(2)) : resolve(base,path)
+}
+
+type Registration = {file:string,settings?:Settings,key?:string,editable?:boolean,externalCompletion?:boolean}
+export type Options = {
+  org?:Record<string,Registration|string>, snapshots?:string[], settings?:Settings,
+  libraries?:Record<string,string>, today?:string, capture?:CaptureSettings,
+  collections?:Record<string,FileSelector[]>
+}
+type Seeds = Options & {
+  sourceRoots?:string[], name:string, templates:{name:string,file:string,format?:Format}[], fields?:FieldSpec[]
+}
+
+// A launch target is a template or a directory. Never execute or load settings
+// found next to an untrusted template. Only the launcher can grant access.
+export async function library(path?:string,allow:string[]=[],options:Options={}):Promise<Library> {
+  const target=await realpath(path??".")
+  const folder=(await stat(target)).isDirectory()
+  requireInput(folder || target.endsWith(".reorg"),"Open a .reorg template or a directory")
+  const base=folder?target:dirname(target)
+  let files:string[]=[]
+  if(!folder)files=[basename(target)]
+  else if(path!==undefined){
+    const modules=new Set(Object.values(options.libraries??{}).map(file=>sourcePath(base,file)))
+    files=(await readdir(base,{withFileTypes:true}))
+      .filter(f=>f.isFile() && !f.name.startsWith(".") && f.name.endsWith(".reorg") &&
+        !modules.has(resolve(base,f.name)))
+      .map(f=>f.name).sort()
+  }
+  const templates=files.map(file=>({name:basename(file,".reorg"),file}))
+  const name=folder?basename(base)||"Reorg":templates[0].name
+  return openLibrary(base,{...options,name,templates,sourceRoots:[base,...allow]},
+    folder?undefined:resolve(base,".reorg-"+basename(target)+".templates"))
+}
+
+// Hosts such as the synthetic demos can supply initial templates in memory.
+export async function openLibrary(directory:string,config:Seeds,storage?:string):Promise<Library> {
+  const base=await realpath(directory)
+  const dir=storage??resolve(base,".reorg-local.templates")
   const {org = {}, snapshots = [], templates} = config
-  requireInput(object(org) && Array.isArray(snapshots) && Array.isArray(templates))
   const inputs: Inputs = {org:[], snapshots:[]}
   for (const [alias,raw] of Object.entries(org)) {
     const spec = typeof raw === "string" ? {file:raw} : raw
@@ -77,12 +112,17 @@ export async function library(path: string): Promise<Library> {
       requireInput(source.path===source.canonical && st.nlink===1 && st.uid===process.getuid?.() && !!(st.mode&0o200),
         "Writable Org inputs must be direct, singly linked files owned and writable by this user")
     }
-    inputs.org.push({alias, file:source, editable:spec.editable, externalCompletion:spec.externalCompletion, settings:spec.settings as Settings | undefined,
-      key:spec.key as string | undefined})
+    inputs.org.push({alias, file:source, editable:spec.editable, externalCompletion:spec.externalCompletion, settings:spec.settings??config.settings,
+      key:spec.key})
   }
   for (const name of snapshots) inputs.snapshots.push(await pin(base,name))
-  requireInput(inputs.snapshots.length || inputs.org.length, "No sources configured")
-  const dir=resolve(base,".reorg-"+basename(file.canonical)+".templates")
+  const roots:string[]=[]
+  for(const raw of config.sourceRoots??[]) {
+    const root=await realpath(sourcePath(base,raw))
+    requireInput((await stat(root)).isDirectory(),"Expected a source directory")
+    if(!roots.includes(root))roots.push(root)
+  }
+  inputs.selection={base,roots,dir,settings:config.settings,collections:config.collections??{}}
   const outside=(p:Pin)=>requireInput(!p.canonical.startsWith(dir+"/") && !p.path.startsWith(dir+"/"),
     "Keep inputs and imported templates outside the managed library")
   for(const {file} of inputs.org) outside(file)
@@ -90,7 +130,6 @@ export async function library(path: string): Promise<Library> {
   const writable=inputs.org.filter(o=>o.editable).map(o=>o.file.canonical)
   const separate=(p:Pin)=>requireInput(!writable.includes(p.canonical),"Keep writable Org files separate from other workspace inputs")
   for(const path of writable) requireInput(inputs.org.filter(o=>o.file.canonical===path).length===1,"Use one alias per writable Org file")
-  separate(file)
   inputs.snapshots.forEach(separate)
   const entries = []
   for (const spec of templates) {
@@ -100,7 +139,7 @@ export async function library(path: string): Promise<Library> {
     separate(source)
     const format=spec.format??(source.path.endsWith(".reorg")?"reorg":"json")
     requireInput(format==="json" || format==="reorg","Unknown template format")
-    entries.push({name:spec.name, format:format as Format,text:await readText(source,1<<20,format==="reorg")})
+    entries.push({name:spec.name, format,text:await readText(source,1<<20,format==="reorg")})
   }
   // Pin approved library bytes at launch. Reconnecting a projection worker
   // must never cause it to open a path, or implicitly change a dependency.

@@ -42,7 +42,7 @@ test('only a matching, current successful preview can save exact bytes',async t=
   const host=new Coordinator(lib)
   t.after(()=>host.close())
   const item=lib.templates[0]
-  const originals=[data,join(dir,'0.json'),join(dir,'workspace.json')]
+  const originals=[data,join(dir,'0.json')]
   const before=originals.map(f=>readFileSync(f))
   await result(host,-1,1)
   let serial=1
@@ -72,7 +72,7 @@ test('only a matching, current successful preview can save exact bytes',async t=
   const file=join(lib.store.dir,item.id+'.json')
   assert.equal(statSync(file).mode & 0o777,0o600)
   assert.equal(readFileSync(file,'utf8'),raw)
-  assert.deepEqual((await library(join(dir,'workspace.json'))).templates[0],saved)
+  assert.deepEqual((await library(dir)).templates[0],saved)
   assert.deepEqual(originals.map(f=>readFileSync(f)),before)
   await result(host,-1,++serial)
   assert.throws(()=>host.mutate({...save(again,3),revision:saved.revision}),/preview/)
@@ -88,7 +88,7 @@ test('revision checks, index ownership and safe links protect original and manag
   assert.throws(()=>store.mutate(mutation('delete',item)),/changed/)
   assert.throws(()=>store.mutate({...rename,id:'../data'}),/Invalid/)
   assert.throws(()=>store.mutate({...mutation('rename',renamed),name:lib.templates[2].name}),/already used/)
-  const other=await library(join(dir,'workspace.json'))
+  const other=await library(dir)
   const doc=join(store.dir,item.id+'.json')
   const external='{"saved":"external"}'
   writeFileSync(doc,external)
@@ -114,5 +114,5 @@ test('revision checks, index ownership and safe links protect original and manag
   store.mutate(mutation('delete',saved))
   assert.ok(!existsSync(doc))
   assert.throws(()=>other.store.mutate(mutation('delete',other.templates[1])),/membership/)
-  assert.equal((await library(join(dir,'workspace.json'))).templates.length,5)
+  assert.equal((await library(dir)).templates.length,5)
 })

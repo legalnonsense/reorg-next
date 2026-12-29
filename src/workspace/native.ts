@@ -52,7 +52,8 @@ export function nativeTable(draft:DraftInput,batch:RetainedInputs,durable:Set<st
   const sites=restorationSites(program)
   const {resolver}=program, config=draft.config??{}
   const inputs=resolver.definitions.flatMap(({param,state,slot})=>param?
-    [{name:slot.name,type:param.name,state:!!state,nullable:param.nullable}]:[])
+    [{name:slot.name,type:param.name,state:!!state,nullable:param.nullable,
+      ...(param.fileGroup===undefined?{}:{choices:host.fileGroups?.[param.fileGroup]})}]:[])
   const signature=schema(program)
   const options:RunOptions={...host,params:config.params}
   if (config.state && config.schema===signature && config.defaults) {

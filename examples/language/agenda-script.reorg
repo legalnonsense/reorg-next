@@ -1,75 +1,70 @@
-// Same membership and ordering rules as agenda-modern.reorg.
+// The Files parameter can narrow or reorder these cases.
+sources files = org("../proposed/cases/*.org")
+
 view "Agenda" {
-  use org as org
-  param date: Date = today()
-  param cutoff: Date = today()
-  param files: Sources = sources("org")
-  state cursor: Date = date
-  state archives: Bool = true
-  command previous "Previous day" key "p" { cursor = cursor.addDays(-1) }
-  command following "Next day" key "n" { cursor = cursor.addDays(1) }
-  command reset "Return to today" key "0" { cursor = today() }
+  param date = today()
+  param cutoff = today()
+  state cursor = date
+  state archives = true
+  navigate cursor by day
   command toggle "Toggle archives" key "v" { archives = !archives }
 
   style title = {scale: 1.5, weight: "bold"}
   style finished = {strike: true, tone: "subdued"}
   const tasks = ["TASK", "DELEGATED", "WAITING"]
   const calendar = ["EVENT", "DEADLINE", "OPP_DUE"]
-  from files.filter(f => sourceInfo(f).properties.STATUS === "active")
+  from files
+  where .file.properties.STATUS === "active"
 
-  let active = org.active(record)
-  let ranges = org.ranges(record, true)
-  let single = .deadline ?? active[0] ?? .scheduled
-  let stamp = single ?? ranges[0].tokens[0]
+  let single = .deadline ?? .active[0] ?? .scheduled
+  let stamp = single ?? .activeRanges[0].tokens[0]
 
-  section line(span(title, dateLabel(cursor)), "  ", action(previous, "Earlier"), "  ", action(following, "Later")) {
+  group dateLabel(cursor) {
+    heading span(title, key) "  " action(previous, "Earlier") "  " action(following, "Later")
     keepEmpty
-    where !.archived && (tasks.includes(.todo) || calendar.includes(.todo) ||
-                         (.todoType === "done" && .closed.day === cursor))
-    format [
-      column(.effectivePriority, {width: 2, align: "center", style: .effectivePriority === "A" ? warning : normal}),
-      column(.file.stem, {width: 14, overflow: "ellipsis", style: muted}),
-      column(.title, {style: .todoType === "done" ? finished : normal})
-    ]
+    where !.archived && (.todo in tasks || .todo in calendar ||
+                         (.isDone && .closed.on(cursor)))
+    format
+      .effectivePriority:2 center warning when .effectivePriority === "A",
+      .file.stem:14 ellipsis muted,
+      .title finished when .isDone
 
-    section "Deadlines and scheduled" {
-      where .deadline.day === cursor || .scheduled.day === cursor
+    group "Deadlines and scheduled" {
+      where .deadline.on(cursor) || .scheduled.on(cursor)
     }
-    section "Schedule" {
-      let timed = .agendaPoints.find(s => s.day === cursor && !missing(s.time))
+    group "Schedule" {
+      let timed = .agendaPoints.timedOn(cursor)
       where timed
       sort timed.time
-      format [column(timed.time, {width: 5, color: "blue"}), .title, column(.file.stem, {width: 14, style: muted})]
+      format timed.time:5 blue, .title, .file.stem:14 muted
     }
-    section "Tasks today" {
-      where .effectivePriority === "A" || active.some(s => s.day === cursor) ||
-            org.slots(ranges).some(s => s.day === cursor)
+    group "Tasks today" {
+      where .effectivePriority === "A" || cursor in .activeDays
       sort .file.name.toLowerCase(), .effectivePriority
     }
-    section `Carried over before ${cutoff}` {
-      where single.day < cutoff && .todo && !["EVENT", "DEADLINE", "OPP_DUE", "WAITING", "DONE"].includes(.todo)
+    group `Carried over before ${cutoff}` {
+      where single.before(cutoff) && .hasTodo && .todo not in ["EVENT", "DEADLINE", "OPP_DUE", "WAITING", "DONE"]
       sort .file.name.toLowerCase(), .effectivePriority
     }
   }
 
-  branch {
-    group .category
-    order key.toLowerCase()
-    format [column(.todo, {width: 10, weight: "bold"}), .title, column(`${stamp.day} ${stamp.time}`, {width: 16, style: muted})]
-    section "Tasks" {
-      where !.archived && tasks.includes(.todo)
-      sort .effectivePriority, rank(tasks, .todo)
+  group .category {
+    sort groups key.toLowerCase()
+    format .todo:10 bold, .title, stamp.day " " stamp.time:16 muted
+    group "Tasks" {
+      where !.archived && .todo in tasks
+      sort .effectivePriority, .todo by tasks
     }
-    section "Calendar" {
-      where !.archived && calendar.includes(.todo)
+    group "Calendar" {
+      where !.archived && .todo in calendar
       sort stamp.day, stamp.time
     }
-    section "Archive" {
-      where archives && (.archived || .todoType === "done")
-      let shown = .closed ?? active[0] ?? .deadline ?? .scheduled ?? org.inactive(record)[0] ?? org.ranges(record, false)[0].tokens[0]
+    group "Archive" {
+      where archives && (.archived || .isDone)
+      let shown = .closed ?? .active[0] ?? .deadline ?? .scheduled ?? .inactive[0] ?? .inactiveRanges[0].tokens[0]
       where shown
-      sort shown.day desc, shown.time desc
-      format [column(shown.day, {width: 10}), .title, column(duration(.clockedMinutes), {width: 10, align: "right"})]
+      sort shown.day descending, shown.time descending
+      format shown.day:10, .title, duration(.clockedMinutes):10 right
     }
   }
 }

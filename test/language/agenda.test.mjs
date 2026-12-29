@@ -5,6 +5,7 @@ import {orgLibraryInputs} from '../../dist/org/index.js'
 import {ReorgSession, projectReorg, runs, layout} from '../../dist/language/index.js'
 import {read,samples} from '../org/support.mjs'
 import {leaves,lines} from '../helpers.mjs'
+import {main} from '../../language-demo.mjs'
 
 const file=f=>readFileSync(f,'utf8')
 const cases='examples/proposed/cases/'
@@ -19,6 +20,16 @@ const heads=tree=>tree.flatMap(n=>n.kind==='leaf'?[]:[...(n.show?[n]:[]),...head
 const groups=tree=>tree[0].children.filter(g=>g.show)
 const outline=tree=>groups(tree).map(g=>[g.label,g.children.filter(s=>s.show).map(s=>[s.label,s.children.map(id)])])
 const opts=(descriptors,params={})=>({descriptors,libraries,today:expected.today,params:{...expected.params,...params}})
+
+test('headless cases demo resolves the JavaScript agenda source declaration',async()=>{
+  const rows=[],errors=[]
+  const status=await main(['--cases','examples/language/agenda-script.reorg'],{
+    log:line=>rows.push(line),error:line=>errors.push(line)
+  })
+  assert.equal(status,0,errors.join('\n'))
+  assert.equal(rows.filter(line=>line.trimStart().startsWith('•')).length,38)
+  assert.deepEqual(rows.filter(line=>line.endsWith('Send packet Acme, East')),['    • 14:00 Send packet Acme, East'])
+})
 
 test('complete legacy and modern agenda on one retained Org generation',async t=>{
   const batch=await read(Object.fromEntries(expected.files.map(([alias,f])=>[alias,{file:cases+f,settings}])))
@@ -116,10 +127,14 @@ test('complete legacy and modern agenda on one retained Org generation',async t=
       assert.deepEqual(leaves(a.tree).map(l=>l.record),leaves(b.tree).map(l=>l.record))
       assert.deepEqual(a.state,b.state)
     }
-    for(const params of [{},{files:['x']},{cutoff:'2025-01-06'}]){
-      same(original.open('a',modern,snapshots,opts(descriptors,params)),translated.open('b',script,snapshots,opts(descriptors,params)))
+    const fileGroups=[expected.files.map(([alias])=>alias)]
+    for(const params of [{},{files:['x']},{files:['b']},{files:['b','a']},{cutoff:'2025-01-06'}]){
+      const options=opts(descriptors,params)
+      same(original.open('a',modern,snapshots,options),translated.open('b',script,snapshots,{...options,fileGroups}))
       for(const [a,b] of [['n','n'],['p','p'],['t','0'],['a','v']])same(original.press(a),translated.press(b))
     }
+    same(original.open('a',modern,snapshots,opts(descriptors,{files:['a']})),
+      translated.open('b',script,snapshots,{...opts(descriptors),fileGroups:[['a']]}))
   })
   await t.test('modern policy, displayed time, local totals, selectable cutoff and commands',()=>{
     const v=session.open('modern',modern,snapshots,opts(descriptors))

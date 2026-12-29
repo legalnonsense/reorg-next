@@ -1,10 +1,10 @@
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs'
-import {join,resolve} from 'node:path'
+import {join} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {firefox,ready} from './firefox.mjs'
-import {directory,demoLibrary,jsonLibrary} from './fixtures.mjs'
-import {library} from '../../dist/workspace/config.js'
+import {demoLibrary,jsonLibrary} from './fixtures.mjs'
+import {openLibrary} from '../../dist/workspace/config.js'
 import {serve} from '../../dist/workspace/server.js'
 
 const capture=process.env.REORG_CAPTURE==='1'
@@ -331,12 +331,7 @@ test('visual authoring from blank • independent deep branches and interactive 
 })
 
 test('modern agenda • selection across panes, minimal edits, switching, shared undo and invalid drafts',async t=>{
-  const dir=directory(t), file=join(dir,'manifest.json')
-  const manifest=JSON.parse(readFileSync('examples/workspace/native.json','utf8'))
-  for(const entry of [...Object.values(manifest.org),...manifest.templates]) entry.file=resolve('examples/workspace',entry.file)
-  manifest.snapshots=manifest.snapshots.map(f=>resolve('examples/workspace',f))
-  writeFileSync(file,JSON.stringify(manifest))
-  const lib=await library(file),original=lib.templates[0].text
+  const lib=await demoLibrary(t,'native'),original=lib.templates[0].text
   const {page,app,key,chord,button,tool,wait,click,current,node,select,shot,field}=await start(t,lib)
   await key('F3')
   await current()
@@ -529,9 +524,7 @@ test('custom Lisp, visual moves and text edits preserve mixed endings across his
   const header='; 🌳\r\n(view demo\n  (defn render [r] "Label" (upper    r.title))\r\n  (from ["main"])\r\n  '
   const src=header+a+'\r\n  '+b+')\n'
   writeFileSync(join(dir,'custom.reorg'),src)
-  const manifest=join(dir,'custom.json')
-  writeFileSync(manifest,JSON.stringify({name:'Synthetic',templates:[{file:'custom.reorg',name:'Custom'}],snapshots:['data.json']}))
-  const lib=await library(manifest)
+  const lib=await openLibrary(dir,{name:'Synthetic',templates:[{file:'custom.reorg',name:'Custom'}],snapshots:['data.json']})
   const {page,key,chord,node,tool,button,current,wait,field,click,shot,choose}=await start(t,lib)
   const save=async()=>{
     await tool('Save •')

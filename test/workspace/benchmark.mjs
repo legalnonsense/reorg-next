@@ -3,7 +3,7 @@ import {writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {cpus} from 'node:os'
 import {serve} from '../../dist/workspace/server.js'
-import {library} from '../../dist/workspace/config.js'
+import {openLibrary} from '../../dist/workspace/config.js'
 import {template,expand,r,b} from '../helpers.mjs'
 import {directory} from './fixtures.mjs'
 import {firefox,ready} from './firefox.mjs'
@@ -65,9 +65,7 @@ for(const n of [100,1000,10000]) {
       writeFileSync(join(dir,file),native?text:JSON.stringify(view))
       return {name,file}
     })
-    const config=join(dir,'config.json')
-    writeFileSync(config,JSON.stringify({name:'Bench',org:{main:'synthetic.org'},templates}))
-    const app=await serve(await library(config))
+    const app=await serve(await openLibrary(dir,{name:'Bench',org:{main:'synthetic.org'},templates}))
     t.after(()=>app.close())
     const page=await firefox(t,app)
     page.setDefaultTimeout(90000)

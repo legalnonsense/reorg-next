@@ -181,7 +181,7 @@ test('Firefox library management, conflicts and explicit discard',async t=>{
   await preview('0')
   await chord('Control','Shift','Enter')
   await saved()
-  const after=await library(join(dir,'workspace.json'))
+  const after=await library(dir)
   assert.equal(after.templates.at(-1).name,'Blank')
   assert.equal(after.templates[0].text,external)
   assert.match(readFileSync(join(dir,'0.json'),'utf8'),/title/)
@@ -367,12 +367,28 @@ test('Firefox search and replace, command save, invalid saves and independent sc
 
 test('Firefox can create the first entry in an empty library',async t=>{
   const {dir}=await jsonLibrary(t,1)
-  const path=join(dir,'workspace.json')
-  writeFileSync(path,JSON.stringify({name:'Empty',snapshots:['data.json'],templates:[]}))
-  const lib=await library(path)
-  const {page,chord,preview}=await open(t,lib)
-  await preview('0')
+  const lib=await library(dir,[],{snapshots:['data.json']})
+  const {page,chord,preview,click}=await open(t,lib)
+  await preview('Task 0')
   await chord('Control','Shift','Enter')
   await page.waitForFunction(()=>document.querySelector('.message')?.textContent.trim()==='Saved')
-  assert.equal((await library(path)).templates[0].name,'Untitled')
+  const saved=(await library(dir)).templates[0]
+  assert.equal(saved.name,'Untitled')
+  assert.equal(saved.format,'reorg')
+
+  await click('Manage')
+  const text='view "Imported" {\r\n  from all\n  format "Imported"\r\n}\n'
+  await page.$eval('dialog input[type=file]',(input,text)=>{
+    const files=new DataTransfer()
+    files.items.add(new File([text],'Imported.reorg'))
+    input.files=files.files
+    input.dispatchEvent(new Event('change',{bubbles:true}))
+  },text)
+  await preview('Imported')
+  assert.equal(lib.templates.length,1)
+  await chord('Control','Shift','Enter')
+  await page.waitForFunction(()=>document.querySelector('.message')?.textContent.trim()==='Saved')
+  const imported=(await library(dir)).templates.at(-1)
+  assert.equal(imported.name,'Imported')
+  assert.equal(imported.text,text)
 })

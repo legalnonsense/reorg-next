@@ -13,8 +13,10 @@ export type Drill = Partition & { path: Expr, as: string }
 export type Plan = {
   id: string
   section?: string
+  fixedGroup?: boolean
   keepEmpty?: boolean
   site: Site
+  replaceSources?: boolean
   sources: string[]
   steps: Step[]
   group?: Partition & { by: Expr }

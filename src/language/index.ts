@@ -66,7 +66,7 @@ export function completeHead(doc: Document, cursor: number): (Span & { names: st
     const afterChild = earlier.some(f => f.kind === "list" && f.items[0]?.kind === "symbol" &&
       ["branch","section"].includes(f.items[0].value))
     names = afterChild ? ["branch","section"] : [...arities.keys()].filter(k =>
-      k !== "from" && (k !== "append" || op !== "view"))
+      op !== "view" || (k !== "from" && k !== "append"))
   } else if (op === "measure") names = ["count","sum"]
   else if ((op === "count" || op === "sum") && parent.items[1] === form) names = ["objects"]
   else {
@@ -82,8 +82,9 @@ export type Compilation = {
   derive?:ReturnType<typeof prepareFields>
   template: Template<Native>
   resolver: Resolver
+  replacements: Set<string>
   selections: Map<string,number>
-  headings: Map<string,{section?:string,keepEmpty:boolean,hidden:boolean}>
+  headings: Map<string,{section?:string,fixedGroup?:boolean,keepEmpty:boolean,hidden:boolean}>
   bindings: Map<string,Shortcut[]>
   /** Generated node and step handles, independent of source offsets. */
   sites: ReadonlyMap<string, Span>
@@ -93,6 +94,7 @@ export type Compilation = {
 function lower(document: Document, options:Libraries): Compilation {
   const headings:Compilation["headings"]=new Map()
   const bindings:Compilation["bindings"]=new Map()
+  const replacements=new Set<string>()
   const selections=new Map<string,number>()
   const positions = new Map<string, Span>()
   const sites = new Map<string, Span>()
@@ -274,9 +276,9 @@ function lower(document: Document, options:Libraries): Compilation {
       else if (c.op === "measure") measures.push(c)
       else if (["compute","expand","where"].includes(c.op)) steps.push(c)
       else {
-        if (c.op === "from" || (depth === 1 && c.op === "append"))
-          fail(item,"SOURCE","Misplaced "+c.op,"Use one root from and append only on children.")
-        const key = ["scope","group","drill"].includes(c.op) ? "partition" : c.op
+        if (depth === 1 && (c.op === "from" || c.op === "append"))
+          fail(item,"SOURCE","Misplaced "+c.op,"Use one root from. Children may select with from or append.")
+        const key = ["scope","group","drill"].includes(c.op) ? "partition" : c.op==="from" ? "append" : c.op
         const prior = controls.get(key)
         if (prior) fail(item,"DUPLICATE","Conflicting "+c.op,"Keep just one "+key+" per node.",prior.form)
         controls.set(key,c)
@@ -294,7 +296,10 @@ function lower(document: Document, options:Libraries): Compilation {
     if (part) headings.set(id,{section:section?name(section.args[0]):undefined,keepEmpty:!!keep,hidden})
     const base: Omit<Node,"group"|"drill"> = {id}
     const append = controls.get("append")
-    if (append) base.append = sources(append,[...path,"append"])
+    if (append) {
+      base.append = sources(append,[...path,"append"])
+      if (append.op==="from") replacements.add(id)
+    }
     if (steps.length) base.steps = steps.map(({op,args,form},i) => {
       const loc = [...path,"steps",i]
       const step = handle(op === "expand" ? "$expand:"+name(args[0]) : "$"+op,form,loc)
@@ -321,7 +326,15 @@ function lower(document: Document, options:Libraries): Compilation {
     // Partition keys see incoming scopes. Drill keys additionally see their
     // current prefix. Measures and final rules see the new logical bucket.
     let out: Node
-    if (part?.op === "group") out = {...base,group:{by:expr(part.args[1],[...path,"group","by"],scope)}}
+    if (part?.op === "group") {
+      const by=expr(part.args[1],[...path,"group","by"],scope)
+      out={...base,group:{by}}
+      // The generated branch and its group key share the block's source span.
+      // Only globals and references to enclosing groups are independent of a row.
+      if (document.script && !section && form.from===part.form.from &&
+          by.slice(2).every(ref=>Array.isArray(ref) && ref[1]==="g"))
+        headings.get(id)!.fixedGroup=true
+    }
     else if (part?.op === "drill") {
       const input = expr(part.args[2],[...path,"drill","path"],scope)
       mark([...path,"drill","as"],part.args[1])
@@ -377,7 +390,7 @@ function lower(document: Document, options:Libraries): Compilation {
   const from=list(resolver.body[0])
   const template: Template<Native> = {version:1,id,from:sources(from,["from"]),
     root:node(root.form,resolver.body.slice(1),["root"],{names:new Map()},1)}
-  return { document, template, sites, locate, resolver, selections, bindings, headings }
+  return { document, template, sites, locate, resolver, selections, replacements, bindings, headings }
 }
 
 function diagnostic(program: Compilation, d: Diagnostic, path = d.path): Issue {
@@ -461,9 +474,11 @@ function prepare(program:Compilation, inputs:Fields, machine?:Machine) {
   }
   const doc=plan(own(program.template,{path:[]}),inputs,compile,machine?.b.options.maxDepth??64,select)
   function decorate(node:Plan) {
+    if (program.replacements.has(node.id)) node.replaceSources=true
     const heading=program.headings.get(node.id)
     if (heading) {
       node.section=heading.section
+      node.fixedGroup=heading.fixedGroup
       node.keepEmpty=heading.keepEmpty
     }
     node.children.forEach(decorate)

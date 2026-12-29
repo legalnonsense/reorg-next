@@ -21,7 +21,7 @@ export type Code = {
   type:Kind, style?:Style, args:Code[], value?:Value, name?:string, depth?:number, index?:number, path?:Path,
   keys?:string[], signature?:Signature, expected?:Kind, formal?:Slot
 }
-type Param = { name:string, nullable:boolean }
+type Param = { name:string, nullable:boolean, fileGroup?:number }
 type Definition = { slot:Slot, code?:Code, param?:Param, state?:boolean, hoist:boolean }
 export type Command = { name:string, label:string, at:At & {span:Sequence}, guard?:Code, writes:{name:string,state:boolean,code:Code}[] }
 export type Shortcut = { key:string, command:string, headingOnly:boolean, at:At }
@@ -248,6 +248,10 @@ export class Resolver {
         const type=nullable && spec.kind==="list" ? spec.items[1] : spec
         if (type.kind!=="symbol" || !params.has(type.value)) blame(at(source,spec),"TYPE","Invalid parameter type")
         def.param={name:type.value,nullable}
+        if(type.value==="Sources" && extra?.kind==="list" && direct(extra)==="source-files"){
+          const index=extra.items[1]
+          if(index?.kind==="literal" && typeof index.value==="number")def.param.fileGroup=index.value
+        }
         slot.type=params.get(type.value)!
         if (extra) {
           def.code=this.term(source,def.state?frame:defaults,extra,[])

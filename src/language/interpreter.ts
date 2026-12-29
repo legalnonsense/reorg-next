@@ -69,10 +69,15 @@ export class Machine {
         if (value instanceof Callable || value instanceof Visual || kind(value)!==slot.type) invalid()
         if (param.name==="Int" && !Number.isSafeInteger(value)) invalid()
         if (param.name==="Date" || param.name==="Time") civil(b,param.name.toLowerCase(),[value as Value])
+        // A supplied subset must never widen the selector, even when
+        // another authorized collection is loaded into the same machine.
+        const group=param.fileGroup===undefined?undefined:b.options.fileGroups?.[param.fileGroup]
+        if(param.fileGroup!==undefined && !Array.isArray(group))blame(slot.at,"SOURCE","Unavailable file selection")
+        const allowed=group && new Set(group)
         if (Array.isArray(value)) for (const item of value) {
           b.work()
           if (typeof item!=="string") invalid()
-          if (param.name==="Sources" && !this.info.has(item as string)) blame(slot.at,"SOURCE","Unavailable source in parameter")
+          if (param.name==="Sources" && (!this.info.has(item as string) || (allowed && !allowed.delete(item as string)))) blame(slot.at,"SOURCE","Unavailable source in parameter")
         }
       }
       if (param && value!==Missing) (isState?this.state:this.params)[slot.name]=this.item(value)
@@ -305,6 +310,12 @@ export class Machine {
       if (typeof value==="string") b.scan(value)
     }
     if (op==="source-info") return this.info.get(args[0] as string) ?? blame(loc,"SOURCE","Unavailable source descriptor")
+    if (op==="source-files") {
+      const aliases=b.options.fileGroups?.[args[0] as number]
+      if (!Array.isArray(aliases)) blame(loc,"SOURCE","File selectors require a workspace with authorized sources")
+      b.allocate(aliases.length)
+      return this.vector([...aliases])
+    }
     if (op==="sources") {
       const result:string[]=[]
       for (const [key,v] of this.info) {
@@ -312,6 +323,26 @@ export class Machine {
         if (!args.length || v.adapter===args[0]) { b.allocate(1); result.push(key) }
       }
       return this.vector(result)
+    }
+    if (op==="date-on" || op==="date-before" || op==="date-after" || op==="date-timed-on"){
+      const day=civil(b,"date",[args[1] as Value]) as string
+      const input=this.item(args[0])
+      // A range contributes its existing calendar slots. Never generate
+      // extra occurrences here or lose the identity of a returned stamp.
+      for(const event of Array.isArray(input)?input:[input]){
+        b.work()
+        const slots=typeof event==="string"?undefined:access(b,event,"slots")
+        for(const stamp of Array.isArray(slots)?slots:[event]){
+          b.work()
+          const date=typeof stamp==="string"?stamp:access(b,stamp,"day")
+          if(typeof date!=="string")continue
+          b.scan(date)
+          if(op==="date-timed-on"){
+            if(date===day && typeof stamp!=="string" && typeof access(b,stamp,"time")==="string")return stamp
+          }else if(op==="date-on"?date===day:op==="date-before"?date<day:date>day)return true
+        }
+      }
+      return op==="date-timed-on"?Missing:false
     }
     if(op==="js-axis"){
       // Null and Missing already propagated. Keep array positions and bind

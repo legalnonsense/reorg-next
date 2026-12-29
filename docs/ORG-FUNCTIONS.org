@@ -1,0 +1,87 @@
+#+title: Org functions for Reorg views
+
+Start with [[file:RECORD-FIELDS.org][dot fields]] in an Org workspace. For example, ~.active~, ~.activeRanges~, ~.agendaSlots~, ~.isOpen~ and ~.subtreeMinutes~ work without imports. Use library functions when you need to supply arguments, such as a day or a collection.
+
+Import the [[file:../libraries/org.reorg][Org library]] with ~use org as org~. In JavaScript-style views, use a dot for simple names and brackets for names containing a hyphen or question mark.
+
+#+begin_src js
+view "Active appointments" {
+  use org as org
+  from org
+  expand stamp = org["on-date"](.active, today())
+  group stamp.day {
+    sort groups ascending
+    sort stamp.time ?? "24:00"
+    format (stamp.time ?? "—") " " .title
+  }
+}
+#+end_src
+
+~record~ is the current heading. ~meta.source~ is its workspace alias. See the [[file:RECORD-FIELDS.org][record field reference]] for the contents of events, tokens and slots. A missing result means there was no matching value. An empty collection is an array with zero items.
+
+* Planning and timestamps
+
+| Call                                | Result                                                                                                                      |
+|-------------------------------------+-----------------------------------------------------------------------------------------------------------------------------|
+| ~org.planning(record, "scheduled")~ | First written token for the supplied role. Use "scheduled", "deadline" or "closed".                                         |
+| ~org.scheduled(record)~             | First SCHEDULED token.                                                                                                      |
+| ~org.deadline(record)~              | First DEADLINE token.                                                                                                       |
+| ~org.closed(record)~                | First CLOSED token.                                                                                                         |
+| ~org.active(record)~                | Active single tokens in file order, including inline time ranges. Excludes planning, clocks, diary expressions and pairs.   |
+| ~org.inactive(record)~              | Inactive singles under the same rules, including state history.                                                             |
+| ~org.ranges(record, true)~          | Two-token active range events with both endpoints. Pass false for inactive pairs. Excludes planning and clocks.             |
+| ~org.slots(events)~                 | All stored calendar slots from an array of events in input order.                                                           |
+| ~org["agenda-slots"](record)~       | Slots for scheduled, deadline, active and range events. Includes intervening days and preserves overlaps.                   |
+| ~org["agenda-points"](record)~      | Active singles in file order, then the first deadline and first scheduled token when present. Excludes ordinary date pairs. |
+
+Use ~org.slots(.activeRanges)~ for just the days of active date pairs. None of these functions generate future repeats.
+
+* Selecting dates
+
+For everyday tests use ~.deadline.before(today())~, ~.activeRanges.on(day)~ or ~day in .activeDays~. The dot method ~.agendaPoints.timedOn(day)~ does the same selection as ~org["timed-on"](.agendaPoints, day)~. See [[file:RECORD-FIELDS.org::#dates-and-clocks][dates and clocks]].
+
+~stamps~ is an array of tokens or slots, ~stamp~ is one item, and ~day~ is a date such as "2026-12-28". For example, ~let stamps = .agendaSlots~ and ~let day = today()~.
+
+| Call                           | Result                                                                                                    |
+|--------------------------------+-----------------------------------------------------------------------------------------------------------|
+| ~org["on-day?"](stamp, day)~   | Whether the item's day matches.                                                                           |
+| ~org["on-date"](stamps, day)~  | All matching items in input order.                                                                        |
+| ~org["first-on"](stamps, day)~ | First match in input order, timed or untimed.                                                             |
+| ~org["timed-on"](stamps, day)~ | First match with a time, including midnight.                                                              |
+| ~org.earliest(stamps)~         | Item with the earliest valid day. Ties follow input order, regardless of time.                            |
+| ~org.raw(token)~               | Original timestamp text without the outer brackets. Retains weekday, times and cookies. Requires a token. |
+
+* Tasks and tags
+
+| Call                             | Result                                                          |
+|----------------------------------+-----------------------------------------------------------------|
+| ~org["todo?"](record)~           | Whether any task keyword is present, including a completed one. |
+| ~org["open?"](record)~           | Whether the keyword represents an unfinished task.              |
+| ~org["done?"](record)~           | Whether the keyword represents a completed task.                |
+| ~org["archived?"](record)~       | Whether this heading or an ancestor is archived.                |
+| ~org.tags(record)~               | Effective tags including configured inheritance.                |
+| ~org["local-tags"](record)~      | Tags written directly on this heading.                          |
+| ~org["tagged?"](record, "work")~ | Whether the effective tags include "work".                      |
+
+* Properties and sources
+
+Property keys are uppercase. You can replace ~meta.source~ with a registered alias such as "studio".
+
+| Call                                      | Result                                                                                                          |
+|-------------------------------------------+-----------------------------------------------------------------------------------------------------------------|
+| ~org.property(record, "CLIENT")~          | Effective value including configured inheritance.                                                               |
+| ~org["local-property"](record, "CLIENT")~ | Locally declared value.                                                                                         |
+| ~org.category(record, meta.source)~       | Effective CATEGORY property, falling back to file category and then filename stem.                              |
+| ~org.source(meta.source)~                 | Public source descriptor with name, adapter and exposed properties. Also works with an alias for an empty file. |
+| ~org.filename(meta.source)~               | Public filename including extension.                                                                            |
+| ~org.stem(meta.source)~                   | Public filename without its last extension.                                                                     |
+| ~org["active-source?"](meta.source)~      | Whether the source uses the Org adapter and its file STATUS property is exactly "active".                       |
+
+* Clocks
+
+| Call                             | Result                                                                                                      |
+|----------------------------------+-------------------------------------------------------------------------------------------------------------|
+| ~org.clocks(record)~             | Clock events on this heading, including open clocks.                                                        |
+| ~org["clock-minutes"](event)~    | Duration of one clock in minutes, null for an unusable clock or missing for a non-clock event.              |
+| ~org["local-minutes"](record)~   | Sum of known clock minutes on this heading alone.                                                           |
+| ~org["subtree-minutes"](record)~ | Known minutes for this heading and all descendants. Requires the workspace field ~.descendantClockMinutes~. |

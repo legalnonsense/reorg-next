@@ -24,5 +24,5 @@ try {
       parentPort.postMessage({logs,errors})
     } catch(error) {failed(error)}
   })
-  parentPort.postMessage({ready:true})
+  parentPort.postMessage({ready:true,fileGroups:program.document.fileGroups})
 } catch(error) {failed(error)}

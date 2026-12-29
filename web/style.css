@@ -158,6 +158,9 @@ button:disabled { opacity:.55; cursor:default }
 .signature code { color:var(--key) }
 .signature b { color:var(--accent); margin-inline:6px }
 .manage fieldset { border:1px solid var(--rule); display:flex; flex-wrap:wrap; gap:10px; max-height:160px; overflow:auto }
+.manage .file-choices .line { width:100% }
+.manage .file-choices label { flex:1; overflow-wrap:anywhere }
+.manage .file-choices input { margin:0 }
 .manage input[type=checkbox] { width:auto; accent-color:var(--accent) }
 .probe pre,.module pre { white-space:pre-wrap; overflow-wrap:anywhere; font:13px/1.5 ui-monospace,monospace }
 .module pre { margin:0; padding:2px 10px }

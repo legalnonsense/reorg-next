@@ -1,10 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync,writeFileSync} from 'node:fs'
-import {join,resolve} from 'node:path'
+import {readFileSync} from 'node:fs'
 import {Coordinator} from '../../dist/workspace/coordinator.js'
-import {library} from '../../dist/workspace/config.js'
-import {directory,result} from './fixtures.mjs'
+import {demoLibrary,result} from './fixtures.mjs'
 import {indexDraft,at,add,checked,source,branch,step,clause,move,shift,one,remove,replace,wrap,op,body,inherited,
   protectedRegion,identifierText,swap} from '../../dist/workspace/builder.js'
 import {starter,choices,create,suggestions} from '../../dist/workspace/controls.js'
@@ -106,11 +104,7 @@ test('opaque functions and comments permit wrapping, while preserving their orig
 })
 
 test('all seven visual exports reopen and run against one pinned synthetic workspace',async t=>{
-  const manifest=JSON.parse(readFileSync('examples/builder/workspace.json','utf8'))
-  for(const entry of [...Object.values(manifest.org),...manifest.templates]) entry.file=resolve('examples/builder',entry.file)
-  const path=join(directory(t),'workspace.json')
-  writeFileSync(path,JSON.stringify(manifest))
-  const lib=await library(path),host=new Coordinator(lib)
+  const lib=await demoLibrary(t,'builder'),host=new Coordinator(lib)
   t.after(()=>host.close())
   await result(host,-1,1)
   const tables=[]

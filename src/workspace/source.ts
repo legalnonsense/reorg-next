@@ -1,6 +1,9 @@
 import { parentPort, workerData, type MessagePort } from "node:worker_threads"
 import { parseDocument, ProjectionError, type Snapshot } from "../index.js"
 import { snapshots as validate } from "../data.js"
+import {readReorg} from "../language/reader.js"
+import {selectFiles} from "./source-files.js"
+import {digest} from "../org/wire.js"
 import { basename } from "node:path"
 import { orgLibraryInputs, readOrg, OrgError, describe } from "../org/index.js"
 import { checked, Problem, readText, requireInput, type Inputs } from "./config.js"
@@ -8,7 +11,7 @@ import { checked, Problem, readText, requireInput, type Inputs } from "./config.
 import {verifyLayout,type Plan} from "../org/entries.js"
 import {provide,type Request} from "./entry-provider.js"
 
-const {inputs,plan}=workerData as {inputs:Inputs,plan?:Plan}
+const {inputs,plan,today}=workerData as {inputs:Inputs,plan?:Plan,today:string}
 const port = parentPort!
 const controller = new AbortController()
 // Describe observed paths without sending field values. An empty component
@@ -29,21 +32,34 @@ function fieldPaths(s:Snapshot, org:boolean) {
     }
   }
   if(org) {
-    const stamp={day:"date",time:"time",raw:"string",active:true}
+    const slot={day:"date",time:"time"}
+    const stamp={...slot,endTime:"time",raw:"string",active:true,cookies:[]}
+    const range={kind:"range",form:"pair",raw:"string",tokens:[stamp],slots:[slot]}
     visit({...describe.fields,descendantClockMinutes:0,clockedMinutes:0,category:"",clocks:[{minutes:0}],
+      active:[stamp],inactive:[stamp],activeRanges:[range],inactiveRanges:[range],agendaSlots:[slot],
+      hasTodo:false,isOpen:false,isDone:false,subtreeMinutes:0,activeDays:[""],hasTime:false,
+      hasDate:false,isScheduled:false,isOverdue:false,
       scheduled:stamp,deadline:stamp,closed:stamp,agendaPoints:[stamp],timestamps:[stamp],file:{name:"",stem:""}},[])
   }
   for(const item of s.records) visit(item.fields,[])
   return Array.from(paths,str=>JSON.parse(str) as string[])
 }
-async function load(inputs: Inputs) {
+async function load(inputs: Inputs,change?:Plan) {
+  const snapshotAliases=new Map<string,string[]>()
   const sources: Record<string, Snapshot> = Object.create(null)
   let remaining = 16 << 20
   for (const pin of inputs.snapshots) {
     const raw = await readText(pin,remaining)
     remaining -= Buffer.byteLength(raw)
-    const data = parseDocument(raw)
+    const parsed = parseDocument(raw)
+    // A plain JSON array supplies one record per object. Snapshot maps keep
+    // their explicit identities and aliases.
+    const data=Array.isArray(parsed)?{[basename(pin.path)+"-"+digest(pin.canonical).slice(0,12)]:{
+      adapter:"json",key:digest(pin.canonical),revision:digest(raw),
+      records:parsed.map((fields,id)=>({id,fields}))
+    }}:parsed
     requireInput(data && typeof data === "object" && !Array.isArray(data), "Expected an alias-to-snapshot object")
+    snapshotAliases.set(pin.canonical,Object.keys(data))
     for (const [alias,snap] of Object.entries(data)) {
       requireInput(!Object.hasOwn(sources,alias), "Duplicate source alias")
       sources[alias] = snap as Snapshot
@@ -56,11 +72,11 @@ async function load(inputs: Inputs) {
     return [alias,{file:await checked(file),settings,key}] as const
   }))
   const batch = entries.length ? await readOrg(Object.fromEntries(entries),
-    {signal:controller.signal,emacs:process.env.EMACS},plan?.changes) : undefined
-  if(plan && batch) verifyLayout(batch,plan.layout)
-  const native=batch && orgLibraryInputs(batch,Object.fromEntries(inputs.org.map(({alias,file})=>[alias,basename(file.path)])))
+    {signal:controller.signal,emacs:process.env.EMACS},change?.changes) : undefined
+  if(change && batch) verifyLayout(batch,change.layout)
+  const native=batch && orgLibraryInputs(batch,Object.fromEntries(inputs.org.map(({alias,file})=>[alias,basename(file.path)])),today)
   Object.assign(sources,batch?.snapshots)
-  requireInput(Object.keys(sources).length, "No snapshots supplied")
+  requireInput(Object.keys(sources).length || inputs.selection?.roots.length, "No snapshots supplied")
   const editable=new Set(inputs.org.filter(x=>x.editable).map(x=>x.alias))
   const info = Object.entries(sources).map(([alias,s])=>({alias,adapter:s.adapter,revision:s.revision,editable:editable.has(alias),
     ...(editable.has(alias) && {filename:basename(inputs.org.find(f=>f.alias===alias)!.file.path),
@@ -71,25 +87,72 @@ async function load(inputs: Inputs) {
   const durable = new Set<string>()
   for (const [,s] of Object.entries(batch?.snapshots ?? {}))
     for (const row of s.records) if (row.fields.orgId) durable.add(JSON.stringify([s.adapter,s.key,row.id]))
-  return {sources, durable, batch, info, native, editable}
+  return {sources, durable, batch, info, native, editable,snapshotAliases}
 }
 
-let retained: Awaited<ReturnType<typeof load>> | undefined
-port.on("message", (target: MessagePort | "cancel" | {reply:MessagePort,request:Request}) => {
+type Loaded=Awaited<ReturnType<typeof load>>
+function combine(base:Loaded,extra?:Loaded,fileGroups?:string[][]){
+  for(const alias of Object.keys(extra?.sources??{}))
+    requireInput(!Object.hasOwn(base.sources,alias),"Duplicate source alias "+alias)
+  const sources={...base.sources,...extra?.sources}
+  const native={
+    snapshots:{...base.native?.snapshots,...extra?.native?.snapshots},
+    descriptors:{...base.native?.descriptors,...extra?.native?.descriptors}
+  }
+  const durable=new Set([...base.durable,...extra?.durable??[]])
+  const warnings=[...base.batch?.warnings??[],...extra?.batch?.warnings??[]].map(d=>d.code+" · "+d.message)
+  return {payload:{sources,native,durable,editable:base.editable,fileGroups},
+    info:[...base.info,...(extra?.info??[]).map(s=>({...s,selectedByPath:true}))],warnings}
+}
+
+let retained:Loaded
+let current:ReturnType<typeof combine>
+let selection="[]"
+// Keep the configured batch (including edit authority) independent of
+// read-only files selected by a draft. Reload drops both caches.
+const cache=new Map<string,ReturnType<typeof combine>>()
+async function select(text:string){
+  const doc=text?readReorg(text):undefined
+  const groups=doc?.diagnostics.length?[]:doc?.fileGroups??[]
+  const key=JSON.stringify(groups)
+  if(key===selection)return {}
+  let next=cache.get(key)
+  if(!next){
+    if(!groups.length)next=combine(retained)
+    else {
+      const {extra,aliases}=await selectFiles(inputs,groups)
+      const added=extra.org.length || extra.snapshots.length?await load(extra):undefined
+      const files=new Map([...retained.snapshotAliases,...added?.snapshotAliases??[]])
+      next=combine(retained,added,aliases(files))
+    }
+  }
+  cache.delete(key)
+  cache.set(key,next)
+  if(cache.size>2)cache.delete(cache.keys().next().value!)
+  current=next
+  selection=key
+  return {changed:true,dynamic:groups.length>0,info:current.info,warnings:current.warnings}
+}
+function failure(error:unknown){
+  return {error:error instanceof OrgError || error instanceof ProjectionError ?
+    error.diagnostic.code+" · "+error.message : error instanceof Problem ? error.message : "Cannot load source files"}
+}
+port.on("message", (target: MessagePort | "cancel" | {select:string} | {reply:MessagePort,request:Request}) => {
   if (target === "cancel") controller.abort()
-  else if ("reply" in target) {
+  else if ("select" in target) {
+    void select(target.select).then(value=>port.postMessage(value),e=>port.postMessage(failure(e)))
+  } else if ("reply" in target) {
     const {reply,request}=target
-    void provide(retained?.batch,inputs,request).then(value=>reply.postMessage({value}),
+    void provide(retained.batch,inputs,request).then(value=>reply.postMessage({value}),
       e=>reply.postMessage({error:e instanceof OrgError || e instanceof Problem?e.message:"Cannot inspect Org file. Check permissions and reload."}))
       .finally(()=>reply.close())
-  } else if (retained) {
-    target.postMessage({editable:retained.editable,sources:retained.sources,native:retained.native,durable:retained.durable,start:performance.now()})
+  } else if (current) {
+    target.postMessage({...current.payload,start:performance.now()})
     target.close()
   }
 })
-load(inputs).then(result => {
+load(inputs,plan).then(result => {
   retained = result
-  port.postMessage({info:result.info, timings:result.batch?.timings,
-    warnings:result.batch?.warnings.map(d=>d.code+" · "+d.message) ?? []})
-}).catch(error => port.postMessage({error:error instanceof OrgError || error instanceof ProjectionError ?
-  error.diagnostic.code+" · "+error.message : error instanceof Problem ? error.message : "Cannot load source files"}))
+  current=combine(result)
+  port.postMessage({info:current.info,timings:result.batch?.timings,warnings:current.warnings})
+}).catch(error=>port.postMessage(failure(error)))

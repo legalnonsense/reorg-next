@@ -17,7 +17,7 @@
   import type { Action,Issue as NativeIssue } from "../src/language/index.js"
   import type { Fields } from "../src/model.js"
   import type { State, Operation, Mutation, Saved, Table, Interaction, InputSpec } from "../src/workspace/protocol.js"
-  import {draft,edit,snapshot,current,dirty,normalized,acknowledge,Debounce,type Draft,type Edit} from "../src/workspace/drafts.js"
+  import {draft,edit,snapshot,current,dirty as unsaved,normalized,acknowledge,Debounce,type Draft,type Edit} from "../src/workspace/drafts.js"
   import {locate,reference,syntaxIssues} from "../src/workspace/language.js"
   import type {OpenEntry,OrgResult} from "../src/org/entry-model.js"
   import type Entry from "./Entry.svelte"
@@ -76,15 +76,19 @@
     }
   }
   type Management="script"|"visual"|"native"|"create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
-  let aliases=$state<string[]>([])
+  let aliases=$state<string[]>([]),sourceExpression=$state("")
   let values=$state<Record<string,string>>({})
   let selected=$state(-1),resultJob=$state(""),probing=$state(false)
   let report=$state(""),sampleAlias=$state(""),sampleIndex=$state(1)
   let moduleId=$state(""),moduleLine=$state(1)
-  let starter:Draft|undefined
+  let templateFile=$state.raw<HTMLInputElement>()
   let drafts=$state<Draft[]>([]), editing=$state(false), paused=$state(false), split=$state(50)
   let maximized=$state<""|Panel>(""), editor=$state.raw<Editor>()
   let operation=$state<Management>("create"), name=$state(""), problem=$state(""), committing=$state(false)
+  let emacs=$state(false)
+  const completionKey=$derived(emacs?"Alt+/":"Ctrl+Space")
+  const searchKey=$derived(emacs?"Ctrl+S":"Ctrl+F")
+  try {emacs=localStorage.getItem("reorg.emacs")==="on"} catch { /* Storage is optional. */ }
   let EditorComponent=$state.raw<typeof Editor>()
   async function ensureEditor(){
     try { EditorComponent=(await import("./Editor.svelte")).default;return true }
@@ -288,6 +292,38 @@
     }},null,2)+"\n"
     return draft({id:crypto.randomUUID(),name,text,revision:""})
   }
+  let starterId=$state("")
+  function pristine(d:Draft){
+    return d.id===starterId && !d.revision && !d.version && d.name==="Untitled"
+  }
+  function dirty(d:Draft){return !pristine(d) && unsaved(d)}
+  function untitled(){
+    const view=fresh("Untitled",'view "Untitled" {\n  from all\n  format .title ?? String(meta.id)\n}\n',true)
+    starterId=view.id
+    return view
+  }
+  async function openTemplate(){
+    if(!templateFile)return
+    const file=templateFile.files?.[0]
+    if(!file)return
+    templateFile.value=""
+    dismiss()
+    if(!file.name.endsWith(".reorg") || file.size>1<<20){
+      error="Choose a .reorg template up to 1 MiB."
+      return
+    }
+    let text:string
+    try {text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer())}
+    catch {error="Could not read this template as UTF-8.";return}
+    if(!EditorComponent && !await ensureEditor())return
+    const base=file.name.slice(0,-6).trim().slice(0,110)||"Imported"
+    let name=base
+    for(let i=2;drafts.some(d=>d.name===name);i++)name=base+" "+i
+    editing=true
+    building=false
+    drafts.push(fresh(name,text,true))
+    choose(drafts.length-1)
+  }
   async function connect(e:SubmitEvent){
     e.preventDefault()
     if(pairing) return
@@ -299,10 +335,7 @@
       workspace=await client.state()
       if(!drafts.length){
         drafts=workspace.templates.map(draft)
-        if(!drafts.length){
-          drafts=[fresh("Untitled")]
-          if(!workspace.generation) starter=drafts[0]
-        }
+        if(!drafts.length)drafts=[untitled()]
       }
       if(workspace.generation) void load("view")
       else void load("reload")
@@ -369,9 +402,6 @@
         const next=await client.state()
         if(active!==pending || cancelling) return
         workspace=next
-        if(starter && starter===activeDraft && !starter.version && !starter.revision)
-          drafts[entry]=fresh(starter.name)
-        starter=undefined
         busy=undefined
         if(next.generation===generation){notice="Reload cancelled";return}
         return await load("view")
@@ -379,6 +409,7 @@
       if(!result){notice="Projection cancelled";return}
       if(!current(activeDraft,captured) || workspace.generation!==generation) return
       if(interaction && selected!==interaction.row) return
+      if(result.selection) workspace={...workspace,...result.selection}
       if(result.probe!==undefined){
         report=result.probe
         void show("probe")
@@ -514,7 +545,7 @@
     bookmarks.delete(d.id)
     lastGood.delete(d.id)
     drafts.splice(entry,1)
-    if(!drafts.length) drafts.push(fresh("Untitled"))
+    if(!drafts.length) drafts.push(untitled())
     choose(Math.min(entry,drafts.length-1))
     void tick().then(()=>sessions.delete(d.id))
   }
@@ -523,7 +554,8 @@
     operation=action
     templateStyle="blank"
     problem=""
-    aliases=workspace?.sources.map(s=>s.alias)??[]
+    sourceExpression=""
+    aliases=workspace?.sources.filter(s=>!s.selectedByPath).map(s=>s.alias)??[]
     name=action==="rename"?activeDraft.name:action==="script" || action==="create" || action==="native" || action==="visual"?"":activeDraft.name+" copy"
     void show("manage")
   }
@@ -546,7 +578,8 @@
       if(create) building=action==="visual"
       if(building) hidden=["editor"]
       const title=workspace?.sources.some(s=>aliases.includes(s.alias) && s.fields.some(p=>p.length===1 && p[0]==="title"))
-      const initial=action==="script"?"view "+JSON.stringify(next)+" {\n  from "+JSON.stringify(aliases)+"\n  format "+(title?".title":"meta.id")+"\n}\n":action==="visual"?starterSource(templateStyle,aliases,!!title,next):create?undefined:d.text
+      const selection=sourceExpression.trim() || JSON.stringify(aliases)
+      const initial=action==="script"?"view "+JSON.stringify(next)+" {\n  from "+selection+"\n  format "+(sourceExpression.trim()||title?".title":"meta.id")+"\n}\n":action==="visual"?starterSource(templateStyle,aliases,!!title,next):create?undefined:d.text
       drafts.push(fresh(next,initial,create?action!=="create":native))
       choose(drafts.length-1,action==="saveAs")
     } else if(!d.revision){
@@ -639,6 +672,22 @@
     values=Object.fromEntries(params.map(p=>[p.name,Object.hasOwn(supplied,p.name)?JSON.stringify(supplied[p.name]):""]))
     void show("params")
   }
+  function chosenFiles(p:InputSpec):string[]{
+    if(!values[p.name])return p.choices??[]
+    try {
+      const list=JSON.parse(values[p.name])
+      if(Array.isArray(list))return list.filter(a=>p.choices?.includes(a))
+    }catch { /* The input may have changed type during a template edit. */ }
+    return []
+  }
+  function selectFile(p:InputSpec,alias:string,move=0){
+    const list=[...chosenFiles(p)]
+    const i=list.indexOf(alias)
+    if(move)list.splice(i+move,0,...list.splice(i,1))
+    else if(i<0)list.push(alias)
+    else list.splice(i,1)
+    values[p.name]=JSON.stringify(list)
+  }
   function value(p:InputSpec){
     const v=info?.values[p.name]
     return v===undefined?"Missing":JSON.stringify(v)
@@ -666,7 +715,7 @@
   }
   async function dispatch(action:Command){
     if(exploring || daily || openedOrg || orgBusy) return
-    if(!EditorComponent && ["build","undo","redo","edit","editor","preview","complete","replace","problem","prior","focusEditor","definition","evaluate"].includes(action))
+    if(!EditorComponent && ["emacs","build","undo","redo","edit","editor","preview","complete","replace","problem","prior","focusEditor","definition","evaluate"].includes(action))
       if(!await ensureEditor()) return
     if(!workspace) return
     const n=drafts.length
@@ -723,6 +772,12 @@
         paused=!paused
         debounce.cancel()
         if(!paused) schedule()
+        break
+      case "emacs":
+        emacs=!emacs
+        try {localStorage.setItem("reorg.emacs",emacs?"on":"off")} catch { /* Keep this session's choice. */ }
+        if(!editing || (visual?!visible("editor"):maximized==="preview"))return dispatch("focusEditor")
+        void tick().then(()=>editor?.focus())
         break
       case "complete":case "replace":
         if(visual) showPanel("editor")
@@ -829,12 +884,31 @@
 <svelte:window onkeydown={globalKey}/>
 <svelte:head><title>{workspace ? activeDraft.name+" · Reorg" : "Reorg"}</title></svelte:head>
 
+{#snippet filePicker(p:InputSpec,chosen:string[])}
+  <fieldset class="file-choices">
+    <legend>{p.name} · {chosen.length} of {p.choices!.length} sources</legend>
+    <button type="button" onclick={()=>values[p.name]=""}>All in default order</button>
+    <button type="button" onclick={()=>values[p.name]="[]"}>None</button>
+    {#each [...chosen,...p.choices!.filter(a=>!chosen.includes(a))] as alias,i (alias)}
+      <div class="line">
+        <label><input type="checkbox" checked={i<chosen.length} onchange={()=>selectFile(p,alias)}/> {alias}</label>
+        {#if i<chosen.length}
+          <button type="button" disabled={!i} aria-label={"Move "+alias+" up"} onclick={()=>selectFile(p,alias,-1)}>↑</button>
+          <button type="button" disabled={i===chosen.length-1} aria-label={"Move "+alias+" down"} onclick={()=>selectFile(p,alias,1)}>↓</button>
+        {/if}
+      </div>
+    {/each}
+  </fieldset>
+{/snippet}
+{#snippet emacsToggle()}
+  <button aria-pressed={emacs} title="Toggle Emacs keys for templates (F8). See Reference for shortcuts." onclick={()=>dispatch("emacs")}>Emacs</button>
+{/snippet}
 {#snippet bar(p:Panel)}
   <div class="tools panel-title">
     <strong class={{stale:p==="preview" && !!stale}}>{p==="preview" && stale?"Stale preview":titles[p]}</strong>
     <span class="grow"></span>
     {#if p==="preview"}<button aria-pressed={!paused} onclick={()=>dispatch("pause")}>{paused?"Paused":"Live"}</button>{/if}
-    {#if p==="editor"}<button onclick={()=>dispatch("reference")}>Reference</button>{/if}
+    {#if p==="editor"}{@render emacsToggle()}<button onclick={()=>dispatch("reference")}>Reference</button>{/if}
     <button title={"Maximize or restore "+titles[p]} aria-label={"Maximize or restore "+titles[p]} onclick={()=>maximize(p)}>{maximized?"Restore":"⤢"}</button>
   </div>
 {/snippet}
@@ -944,6 +1018,12 @@
       <button onclick={closeFilter}>Clear <kbd>Esc</kbd></button>
     </div>
   {/if}
+  {#if !busy && !error && pristine(activeDraft) && !workspace.sources.length}
+    <div class="message">
+      <button onclick={()=>dispatch("library")}>Manage templates</button>
+      <span>Open a .reorg file or {editing?"edit":"press F2 to edit"} this view. Try <code>from org("*.org")</code> to read Org files in the launch folder.</span>
+    </div>
+  {/if}
   {#if activeDraft.saveError}
     <div class="message failure" role="alert">
       {activeDraft.saveError}
@@ -1021,13 +1101,14 @@
           <button onclick={()=>dispatch("library")}>Manage</button>
           {#if native}<button onclick={()=>dispatch("evaluate")} disabled={!interactive}>Evaluate</button>{/if}
           <span class="grow"></span>
-          <button onclick={()=>dispatch("replace")} title="Find and replace (Ctrl+F)" aria-label={native?"Search and replace Reorg":"Search and replace JSON"}><Icon name="find"/></button>
+          {@render emacsToggle()}
+          <button onclick={()=>dispatch("replace")} title={"Find and replace ("+searchKey+")"} aria-label={native?"Search and replace Reorg":"Search and replace JSON"}><Icon name="find"/></button>
           <button onclick={()=>dispatch("reference")}>Reference</button>
           <button onclick={()=>dispatch("editor")} title={commands.editor[1]} aria-label={commands.editor[1]}>{maximized?"Restore":"⤢"}</button>
         </div>
         {/if}
         {#key activeDraft.id+":"+activeDraft.reset}
-          <EditorComponent cursor={n=>{if(visual)builder?.sync(n)}} draft={activeDraft} language={workspace} {openModule} {sessions} {change} composed={schedule} bind:this={editor}/>
+          <EditorComponent {emacs} save={()=>dispatch("save")} cursor={n=>{if(visual)builder?.sync(n)}} draft={activeDraft} language={workspace} {openModule} {sessions} {change} composed={schedule} bind:this={editor}/>
         {/key}
       </section>
       {#if visual}
@@ -1079,7 +1160,7 @@
       <button onclick={()=>show("sources")}>Warnings</button>
     {/if}
     <span class="grow"></span>
-    <span class="hints">{#if visual && !script}<kbd>Insert</kbd> Add <kbd>Alt + arrows</kbd> Move <kbd>F3</kbd> Toggle builder{:else if editing}<kbd>Ctrl+Space</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
+    <span class="hints">{#if visual && !script}<kbd>Insert</kbd> Add <kbd>Alt + arrows</kbd> Move <kbd>F3</kbd> Toggle builder{:else if editing}<kbd>{completionKey}</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
   </footer>
 
   {#if exploring}
@@ -1104,9 +1185,13 @@
       <form class="manage choices" onsubmit={applyParameters}>
         <p>Use plain text for dates, times and strings. Enter lists as JSON arrays. Clear a field to use its default.</p>
         {#each params as p}
-          <label>{p.name} · {p.type}{p.nullable?" or null":""}
-            <input aria-label={p.name} placeholder={value(p)} bind:value={values[p.name]}/>
-          </label>
+          {#if p.choices}
+            {@render filePicker(p,chosenFiles(p))}
+          {:else}
+            <label>{p.name} · {p.type}{p.nullable?" or null":""}
+              <input aria-label={p.name} placeholder={value(p)} bind:value={values[p.name]}/>
+            </label>
+          {/if}
         {/each}
         {#if info?.config.state && Object.keys(info.config.state).length}
           <strong>Current state</strong>
@@ -1149,6 +1234,8 @@
           <button onclick={()=>manage(action)} disabled={activeDraft.writing || action==="revert" && !activeDraft.revision ||
             action==="saveAs" && busy==="reload"}>{commands[action][1]}</button>
         {/each}
+        <input hidden type="file" accept=".reorg" bind:this={templateFile} onchange={openTemplate}/>
+        <button disabled={activeDraft.writing || busy==="reload"} onclick={()=>templateFile?.click()}>Open .reorg file…</button>
         <button onclick={()=>{dismiss();dispatch("copy")}}>Copy draft</button>
       </div>
     {:else if menu==="manage"}
@@ -1170,8 +1257,12 @@
           {/if}
           {#if operation==="native" || operation==="visual" || operation==="script"}
             <fieldset><legend>Sources</legend>
-            {#each workspace.sources as s}
-              <label><input type="checkbox" bind:group={aliases} value={s.alias}/> {s.alias}</label>
+            {#if operation==="script"}
+              <label>From expression<input bind:value={sourceExpression} placeholder={'org("*.org")'} /></label>
+              <small>Enter a source expression or select registered aliases below.</small>
+            {/if}
+            {#each workspace.sources.filter(s=>!s.selectedByPath) as s}
+              <label><input type="checkbox" disabled={!!sourceExpression.trim()} bind:group={aliases} value={s.alias}/> {s.alias}</label>
             {/each}
             </fieldset>
           {/if}
@@ -1184,8 +1275,18 @@
     {:else if menu==="reference"}
       <input bind:this={input} aria-label="Search reference" placeholder="Search properties, functions and fields…" bind:value={query}/>
       <div class="choices" role="region" aria-label="Language reference">
+        {#if !query || "emacs shortcuts keyboard".includes(query.toLowerCase())}
+          <details>
+            <summary>Emacs keys for templates · {emacs?"On":"Off"}</summary>
+            <p>Toggle with F8 → Emacs. Hold Ctrl for C and Alt for M.</p>
+            <p><kbd>C-a/e</kbd> Line start/end · <kbd>C-b/f</kbd> Character · <kbd>C-p/n</kbd> Line · <kbd>M-b/f</kbd> Word · <kbd>M-&lt;/&gt;</kbd> Document · <kbd>M-v/C-v</kbd> Page up/down</p>
+            <p><kbd>C-Space</kbd> Mark · <kbd>C-g</kbd> Cancel · <kbd>C-x h</kbd> Select all · <kbd>C-k</kbd> Kill selection or rest of line · <kbd>M-w</kbd> Copy selection · <kbd>C-y</kbd> Yank within this template</p>
+            <p><kbd>C-d/h</kbd> Delete forward/backward · <kbd>M-d/Backspace</kbd> Kill word forward/backward · <kbd>C-o</kbd> Open line · <kbd>C-t</kbd> Transpose · <kbd>C-/</kbd> Undo</p>
+            <p><kbd>C-s</kbd> Search · <kbd>C-s/r</kbd> Next/previous match in search · <kbd>M-/</kbd> Complete · <kbd>C-x C-s</kbd> Save template. Use the browser’s Paste menu for the system clipboard.</p>
+          </details>
+        {/if}
         {#if script}
-          <p>Each view starts with a source. Type a dot to see fields, or press F7 on a record to see sample values. Use Ctrl+Space for completion.</p>
+          <p>Each view starts with a source. Type a dot to see fields, or press F7 on a record to see sample values. Use {completionKey} for completion.</p>
           <p>Use <code>.tags[0]</code> for the first tag, <code>.@tags</code> for every tag, and <code>.!outlinePath</code> to group by successive ancestors.</p>
           <dl>
             {#each scriptReference as example}
@@ -1193,7 +1294,7 @@
             {/each}
           </dl>
         {:else if native}
-          <p>Start with <code>(view tasks (from ["source"]) (format .title))</code>. Use Ctrl+Space for suggestions, F4 to visit a problem and Evaluate to inspect an expression at the cursor.</p>
+          <p>Start with <code>(view tasks (from ["source"]) (format .title))</code>. Use {completionKey} for suggestions, F4 to visit a problem and Evaluate to inspect an expression at the cursor.</p>
           <dl>
             {#each [...referenceNative().values()] as h}
               {#if (h.detail+" "+h.info).toLowerCase().includes(query.toLowerCase())}
@@ -1207,7 +1308,7 @@
         {:else}
         <p>Start with <code>version</code>, <code>id</code>, <code>from</code> and <code>root</code>.
           Steps run in order, then grouping or drilling, aggregation and independent children or sorted leaves.
-          Use Ctrl+Space inside JSON strings for suggestions. F4 visits problems.</p>
+          Use {completionKey} inside JSON strings for suggestions. F4 visits problems.</p>
         <p>For example, <code>["get","r","title"]</code> reads the original title.
           A step <code>{'{"id":"pick","expand":["get","r","tags"],"as":"tag"}'}</code>
           creates one row per tag. Try <code>["get","b","tag"]</code> in the leaf format or group key.
@@ -1236,7 +1337,7 @@
             {#if item.transition}
               <kbd>{!interactive?"Run preview":!item.transition.enabled?"Condition unmet":conflict(item.transition) || item.transition.key || "Action"}</kbd>
             {/if}
-            {#if item.action}{#if commands[item.action][0]}<kbd>{commands[item.action][0]}</kbd>{/if}
+            {#if item.action}{#if commands[item.action][0]}<kbd>{item.action==="complete"?completionKey:item.action==="replace"?searchKey:commands[item.action][0]}</kbd>{/if}
             {:else if menu==="picker" && item.index===entry}<Icon name="check"/>{/if}
           </button>
         {:else}<p>No matches</p>{/each}

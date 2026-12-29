@@ -1,19 +1,12 @@
 view "Day planner" {
-  state cursor: Date = today()
-  command previous "Previous day" key "p" { cursor = cursor.addDays(-1) }
-  command forward "Next day" key "n" { cursor = cursor.addDays(1) }
-  command reset "Today" key "0" { cursor = today() }
-  function label(r) {
-    const prefix = r.todo ?? "Note"
-    return prefix + "  " + r.title
-  }
-  from org
-  where !.archived && .todoType !== "done"
-  section dateLabel(cursor) {
+  navigate cursor by day
+  from org("studio.org")
+  where !.archived && !.isDone
+  group dateLabel(cursor) {
     keepEmpty
     let stamp = .agendaPoints.find(s => s.day === cursor)
     where stamp
     sort stamp.time ?? "24:00", .title
-    format [column(stamp.time ?? "—", {width: 6, color: "blue"}), label(record)]
+    format (stamp.time ?? "—"):6 blue, (.todo ?? "Note") "  " .title
   }
 }

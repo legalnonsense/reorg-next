@@ -10,16 +10,59 @@ export function word(name:string,at:number) {
   return name
 }
 
+export function skipTrivia(text:string,at:number){
+  const whitespace=/(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/y
+  whitespace.lastIndex=at
+  return at+whitespace.exec(text)![0].length
+}
+
 // A leading dot is an implicit receiver only when an atom is expected.
 // Acorn handles strings, comments, regexp literals, decimals and interpolation.
 interface DotParser extends Parser {
   pos:number; lastTokEnd:number; type:typeof tt.dot; start:number
+  context:unknown[]
+  value:unknown
+  next():void
   nextToken():void
   parseMaybeAssign():Expression
   startNode():{name:string}
   finishNode(node:unknown,type:string):Expression
 }
 class DotParser extends Parser {
+  formatPiece?:Options
+  // Preserve the precedence of JS "in" and consume "not" only at an
+  // operator boundary. Strings, property names and comments stay intact.
+  parseExprOp(left:Expression,...args:unknown[]):Expression {
+    if(this.type===tt.name && this.value==="not"){
+      const next=skipTrivia(this.input,this.pos)
+      if(this.input.startsWith("in",next) && !/[\w$]/.test(this.input[next+2]??"")){
+        this.next()
+        this.value="not in"
+      }
+    }
+    return (Parser.prototype as Parser & {parseExprOp(l:Expression,...a:unknown[]):Expression}).parseExprOp.call(this,left,...args)
+  }
+  private callable(base:Expression) {
+    if(base.type==="Identifier")return true
+    if(base.type!=="MemberExpression")return false
+    const {object,property}=base
+    if(object.type==="Identifier" && (object.name==="Math" || this.formatPiece?.imports?.has(object.name)))return true
+    if(base.computed || property.type!=="Identifier")return false
+    const name=property.name
+    return methods.has(name) || callbacks.has(name) || dateMethods.has(name) || ["match","test","join","reduce","isToday"].includes(name)
+  }
+  parseSubscript(base:Expression,...args:unknown[]):Expression {
+    // At the outer edge of a format piece, whitespace can start the next
+    // field or literal. Keep named calls and nested expressions intact.
+    if(this.formatPiece && this.start>this.lastTokEnd){
+      const receiver=base.type==="Identifier" && base.name.startsWith("__reRecord.")
+      if(this.type===tt.dot && this.context.length===1 && !receiver)return base
+      // Acorn has already pushed the opening delimiter onto its context stack.
+      if(this.context.length===2 && (this.type===tt.backQuote ||
+          this.type===tt.parenL && !this.callable(base)))return base
+    }
+    return (Parser.prototype as Parser & {parseSubscript(b:Expression,...a:unknown[]):Expression}).parseSubscript.call(this,base,...args)
+  }
   parseExprAtom(...args:unknown[]):Expression {
     if(this.type===tt.dot) {
       const n=this.startNode(),marker=this.input[this.pos]
@@ -30,16 +73,18 @@ class DotParser extends Parser {
     // Acorn's plugin interface does not expose internal parser methods in its declarations.
     return (Parser.prototype as Parser & {parseExprAtom(...a:unknown[]):Expression}).parseExprAtom.apply(this,args)
   }
-  static one(text:string,from=0) {
+  static one(text:string,from=0,formatPiece?:Options) {
     const parser=new DotParser({ecmaVersion:2022},text,from)
+    parser.formatPiece=formatPiece
     parser.nextToken()
     const ast=parser.parseMaybeAssign()
     return {ast,end:parser.lastTokEnd,next:parser.start}
   }
 }
-export function parseJS(text:string,from=0) {return DotParser.one(text,from)}
+export function parseJS(text:string,from=0,formatPiece?:Options) {return DotParser.one(text,from,formatPiece)}
 const q=(s:string)=>JSON.stringify(s)
 const call=(name:string,...args:string[])=>"("+[name,...args].join(" ")+")"
+const dateMethods=new Set(["on","before","after","timedOn"])
 const methods=new Map(Object.entries({
   toLowerCase:"lower",toUpperCase:"upper",trim:"trim",startsWith:"starts?",includes:"js-includes",
   slice:"js-slice",substring:"slice",toFixed:"js-fixed",split:"split",reverse:"reverse",
@@ -78,6 +123,7 @@ function regex(n:Expression) {
 type Options={
   imports?:Set<string>
   fields?:Set<string>, axis?:(name:string,at:number)=>string,
+  aggregate?:(name:string,args:Expression[],at:number)=>string
   style?:(pairs:string)=>string
 }
 export class JS {
@@ -149,7 +195,11 @@ export class JS {
       case "ConditionalExpression":return call("if",call("js-truth",e(n.test)),e(n.consequent),e(n.alternate))
       case "LogicalExpression":case "BinaryExpression":{
         if(n.left.type==="PrivateIdentifier")break
-        const a=e(n.left),b=e(n.right),op=n.operator
+        const a=e(n.left),b=e(n.right),op:string=n.operator
+        if(op==="in" || op==="not in"){
+          const member=call("in?",a,b)
+          return op==="in"?member:call("not",member)
+        }
         if(op==="&&" || op==="||"){
           const v="__reLeft"+this.nodes
           return call("let","["+v+" "+a+"]",call("if",call("js-truth",v),op==="&&"?b:v,op==="&&"?v:b))
@@ -213,6 +263,10 @@ export class JS {
           }
           if(method==="test" && args.length===1)return call(">",call("length",extract(args[0],receiver)),"0")
           const base=e(receiver)
+          if(dateMethods.has(method) && args.length===1){
+            const when=e(args[0])
+            return method==="timedOn"?call("date-timed-on",base,when):call("js-truth",call("date-"+method,base,when))
+          }
           if(method==="join" && args.length<=1)return call("join",args.length?e(args[0]):'","',base)
           if(method==="reduce" && args.length===2)return call("fold",...list(),base)
           if(method==="isToday" && !args.length)return call("=",base,"(today)")
@@ -222,6 +276,8 @@ export class JS {
         }
         if(callee.type==="Identifier"){
           const name=id(callee)
+          if((name==="count" || name==="sum") && this.opts.aggregate)
+            return this.opts.aggregate(name,args,n.start)
           if(name==="using" && args.length===2)return call("using",...list())
           if(name==="capture" && (args.length===2||args.length===3))return extract(args[0],args[1],args[2])
           if(name==="lookup" && args.length===2)return call("at",e(args[1]),e(args[0]))

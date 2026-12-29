@@ -1,25 +1,27 @@
+import {fieldsSample} from '../../examples/samples.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {directory,result,jsonLibrary} from './fixtures.mjs'
-import {library} from '../../dist/workspace/config.js'
+import {openLibrary} from '../../dist/workspace/config.js'
 import {Coordinator} from '../../dist/workspace/coordinator.js'
 import {serve} from '../../dist/workspace/server.js'
 import {firefox,ready} from './firefox.mjs'
 import {join} from 'node:path'
 import {copyFileSync,readFileSync,writeFileSync} from 'node:fs'
 import {nativeHints} from '../../dist/workspace/native-language.js'
-import {fieldPatch} from '../../dist/workspace/script-tools.js'
+import {readReorg,compileReorg} from "../../dist/language/index.js"
+import {fieldPatch,insertScriptClause} from '../../dist/workspace/script-tools.js'
 
 async function example(t){
   const dir=directory(t)
-  for(const file of ["workspace.json","studio.org","tasks.reorg","topics.reorg","day.reorg","outline.reorg"])
+  for(const file of ["studio.org","tasks.reorg","topics.reorg","day.reorg","outline.reorg"])
     copyFileSync(join("examples/fields",file),join(dir,file))
-  const path=join(dir,'workspace.json')
-  return {lib:await library(path),path,dir}
+  const reopen=()=>openLibrary(dir,fieldsSample())
+  return {lib:await reopen(),reopen,dir}
 }
 
 test('Fields • preview all sample views, exact occurrence and stale request handling',async t=>{
-  const {lib,dir,path}=await example(t)
+  const {lib,dir,reopen}=await example(t)
   const host=new Coordinator(lib)
   t.after(()=>host.close())
   await result(host,-1,1)
@@ -30,6 +32,11 @@ test('Fields • preview all sample views, exact occurrence and stale request ha
   const inspect=await host.fields({...base,mode:'inspect',index:1})
   assert.deepEqual([inspect.samples[0].rate,inspect.samples[0].clockedMinutes,inspect.samples[0].properties.CLIENT,
     inspect.samples[0].scheduled.time],[48,30,"North Gallery","10:30"])
+  assert.deepEqual(inspect.samples[0].agendaSlots.map(s=>s.day),['2026-12-25','2026-12-26'])
+  assert.equal(inspect.samples[0].isOpen,true)
+  const text='view Test { from org group .@agendaSlots.d'
+  const hints=nativeHints(text,text.length,host.state)
+  assert.ok(hints.options.some(h=>h.label==='.@agendaSlots.day'))
   const defs=[...lib.fieldDefinitions,{name:'hashtags',expr:'capture(.title, /#(\\w+)/g, 1)',type:'String[]'}]
   const preview=await host.fields({...base,mode:'preview',defs,index:1})
   assert.deepEqual(preview.samples[0].hashtags,['print','stock'])
@@ -40,8 +47,8 @@ test('Fields • preview all sample views, exact occurrence and stale request ha
   await host.fields({...base,mode:'save',defs})
   assert.equal(host.metrics.loads,1)
   await assert.rejects(host.fields({...base,mode:'save',defs:[]}),/expired/)
-  assert.deepEqual((await library(path)).fieldDefinitions,defs)
-  const saved=join(dir,'.reorg-workspace.json.templates','fields.json')
+  assert.deepEqual((await reopen()).fieldDefinitions,defs)
+  const saved=join(lib.store.dir,'fields.json')
   writeFileSync(saved,'[]')
   await assert.rejects(host.fields({...base,generation:host.state.generation,revision:host.state.fieldRevision,mode:'save',defs:[]}),/changed on disk/)
   assert.equal(readFileSync(saved,'utf8'),'[]')
@@ -70,7 +77,7 @@ test('Fields • JSON projection and completion use workspace definitions, origi
 })
 
 test('Firefox • explore, preview, save, group visually and undo a JavaScript view edit',async t=>{
-  const {lib,path}=await example(t)
+  const {lib,reopen}=await example(t)
   const app=await serve(lib)
   t.after(()=>app.close())
   const page=await firefox(t,app)
@@ -99,7 +106,7 @@ test('Firefox • explore, preview, save, group visually and undo a JavaScript v
   await screenshot('designer')
   await button('Save field')
   await page.waitForSelector('.fields',{hidden:true})
-  assert.equal((await library(path)).fieldDefinitions.at(-1).name,'hashtags')
+  assert.equal((await reopen()).fieldDefinitions.at(-1).name,'hashtags')
   await key('F7')
   await wait('.fields .field-sample')
   await page.type('[aria-label="Find a field"]','hashtags')
@@ -146,4 +153,61 @@ test('Firefox • explore, preview, save, group visually and undo a JavaScript v
   await key('Space')
   await page.keyboard.up('Control')
   await wait('.cm-tooltip-autocomplete')
+})
+
+test('visual group additions retain siblings, inherited formatting and comments',()=>{
+  let text='view Tasks {\n  from all\n  format .title\n  // first\n  group "Today" {}\n}'
+  function add(owner,kind,payload){
+    const edit=insertScriptClause(text,owner,kind,payload)
+    text=text.slice(0,edit.from)+edit.insert+text.slice(edit.to)
+    compileReorg(text)
+  }
+  const root=()=>readReorg(text).script
+  add(root(),'group','.category')
+  add(root().children.at(-1),'group','"Tasks"')
+  add(root().children.at(-1),'order','key')
+  add(root().children.at(-1),'group','')
+  add(root().children.at(-1).children.at(-1),'where','.isDone')
+  assert.equal(text,`view Tasks {
+  from all
+  format .title
+  // first
+  group "Today" {}
+  group .category {
+    order key
+    group "Tasks" {}
+    group {
+      where .isDone
+    }
+  }
+}`)
+})
+
+test('multiline format edits preserve adjacent clauses and offer formatting hints',()=>{
+  const body='.todo:10 center, // status\n    .title finished when .isDone'
+  const text='view Jobs { style finished = {strike: true} from all\n  format '+body+' // keep\n  group .todo {} }'
+  const clause=readReorg(text).script.children.find(c=>c.kind==='format')
+  assert.equal(text.slice(clause.value,clause.end),body)
+  const pos=text.indexOf('center')
+  const {options}=nativeHints(text,pos,{sources:[]})
+  for(const label of ['finished','center','ellipsis','blue','when'])assert.ok(options.some(o=>o.label===label),label)
+  const edited=text.slice(0,clause.value)+'.title " " .todo'+text.slice(clause.end)
+  assert.ok(edited.endsWith('format .title " " .todo // keep\n  group .todo {} }'))
+  compileReorg(edited)
+})
+
+test('visual edits give a bare group braces and preserve both sorts and trailing comments',()=>{
+  let text='view Example {\n  from org\n  group .todo // status\n}'
+  const root=()=>readReorg(text).script
+  const add=(owner,kind,body)=>{
+    const edit=insertScriptClause(text,owner,kind,body)
+    text=text.slice(0,edit.from)+edit.insert+text.slice(edit.to)
+    compileReorg(text)
+  }
+  add(root().children[1],'order','descending')
+  add(root().children[1],'sort','.title')
+  assert.ok(text.includes('group .todo {\n    sort groups descending\n    sort .title\n  } // status'))
+  const [groups,rows]=root().children[1].children
+  assert.equal(text.slice(groups.value,groups.end),'descending')
+  assert.equal(text.slice(rows.value,rows.end),'.title')
 })

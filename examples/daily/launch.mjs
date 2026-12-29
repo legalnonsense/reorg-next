@@ -2,9 +2,12 @@
 import {mkdtempSync,writeFileSync,readFileSync,copyFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
+import {dailySample} from '../samples.mjs'
+import {launch} from '../../dist/workspace/cli.js'
+import {openLibrary} from '../../dist/workspace/config.js'
 const source=file=>new URL(file,import.meta.url)
 const dir=mkdtempSync(join(tmpdir(),'reorg-day-'))
-const config=JSON.parse(readFileSync(source('workspace.json'),'utf8'))
+const config=dailySample()
 const today=new Intl.DateTimeFormat("sv-SE").format(new Date())
 const diff=Date.parse(today)-Date.parse(config.today)
 for(const {file} of Object.values(config.org)){
@@ -16,7 +19,7 @@ for(const {file} of Object.values(config.org)){
 }
 for(const {file} of config.templates)copyFileSync(source(file),join(dir,file))
 delete config.today
-process.argv[2]=join(dir,'workspace.json')
-writeFileSync(process.argv[2],JSON.stringify(config,null,2)+'\n')
-console.log("Temporary demo. Reopen with npm run workspace -- "+process.argv[2])
-await import('../../dist/workspace/launch.js')
+console.log("Temporary demo. Reopen with npm run workspace -- "+dir+
+  " --edit inbox=inbox.org --edit studio=studio.org --edit events=events.org --inherit AREA"+
+  " --capture task=inbox --capture event=events:EVENT --capture note=inbox")
+await launch(await openLibrary(dir,config))

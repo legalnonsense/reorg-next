@@ -142,3 +142,182 @@ test('JS view • budgets, no dynamic evaluation, prototype access or mutation',
   assert.throws(()=>run('function recurse(x){return recurse(x)} format recurse(1)'),e=>e.diagnostic.code==='LIMIT')
 })
 
+
+test('recursive groups share incoming rows and inherit presentation independently',()=>{
+  const tree=run(`
+    format .title
+    group "Today" {
+      where .todo === "TASK"
+      group "Long" { where .hours > 1.5 }
+      group "All" { sort .title }
+    }
+    group .todo as status {
+      order key
+      group "Items" { format status.key + ": " + .title }
+    }
+    group { where .todo === "DONE" }
+  `)
+  assert.deepEqual(lines(tree),[
+    ['Today',['Long','Print #art'],['All','Order #ink #art','Print #art']],
+    ['DONE',['Items','DONE: Review']],['TASK',['Items','TASK: Order #ink #art','TASK: Print #art']],
+    'Review'
+  ])
+  assert.equal(new Set(leaves(tree).map(r=>r.id)).size,7)
+})
+
+test('group block expansion stays local, binds once and preserves drill paths',()=>{
+  const tree=run(hashtags+`
+    group .@hashtags {
+      order key
+      measure n = count(rows)
+      heading key + " " + String(total.n)
+      group .todo { format .@hashtags }
+    }
+    group .!path { format .title }
+  `)
+  assert.deepEqual(lines(tree),[['art 2',['TASK','art','art']],['ink 1',['TASK','ink']],
+    ['N',['Desk','Order #ink #art'],['Lab','Print #art']],['S','Review']])
+  assert.deepEqual(leaves(tree).slice(0,3).map(r=>r.history.length),[1,1,1])
+})
+
+test('fixed groups retain calculated empty headings and scoped totals',()=>{
+  const tree=run(`
+    param day: Date = today()
+    group dateLabel(day) {
+      where false
+      keepEmpty
+      measure n = count(rows)
+      heading key + " / " + String(total.n)
+    }
+    group "Invisible" { where false }
+    group .todo { where false keepEmpty }
+  `,{today:'2025-01-06'})
+  assert.deepEqual(lines(tree),[['Monday, 6 January 2025 / 0']])
+  assert.deepEqual(result('group "Empty parent" { where false group "Fresh" { from ["s"] format .title } }'),
+    [['Empty parent',['Fresh','Order #ink #art','Print #art','Review']]])
+})
+
+test('recursive group clauses expose accurate source spans and preserve earlier syntax',()=>{
+  const src=view('group .todo as stateGroup { /* nested */ group "Titles" {format .title} } group {}')
+  const [outer,anonymous]=readReorg(src).script.children.slice(1)
+  assert.equal(src.slice(outer.value,outer.end),'.todo')
+  assert.equal(src.slice(outer.children[0].from,outer.children[0].to),'group "Titles" {format .title}')
+  assert.equal(src.slice(anonymous.value,anonymous.end),'')
+  assert.deepEqual(result('format .title group "T" { group .todo { order key } } group {where false}'),
+    result('format .title section "T" { branch { group .todo order key } } branch {where false}'))
+  assert.deepEqual(run('group .todo { group .hours }'),run('group .todo { group .hours {} }'))
+  assert.throws(()=>compileReorg(view('group .todo { group .hours format .title }')),/Conflicting group/)
+  assert.throws(()=>compileReorg(view('group .todo { where true from ["s"] }')),/Put from first/)
+  assert.throws(()=>compileReorg(view('group .todo { where true')),/Expected/)
+})
+
+test('format joins adjacent values literally and preserves nested JavaScript and expansions',()=>{
+  assert.deepEqual(result('format .todo " | " .title'),['TASK | Order #ink #art','TASK | Print #art','DONE | Review'])
+  assert.deepEqual(result('format .title "(" .properties.RATE ")" .missing'),['Order #ink #art(48)','Print #art(3)','Review()'])
+  assert.deepEqual(result('format .todo.toLowerCase () " " .title.slice (0, 3)'),['task Ord','task Pri','done Rev'])
+  assert.deepEqual(result('format .todo (.properties.RATE ?? "?")'),['TASK48','TASK3','DONE?'])
+  assert.deepEqual(result('format .@events.minutes " / " .title.slice(0, 5)'),['10 / Order','20 / Order'])
+  assert.deepEqual(result('format (.tags .join(", ") || "—") " " .todo'),['red, red TASK','— TASK','— DONE'])
+  assert.deepEqual(result('format .todo === "DONE" ? "✓" : "•" " " .title'),['• Order #ink #art','• Print #art','✓ Review'])
+})
+
+test('format shorthand preserves column layout, styles, and text when a condition is false',()=>{
+  const render=spec=>leaves(run('style finished = {strike: true}\nformat '+spec)).map(l=>[l.text,l.presentation])
+  const actual=render(`
+    .todo.toUpperCase():8 center warning when .todo === "TASK", // state
+    .title finished when .todo === "DONE",
+    .path[0] " " .properties.RATE:16 right ellipsis muted,
+    (.hours ?? 0).toFixed(2):6 clip bold blue`)
+  assert.deepEqual(actual,render(`[
+    column(.todo.toUpperCase(), {width: 8, align: "center", style: .todo === "TASK" ? warning : normal}),
+    column(.title, {style: .todo === "DONE" ? finished : normal}),
+    column(\`\${.path[0]} \${.properties.RATE}\`, {width: 16, align: "right", overflow: "ellipsis", style: muted}),
+    column((.hours ?? 0).toFixed(2), {width: 6, overflow: "clip", weight: "bold", color: "blue"})
+  ]`))
+  assert.equal(actual[2][0],'DONE Review S  1.00')
+  assert.deepEqual(leaves(run('format .title bold when .todo === "DONE"')).map(r=>r.presentation.style),[{},{},{weight:'bold'}])
+})
+
+test('headings accept columns and preserve inline action targets',()=>{
+  const group=spec=>run(`state count: Number = 0
+    command next "Next" key "n" { count = count + 1 }
+    group .todo { heading ${spec} order key format .title }`)[0].children[0]
+  const actions='span(emphasis, key) "  " action(next, "Next")'
+  assert.deepEqual(group(actions).presentation,group('line(span(emphasis, key), "  ", action(next, "Next"))').presentation)
+  const header=group(actions+', "Total " count:10 right')
+  assert.equal(header.label,'DONE  Next Total 0')
+  assert.equal(header.presentation.children[0].children[2].kind,'action')
+  assert.equal(header.presentation.children[1].align,'right')
+})
+
+test('format modifier errors identify malformed columns',()=>{
+  for(const [spec,message] of [
+    ['.title:0',/column width/],['.title:3.5',/column width/],['.title:3:4',/one width/],
+    ['.title right left',/one alignment/],['.title clip wrap',/one overflow/],
+    ['.title when .isDone',/after a style/],['.title:8 unknown',/format modifier/],
+    ['.title,',/after the comma/],['.title, group .todo {}',/after the comma/]
+  ])assert.throws(()=>compileReorg(view('format '+spec)),message,spec)
+})
+
+test('readable sort clauses preserve local group order, row order and comparator behavior',()=>{
+  assert.deepEqual(result('group .todo { sort groups ascending sort .hours descending }'),
+    [['DONE','Review'],['TASK','Print #art','Order #ink #art']])
+  assert.deepEqual(result('group .todo { sort groups descending sort .title }'),
+    result('group .todo { order key desc sort .title format .title }'))
+  assert.deepEqual(result('const states = ["DONE"] sort .todo by states, .hours descending'),
+    ['Review','Print #art','Order #ink #art'])
+  assert.deepEqual(result('group .todo { sort groups by ["DONE", "TASK"] }'),
+    [['DONE','Review'],['TASK','Order #ink #art','Print #art']])
+  const fn='function rev(a,b) {return a>b ? -1 : a<b ? 1 : 0} '
+  assert.deepEqual(result(fn+'group .todo { sort groups using rev sort .title using rev }'),
+    [['TASK','Print #art','Order #ink #art'],['DONE','Review']])
+  assert.deepEqual(result('group .todo { sort groups key.toLowerCase() descending }'),
+    result('group .todo { order key.toLowerCase() desc }'))
+})
+
+test('membership uses list values with normal precedence and leaves text and identifiers alone',()=>{
+  assert.deepEqual(result('const open = ["TASK"] where .todo in open && .hours not in [2]'),['Order #ink #art'])
+  assert.deepEqual(result('where .todo not /* skip */ in ["TASK"] || "red" in .tags'),
+    ['Order #ink #art','Review'])
+  assert.deepEqual(result('where .absent not in ["DONE"] && 0 in [false,0] format "not in"'),['not in','not in','not in'])
+  assert.deepEqual(result('where 0 in ["x"] || 1 in ["1"]'),[])
+  assert.deepEqual(result('field open = .todo in ["TASK"] where .open'),['Order #ink #art','Print #art'])
+  assert.throws(()=>run('where .todo in "TASK"'),/array|vector/i)
+})
+
+test('default labels and final groups work across mixed records and explicit overrides',()=>{
+  const input=freeze({s:snapshot([record(1,{title:'T',name:'N'}),record(2,{filename:'F'}),record(3,{name:'N'}),record(4,{})])})
+  assert.deepEqual(lines(projectReorg(input,view('')).tree),['T','F','N','4'])
+  assert.deepEqual(run('group .todo'),run('group .todo {}'))
+  assert.deepEqual(run('group .!path;'),run('group .!path {}'))
+  assert.deepEqual(result('format .title.toUpperCase() group .todo'),
+    [['TASK','ORDER #INK #ART','PRINT #ART'],['DONE','REVIEW']])
+})
+
+test('inline totals distinguish records and occurrences, with the same basis checks as named measures',()=>{
+  assert.deepEqual(result('group .@tags { heading key " " count() "/" count(rows) " " sum(.hours) "/" sum(rows, .hours) }'),
+    [['red 1/2 1.5/3','Order #ink #art','Order #ink #art']])
+  assert.deepEqual(result('group .todo { sort groups count(records) ascending heading key " " count() }'),
+    [['DONE 1','Review'],['TASK 2','Order #ink #art','Print #art']])
+  assert.deepEqual(result('expand event = .events group .todo { heading duration(sum(objects(event), event.minutes)) }'),
+    [['0h 30m','Order #ink #art','Order #ink #art']])
+  assert.throws(()=>run('expand event = .events group .todo { heading sum(event.minutes) }'),/Record sum depends/)
+})
+
+test('inputs infer constrained types and day navigation uses real commands and host dates',()=>{
+  const session=new ReorgSession(),opts={today:'2024-02-29',params:{date:'2024-03-01'}}
+  const template=view('param date = today() state cursor = date state visible = true param size = 3 param tags = ["red"] navigate cursor by day format cursor')
+  const first=session.open('days',template,data,opts)
+  assert.deepEqual({...first.state},{cursor:'2024-03-01',visible:true})
+  assert.equal(session.press('p').state.cursor,'2024-02-29')
+  assert.equal(session.press('n').state.cursor,'2024-03-01')
+  assert.equal(session.press('0').state.cursor,'2024-02-29')
+  session.open('custom',view('navigate cursor by day { previous "b" next "f" today "t" } format cursor'),data,{today:opts.today})
+  assert.equal(session.press('b').state.cursor,'2024-02-28')
+  assert.equal(session.press('f').state.cursor,'2024-02-29')
+  assert.equal(session.press('t').state.cursor,'2024-02-29')
+  assert.throws(()=>run('param date = today()', {today:opts.today,params:{date:'2024-02-30'}}),/Invalid civil/)
+  assert.throws(()=>run('param flag = false',{params:{flag:'false'}}),/Expected Bool/)
+  assert.throws(()=>run('state cursor = "2024-01-02" navigate cursor by day'),/requires a Date/)
+  assert.throws(()=>run('param value = null'),/explicit type/)
+})

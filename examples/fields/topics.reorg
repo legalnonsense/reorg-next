@@ -1,11 +1,12 @@
 view "By hashtag" {
-  from org
+  from org("studio.org")
   // One heading may appear under several topics.
   field topics: String[] = capture(.title, /#([\w-]+)/g, 1)
-  field fees: Number = .rate * .clockedMinutes / 60
-  where .todoType === "todo"
-  group .@topics
-  order key
-  sort .scheduled.day, .title
-  format [column(.todo, {width: 9, color: "blue"}), .title, column((.fees ?? 0).toFixed(2), {width: 9, align: "right"})]
+  field fees: Number = (.rate ?? Number(.properties.RATE)) * .clockedMinutes / 60
+  where .isOpen
+  group .@topics {
+    sort groups ascending
+    sort .scheduled.day, .title
+    format .todo:9 blue, .title, (.fees ?? 0).toFixed(2):9 right
+  }
 }

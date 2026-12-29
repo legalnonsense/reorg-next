@@ -4,7 +4,7 @@ import test from 'node:test'
 import {writeFileSync,readFileSync,linkSync,symlinkSync,renameSync,chmodSync,statSync,readdirSync,unlinkSync} from 'node:fs'
 import {join} from 'node:path'
 import {directory,result} from './fixtures.mjs'
-import {library} from '../../dist/workspace/config.js'
+import {openLibrary} from '../../dist/workspace/config.js'
 import {Coordinator} from '../../dist/workspace/coordinator.js'
 import {fields,renderFields,verifyFields} from '../../dist/workspace/entry-fields.js'
 import {writeOrg} from '../../dist/workspace/write-org.js'
@@ -25,10 +25,9 @@ async function fixture(t,a=prefix+task+other,b=target){
   put('tree.reorg','(view test (from ["a" "b" "ro"]) (format .title))')
   put('slots.reorg','(view slots (use org as o) (from ["a"]) (expand slot (o/agenda-slots record)) (group date slot.day) (format slot.day))')
   put('flat.json',JSON.stringify(template({format:r('title')},['a','b'])))
-  const manifest={name:'Test',org:{a:{file:'a.org',editable:true,settings:{inheritProperties:true}},
+  const options={name:'Test',org:{a:{file:'a.org',editable:true,settings:{inheritProperties:true}},
     b:{file:'b.org',editable:true},ro:'ro.org'},templates:['tree.reorg','slots.reorg','flat.json'].map(file=>({name:file,file}))}
-  put('workspace.json',JSON.stringify(manifest))
-  const lib=await library(path('workspace.json'))
+  const lib=await openLibrary(dir,options)
   const host=new Coordinator(lib)
   t.after(()=>host.close())
   let serial=1
@@ -48,7 +47,7 @@ async function fixture(t,a=prefix+task+other,b=target){
   }
   const history=(direction='undo')=>host.orgHistory(generation(),direction)
   const create=(alias='a')=>host.openEntry(generation(),alias)
-  return {host,path,put,read,view,lib,history,create,reload,generation,manifest}
+  return {host,path,put,read,view,lib,history,create,reload,generation,options}
 }
 function change({token,generation},op){return {token,generation,op}}
 function edit(e,text){return change(e,{kind:'update',text})}
@@ -228,11 +227,10 @@ test('duplicate destination IDs and revoked session prevent writes',async t=>{
   assert.equal(read('b.org'),target)
 })
 
-test('manifest authorization, path pinning and last-moment writer checks',async t=>{
-  const {path,put,read,lib,manifest}=await fixture(t)
+test('launch authorization, path pinning and last-moment writer checks',async t=>{
+  const {path,put,read,lib,options}=await fixture(t)
   function config(spec){
-    put('workspace.json',JSON.stringify({...manifest,org:{...manifest.org,new:spec}}))
-    return library(path('workspace.json'))
+    return openLibrary(path('.'),{...options,org:{...options.org,new:spec}})
   }
   await assert.rejects(config('a.org'),/one alias/)
   await assert.rejects(config({file:'ro.org',editable:'yes'}),/boolean/)

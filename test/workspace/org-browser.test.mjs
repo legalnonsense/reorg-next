@@ -1,21 +1,22 @@
+import {editingSample} from '../../examples/samples.mjs'
 import {readFileSync,writeFileSync,copyFileSync} from 'node:fs'
 import {join} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {firefox,ready} from './firefox.mjs'
 import {directory} from './fixtures.mjs'
-import {library} from '../../dist/workspace/config.js'
+import {openLibrary} from '../../dist/workspace/config.js'
 import {serve} from '../../dist/workspace/server.js'
 
 test('Firefox edits real entries, reprojects, undoes and recovers from external writes',async t=>{
   const dir=directory(t)
-  for(const f of ['studio.org','events.org','agenda.reorg','calendar.reorg','entries.reorg','workspace.json'])
+  for(const f of ['studio.org','events.org','agenda.reorg','calendar.reorg','entries.reorg'])
     copyFileSync(join('examples/editing',f),join(dir,f))
   const studio=join(dir,'studio.org'),events=join(dir,'events.org')
   const read=(f=studio)=>readFileSync(f,'utf8')
   const before=read().replace('ink :proof:press:\n','ink :proof:press:\r\n'),other=read(events)
   writeFileSync(studio,before)
-  const lib=await library(join(dir,'workspace.json'))
+  const lib=await openLibrary(dir,editingSample())
   const app=await serve(lib)
   t.after(()=>app.close())
   let page
@@ -194,12 +195,11 @@ test('Firefox edits real entries, reprojects, undoes and recovers from external 
 
 test('Firefox creates the first task in an empty file and edits it with the visual builder open',async t=>{
   const dir=directory(t)
-  const file=join(dir,'empty.org'),manifest=join(dir,'workspace.json')
+  const file=join(dir,'empty.org')
   writeFileSync(file,'')
   writeFileSync(join(dir,'all.reorg'),'(view all (from ["notes"]) (format .title))')
-  writeFileSync(manifest,JSON.stringify({name:'Empty',org:{notes:{file:'empty.org',editable:true}},
+  const app=await serve(await openLibrary(dir,{name:'Empty',org:{notes:{file:'empty.org',editable:true}},
     templates:[{name:'All',file:'all.reorg'}]}))
-  const app=await serve(await library(manifest))
   t.after(()=>app.close())
   const page=await firefox(t,app)
   await ready(page,'All')

@@ -28,7 +28,7 @@ export function restorationSites(program:Compilation) {
     // Ignore children and presentation. Changes to an anonymous selection
     // rule have no declared name to establish continuity.
     const local=form.items.filter(f=>f.kind==="list" && f.items[0]?.kind==="symbol" &&
-      ["append","where","expand","compute"].includes(f.items[0].value))
+      ["from","append","where","expand","compute"].includes(f.items[0].value))
     return stem+digest(local.map(canonical))
   }
   function walk(nodes:Node[],parent:string) {

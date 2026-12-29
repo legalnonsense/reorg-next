@@ -3,7 +3,7 @@ import type { Action, Issue, Library } from "../language/index.js"
 import type { Presentation } from "../presentation.js"
 
 export type Format = "json" | "reorg"
-export type InputSpec = {name:string, type:string, nullable:boolean, state:boolean}
+export type InputSpec = {choices?:string[],name:string, type:string, nullable:boolean, state:boolean}
 export type Configuration = {params?:Fields, state?:Fields, schema?:string, defaults?:Fields}
 export type Target = {base:string, row:number, key:string}
 export type Interaction = Target & ({command:string} | {cursor:number, end:number, sample?:{alias:string,index:number}})
@@ -17,7 +17,7 @@ export type Native = {
   config:Configuration, inputs:InputSpec[], values:Fields, menus:Action[][], root:number, issues:Issue[], rich:boolean
 }
 export type Table = { rows: Row[], occurrences: number, warnings: string[], diagnostics?:Diagnostic[], native?:Native, probe?:string }
-export type SourceInfo = { filename?:string,openKeywords?:string[],externalCompletion?:boolean,alias: string, adapter: string, editable?:boolean, revision: string, count: number, fields:string[][] }
+export type SourceInfo = { selectedByPath?:boolean, filename?:string,openKeywords?:string[],externalCompletion?:boolean,alias: string, adapter: string, editable?:boolean, revision: string, count: number, fields:string[][] }
 export type Saved = { id:string, name:string, text:string, revision:string, format?:Format }
 export type DraftInput = { id:string, text:string, version:number, format?:Format, config?:Configuration }
 export type Mutation = {
@@ -44,5 +44,5 @@ export type State = Language & {
 }
 export type Operation = "reload" | "view"
 export type Ticket = { job: string }
-export type Status = { generation: number, state: "pending" | "ready" | "cancelled" | "error", message?: string, diagnostic?:Diagnostic, issue?:Issue }
+export type Status = { selection?:Pick<State,"sources"|"warnings">,generation: number, state: "pending" | "ready" | "cancelled" | "error", message?: string, diagnostic?:Diagnostic, issue?:Issue }
 export type Session = { token: string, idleMs: number }
