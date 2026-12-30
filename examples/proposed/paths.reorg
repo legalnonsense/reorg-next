@@ -1,19 +1,16 @@
 view "paths" {
   from ["studio", "events"]
   where !missing(.todo)
-  group .properties.CATEGORY as category
-  sort groups key
-  format concat(.todo, "    ", .title)
-  group {
-    group meta.source as source
-    hide
-    sort groups key
-    group {
-      drill trail path = .outlinePath
-      group {
-        expand tag = .localTags
-        group tag as tags
-        sort groups key
+  group .properties.CATEGORY {
+    sort groups ascending
+    format .todo "    " .title
+    group meta.source {
+      hide
+      sort groups ascending
+      group .!outlinePath as path {
+        group .@localTags {
+          sort groups ascending
+        }
       }
     }
   }

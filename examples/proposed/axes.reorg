@@ -6,5 +6,5 @@ view "assignments" {
   measure assignments = count(rows)
   measure tasks = count(records)
   sort date, person, tag
-  format concat(date, "/", person, "/", tag)
+  format date "/" person "/" tag
 }

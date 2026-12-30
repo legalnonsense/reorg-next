@@ -41,14 +41,13 @@ view "membership" {
     rangeFirst: ranges[0].tokens[0],
     single: coalesce(deadline, activeFirst, planned)
   }
-  group {
+  group date as daily {
     where (!archiveFlag && ((.todo in dailyStates) || (done && o["on-day?"](closed, date))))
     let {
       candidates: joinLists(active, one(deadline), one(planned)),
       rangeDays: map((s) => s.day, o.slots(ranges)),
       timed: o["timed-on"](candidates, date)
     }
-    group date as daily
     group {
       scope "due"
       where (o["on-day?"](deadline, date) || o["on-day?"](scheduled, date))
@@ -69,13 +68,12 @@ view "membership" {
       sort ci(filename), ci(priority)
     }
   }
-  group {
-    group categoryName as category
+  group categoryName as category {
     sort groups ci(key)
     group {
       scope "tasks"
       where ((.todo in taskStates) && !archiveFlag)
-      sort ci(priority), rank(taskStates, .todo)
+      sort ci(priority), .todo by taskStates
     }
     group {
       scope "calendar"

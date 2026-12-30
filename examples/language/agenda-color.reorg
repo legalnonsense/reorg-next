@@ -6,12 +6,13 @@ view "color-agenda" {
     return span(((kind === "deadline") ? deadline : ((kind === "scheduled") ? planned : eventFace)), upper(kind))
   }
   from ["notes"]
-  expand event = .events
+  let event = .@events
   where include(event.kind)
   expand slot = event.slots
-  group slot.day as days
-  sort groups key
-  heading span(emphasis, dateLabel(key))
-  sort slot.time
-  format line(badge(event.kind), "  ", coalesce(slot.time, "All day"), "  ", .title)
+  group slot.day {
+    sort groups ascending
+    heading dateLabel(key) bold
+    sort slot.time
+    format line(badge(event.kind), "  ", slot.time ?? "All day", "  ", .title)
+  }
 }

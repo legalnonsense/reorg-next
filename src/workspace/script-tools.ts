@@ -45,7 +45,8 @@ export function insertScriptClause(text:string,owner:ScriptClause,kind:string,pa
   const first=kind==="from" || kind==="append"
   const next=first?children[0]:kind==="group"?undefined:children.find(c=>c.children)
   const indent=text.slice(text.lastIndexOf("\n",owner.from-1)+1,owner.from).match(/^\s*/)?.[0]??""
-  const keyword=kind==="order" && /^(ascending|descending)$/.test(payload)?"sort groups":kind
+  const keyword=kind==="order"?"sort groups":kind
+  if(kind==="order" && payload==="key")payload="ascending"
   const body=keyword+(payload?" "+payload:"")+(kind==="group"?" {}":"")
   if(owner.bare){
     const at=owner.to-Number(text[owner.to-1]===";")

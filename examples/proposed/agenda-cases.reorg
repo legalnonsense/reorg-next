@@ -83,6 +83,8 @@ view "agenda-cases" {
   }
   from filter(activeFileQ, files)
   let {
+    // The old agenda keeps this date only if a record qualifies for the day.
+    agendaDay: now,
     info: sourceInfo(meta.source),
     filename: info.name,
     stem: sansExtension(filename),
@@ -103,55 +105,53 @@ view "agenda-cases" {
     rangeFirst: ranges[0].tokens[0],
     single: coalesce(deadline, activeFirst, planned)
   }
-  group {
+  group agendaDay as daily {
     where (!.archived && ((.todo in dailyStates) || (done && onDayQ(closed, now))))
     let {
       candidates: joinLists(active, one(deadline), one(planned)),
       rangeDays: flatMap((e) => map((slot) => slot.day, e.slots), ranges),
       timed: find(timedNowQ, candidates)
     }
-    group now as daily
     keepEmpty
     heading span(dateTitle, formatDate(key, "%A, %b. %e, %Y"))
     bindHeading "B" backward
     bindHeading "F" forward
-    section "--DEADLINES--" as "due" {
+    group "--DEADLINES--" as due {
       where (onDayQ(deadline, now) || onDayQ(scheduled, now))
       format taskText(priority, short, .title)
     }
-    section "--SCHEDULE--" as "schedule" {
+    group "--SCHEDULE--" as schedule {
       where !missing(timed)
       sort agendaKey(candidates, rangeDays)
       format line(padRight(lower(formatTime(timed.time, "%-l:%M%p")), 23, "."), .title, " ", span(tag, padRight(nonemptyPart(stem), 18)))
     }
-    section "--TASKS TODAY--" as "tasks-today" {
+    group "--TASKS TODAY--" as "tasks-today" {
       where (!.archived && (some((t) => onDayQ(t, now), active) || (now in rangeDays) || (priority === "A")))
       sort ci(filename), ci(priority)
       format span((done ? finished : normal), taskText(priority, short, .title))
     }
-    section "--CARRIED OVER--" as "carry" {
+    group "--CARRIED OVER--" as carry {
       where (!missing(single) && (raw(single) < realToday) && !missing(.todo) && !.archived && !(.todo in carryExclusions))
       sort ci(filename), ci(priority)
       format taskText(priority, beforeComma(filename), .title)
     }
   }
-  group {
-    group categoryName as category
+  group categoryName as category {
     keepEmpty
     sort groups ci(key)
     format (() => {
         const stamp = coalesce(single, rangeFirst)
         return line(padRight(arrow(priority), 5), span(todoFace, padRight(coalesce(.todo, ""), 15)), (missing(stamp) ? .title : padRight(.title, 50, ".")), padRight(longDate(stamp), 35))
       })()
-    section "—TASKS—" as "tasks" {
+    group "—TASKS—" as tasks {
       where ((.todo in taskStates) && !.archived)
-      sort ci(priority), rank(taskStates, .todo)
+      sort ci(priority), .todo by taskStates
     }
-    section "—CALENDAR—" as "calendar" {
+    group "—CALENDAR—" as calendar {
       where ((.todo in calendarStates) && !.archived)
       sort ci(raw(single))
     }
-    section "—ARCHIVE—" as "archive" {
+    group "—ARCHIVE—" as archive {
       where (!hideArchives && (.archived || (.todo === "DONE") || (.todo === "CANCELLED")) && !missing(coalesce(closed, activeFirst, deadline, scheduled, inactiveFirst)))
       let {
         shown: coalesce(closed, activeFirst, deadline, inactiveFirst),

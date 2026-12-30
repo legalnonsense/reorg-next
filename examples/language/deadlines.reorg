@@ -4,8 +4,9 @@ view "deadlines" {
   style late = {tone: "danger", weight: "bold"}
   style future = {tone: "success"}
   from filter(o["active-source?"], sources("org"))
-  let due = o.deadline(record)
-  where (o["open?"](record) && !o["archived?"](record) && !missing(due))
+  let due = .deadline
+  where .isOpen && !.archived && due
   sort due.day, .title
-  format line(span(((due.day < date) ? late : ((due.day === date) ? warning : future)), ((due.day < date) ? "Overdue" : ((due.day === date) ? "Due today" : "Upcoming"))), " · ", due.day, " · ", .title)
+  let status = due.day < date ? "Overdue" : due.day === date ? "Due today" : "Upcoming"
+  format span(due.day < date ? late : due.day === date ? warning : future, status) " · " due.day " · " .title
 }

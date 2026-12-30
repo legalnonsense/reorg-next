@@ -7,16 +7,17 @@ view "daybook" {
   command following "Next day" { cursor = addDays(cursor, 1) }
   command reset "Return to start" { cursor = start }
   from files
-  section line(dateLabel(cursor), "  ", action(previous, "Earlier"), "  ", action(following, "Later")) as "daily" {
+  group dateLabel(cursor) as daily {
+    heading key "  " action(previous, "Earlier") "  " action(following, "Later")
     keepEmpty
     bind "p" previous
     bind "n" following
     bind "0" reset
-    expand event = .events
+    let event = .@events
     where tools["planned?"](event)
     expand slot = event.slots
-    where (date(slot.day) === cursor)
+    where date(slot.day) === cursor
     sort slot.time, .title
-    format line(tools.stamp(slot), "  ", .title)
+    format tools.stamp(slot) "  " .title
   }
 }

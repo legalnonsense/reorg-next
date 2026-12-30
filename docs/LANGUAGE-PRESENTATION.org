@@ -69,11 +69,11 @@ The [[file:../src/presentation.ts][portable model]] exposes these rules.
 :CUSTOM_ID: hierarchy
 :END:
 
-A fixed section, such as ~group "Inbox" { … }~, creates one heading each time the section runs. A field such as ~group .todo~ creates one heading for each distinct task state it finds. A missing key leaves the row out. Use ~where~ to restrict which rows reach the group.
+A fixed group such as ~group "Inbox" { … }~ creates one heading each time it runs. A field such as ~group .todo~ creates one heading for each distinct task state it finds. A missing key leaves the row out. Use ~where~ to restrict which rows reach the group.
 
 Empty headings normally disappear. Put ~keepEmpty~ inside a fixed heading to keep it visible, for example so you can move to the next day when there are no appointments today. A field-based group needs a value before Reorg can keep its heading.
 
-The engine gives a section its declared name as a key and runs child ~append~ rules even on empty input. Headings can read their completed summary and ancestor groups. A retained heading counts as visible to its parent even with zero tasks. When walking the logical tree programmatically, check ~show~ because it also contains hidden and pruned groups.
+The value after ~group~ supplies its key. Use ~heading~ to change the displayed label while keeping that key. Child ~append~ rules run even on empty input to a fixed group. Headings can read their completed summary and ancestor groups. A retained heading counts as visible to its parent even with zero tasks. When walking the logical tree programmatically, check ~show~ because it also contains hidden and pruned groups.
 
 ~hide~ promotes descendants without changing the logical route. A hidden heading cannot have heading-only shortcuts, actions or retention. A normal binding on that level still follows its route. Inherited leaf formatting can be replaced in individual children. Section and group headings have independent formats. The [[file:../examples/language/calendar-styled.reorg][calendar]] highlights busy days by occurrence count. The [[file:../examples/language/time-report.reorg][time report]] shows 1h 30m across two clocks even though each clock appears under two tags.
 

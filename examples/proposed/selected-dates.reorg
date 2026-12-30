@@ -8,10 +8,8 @@ view "selected-dates" {
   }
   where !missing(earliest)
   format tools.stamp(earliest)
-  section "Earliest stored day per record" as "first-date" {
-
-  }
-  section "Every stored agenda slot" as "all-dates" {
+  group "Earliest stored day per record" {}
+  group "Every stored agenda slot" {
     expand selected = slots
     sort selected.day, selected.time
     format tools.stamp(selected)

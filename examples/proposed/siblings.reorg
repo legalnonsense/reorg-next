@@ -2,14 +2,13 @@ view "priorities" {
   from ["queue"]
   sort .rank
   format .title
-  group {
-    group .state as states
-    sort groups rank(["Wait", "New"], key)
+  group .state {
+    sort groups by ["Wait", "New"]
     sort .title
   }
-  section "Hot" as "hot" {
+  group "Hot" {
     where .hot
     sort .title descending
-    format upper(.title)
+    format .title.toUpperCase()
   }
 }

@@ -3,12 +3,25 @@ import {readPlan} from '../../dist/language/reader.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, globSync } from 'node:fs'
-import { readReorg, printReorg, compileReorg } from '../../dist/language/index.js'
+import {lines, record, snapshot} from '../helpers.mjs'
+import { readReorg, printReorg, compileReorg, projectReorg } from '../../dist/language/index.js'
 
 const libraries={
   org:{revision:'1',text:readFileSync('libraries/org.reorg','utf8')},
   'studio-tools':{revision:'1',text:readFileSync('examples/proposed/studio-tools.reorg','utf8')}
 }
+// Older files still open, but all shipped and converted examples teach
+// the same group syntax. A final short group also has a children array.
+function checkGroups(doc){
+  function visit(node){
+    assert.ok(!['section','branch'].includes(node.kind),doc.text.slice(node.from,node.end))
+    if(node.kind==='group')assert.ok(node.children,doc.text.slice(node.from,node.end))
+    if(node.kind==='order')assert.match(doc.text.slice(node.from,node.end),/^sort\s+groups\b/)
+    node.children?.forEach(visit)
+  }
+  visit(doc.script)
+}
+
 const examples=globSync('{examples,libraries}/**/*.reorg').filter(path=>!path.includes('/.#'))
 for (const file of examples) test('lossless reader / '+file, () => {
   const bytes=readFileSync(file)
@@ -18,6 +31,7 @@ for (const file of examples) test('lossless reader / '+file, () => {
   assert.equal(doc.forms.length, 1)
   const library=file.startsWith('libraries/') || file.endsWith('/studio-tools.reorg')
   assert.equal(doc.script.kind,library?'library':'view')
+  checkGroups(doc)
   if(!library)compileReorg(doc,{libraries})
 })
 
@@ -28,6 +42,23 @@ test('offline migration preserves exported names and supports imported functions
   assert.ok(resolver.descriptions.some(f=>f.name==='get-title' && f.exported && f.documentation==='Label'))
   assert.throws(()=>convertTemplate('(view one (from [])) (view two (from []))'),/Extra top-level form/)
   assert.throws(()=>convertTemplate('(view one (from []) (defbranch x))'),/Unsupported clause/)
+})
+
+test('offline migration nests groups, keeps heading keys and sorts siblings independently',()=>{
+  const data={s:snapshot([record(1,{role:'a',title:'A'}),record(2,{role:'b',title:'B'})])}
+  const run=text=>{
+    const doc=readReorg(convertTemplate(text))
+    checkGroups(doc)
+    return lines(projectReorg(data,compileReorg(doc)).tree)
+  }
+  assert.deepEqual(run('(view q (from ["s"]) (where .title) (group role .role) (order key) (format .title))'),
+    [['a','A'],['b','B']])
+  assert.deepEqual(run('(view q (from ["s"]) (section one "Roles" (group role .role) (order key) (format .title)))'),
+    [['Roles',['a','A'],['b','B']]])
+  assert.deepEqual(run('(view v (from ["s"]) (section today (concat "Day " key) (keep-empty) '+
+    '(branch (group role .role) (order (desc key)) (format .title))) '+
+    '(section missing-tasks "Empty" (where false) (keep-empty)) (branch (where .title) (format .title)))'),
+    [['Day today',['b','B'],['a','A']],['Empty'],'A','B'])
 })
 
 test('scripts preserve BOM, comments, CRLF and Unicode offsets',()=>{

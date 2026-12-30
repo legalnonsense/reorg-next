@@ -119,18 +119,19 @@ test('remaining static examples, selected origins, styled calendar and distinct 
   assert.deepEqual(lines(run('siblings')),[['Wait','zz'],['New','bb','cc','aa'],['Hot','ZZ','DD','AA']])
   assert.deepEqual(lines(run('multiple-views')),[['People and tags','Ada/a','Ada/m','Ada/z','Bo/a','Bo/m','Bo/z'],
     ['Dates','2025-01-04  Review','2025-01-05  Review']])
-  const summary=run('calendar-summary',notes)[0].children[0]
+  const [summaryYear]=run('calendar-summary',notes)[0].children
+  const [summary]=summaryYear.children
   assert.equal(summary.children.length,7)
   assert.equal(summary.children[2].label,'4 · 2 visits / 1 records')
   const dates=run('selected-dates',notes)
   assert.equal(leaves(dates).length,9)
   assert.equal(leaves(dates)[0].text,'2025-01-01 —')
   assert.deepEqual(leaves(dates).at(-2).history[0].origin.spans,[[170,186],[188,204]])
-  const [year]=projectReorg(notes,example('calendar-styled')).tree, month=year.children[0]
+  const [year]=projectReorg(notes,example('calendar-styled')).tree[0].children, month=year.children[0]
   assert.deepEqual([year.label,year.presentation.style.scale,month.label,month.presentation.style.tone],['2025',1.5,'January','accent'])
   assert.deepEqual(month.children[2].presentation.style,{background:'warning',weight:'bold'})
   assert.deepEqual(month.children[2].children.map(r=>r.text),['09:00  Inspect','17:00  Inspect'])
-  const [report]=projectReorg(notes,example('time-report')).tree
+  const [report]=projectReorg(notes,example('time-report')).tree[0].children
   assert.equal(report.label,'Clock total · 1h 30m')
   assert.equal(report.presentation.children[2].style.tone,'danger')
   assert.deepEqual(report.children.map(r=>r.label),['work · 1h 30m','review · 1h 30m'])

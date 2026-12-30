@@ -1,10 +1,11 @@
 view "status" {
   from ["studio", "events"]
   where !missing(.todo)
-  group .todo as status
-  measure n = count(rows)
-  sort groups key
-  heading concat(key, "   ·   ", text(total.n))
-  sort .title
-  format concat(.title, "    ·    ", .properties.CATEGORY)
+  group .todo {
+    measure n = count(rows)
+    sort groups ascending
+    heading key "   ·   " total.n
+    sort .title
+    format .title "    ·    " .properties.CATEGORY
+  }
 }

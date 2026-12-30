@@ -82,7 +82,7 @@ view "Day" {
   command next "Next day" { day = addDays(day, 1) }
   command back "Previous day" when day > start { day = addDays(day, -1) }
   from org("*.org")
-  section dateLabel(day) as "daily" {
+  group dateLabel(day) {
     keepEmpty
     bind "n" next
     bindHeading "p" back
@@ -94,7 +94,7 @@ view "Day" {
 }
 #+end_src
 
-A *parameter* is a starting value you can set in *Parameters*. *State* is something the view remembers as you use it. Here ~start~ is the first date and ~day~ is the date you’re looking at. A command can update either. If a command changes several values at once, each calculation uses the old values. A failed preview leaves the current view intact. Here *n* works throughout the section. *p* applies to the heading and becomes available after you move forward. For standard date navigation, use ~navigate day by day~. See [[file:FIELDS.org::#date-controls][how to add clickable controls]].
+A *parameter* is a starting value you can set in *Parameters*. *State* is something the view remembers as you use it. Here ~start~ is the first date and ~day~ is the date you’re looking at. A command can update either. If a command changes several values at once, each calculation uses the old values. A failed preview leaves the current view intact. Here *n* works throughout the group. *p* applies to the heading and becomes available after you move forward. For standard date navigation, use ~navigate day by day~. See [[file:FIELDS.org::#date-controls][how to add clickable controls]].
 
 * Convert an older file
 :PROPERTIES:
@@ -109,5 +109,7 @@ node convert-template.mjs old.reorg new.reorg
 #+end_src
 
 The [[file:../convert-template.mjs][converter]] reads one view or library and refuses to overwrite an existing file. It checks syntax without loading sources or running the view. Convert custom libraries separately. Inspect the result before replacing any [[file:NATIVE-WORKSPACE.org::#where-templates-live][saved copies]].
+
+The converter writes nested ~group~ blocks. It preserves an old section’s key and uses ~heading~ for the visible label. In a new template you can usually write just ~group "Inbox" { … }~. A name after ~as~ identifies a group independently of its label. Older names with hyphens can be quoted, as in ~group "Tasks today" as "tasks-today" { … }~.
 
 The new copy loses comments and layout. Names such as ~hide-archives~ become ~hideArchives~, so adjust saved parameter names as needed. Check custom helpers, grouping, shortcuts and output against the original. Unsupported constructs such as generated branches require a manual rewrite. See the [[file:../examples/proposed/generated.reorg][grouped queues example]].

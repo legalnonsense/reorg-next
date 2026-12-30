@@ -6,16 +6,17 @@ view "interval" {
   command extend "Add a day" { end = addDays(end, 1) }
   command shrink "Remove a day" when (end > begin) { end = addDays(end, -1) }
   from ["notes"]
-  section line(span(emphasis, begin, " – ", end), "  ", action(advance, "Later")) as "range" {
+  group "Range" as range {
+    heading span(emphasis, begin, " – ", end) "  " action(advance, "Later")
     keepEmpty
     bind "n" advance
     bind "+" extend
     bind "-" shrink
-    expand event = .events
+    let event = .@events
     where include(event.kind)
     expand slot = event.slots
-    where ((slot.day >= begin) && (slot.day <= end))
+    where slot.day >= begin && slot.day <= end
     sort slot.day, slot.time
-    format line(slot.day, "  ", span(muted, coalesce(slot.time, "All day")), "  ", .title)
+    format slot.day "  " span(muted, slot.time ?? "All day") "  " .title
   }
 }

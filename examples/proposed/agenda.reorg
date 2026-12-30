@@ -3,9 +3,10 @@ view "agenda" {
   expand event = .events
   where include(event.kind)
   expand slot = event.slots
-  group slot.day as date
-  sort groups key
-  heading dateLabel(key)
-  sort slot.time, .title
-  format concat((missing(slot.time) ? "  —  " : slot.time), "    ", .title, "    ·    ", .properties.CATEGORY)
+  group slot.day {
+    sort groups ascending
+    heading dateLabel(key)
+    sort slot.time, .title
+    format (slot.time ?? "  —  ") "    " .title "    ·    " .properties.CATEGORY
+  }
 }

@@ -226,7 +226,7 @@ Use ~key~ for the current group value. For example, ~group .category as project 
 
 In *F3*, select the view or parent group, then *＋ Group*. Choose a field, *Fixed heading* or *No heading*. Select the parent again to add a sibling. The custom expression box accepts calculated keys.
 
-A final child with no rules can omit its empty braces. For example, ~group .category { group .todo }~ groups by category and then by task state. Give sibling groups explicit braces to show their boundaries. Earlier flat templates with clauses after a bare group, ~section~ and ~branch~ remain supported.
+A final child with no rules can omit its empty braces. For example, ~group .category { group .todo }~ groups by category and then by task state. Give sibling groups explicit braces to show their boundaries. Use ~group~ for all three cases. Older templates that use ~section~, ~branch~ or rules after a bare group still open. For example, write ~group "Inbox" { … }~ for a fixed heading and ~group { … }~ for results without a heading.
 
 * Sorting groups and records
 :PROPERTIES:

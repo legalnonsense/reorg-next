@@ -1,17 +1,17 @@
 view "clocks" {
   from ["notes"]
   expand event = .events
-  where (event.kind === "clock")
+  where event.kind === "clock"
   expand tag = .tags
-  group "Time" as report
-  measure displayed = sum(rows, event.minutes)
-  measure elapsed = sum(objects(event), event.minutes)
-  measure clocks = count(objects(event))
-  heading concat(key, " · ", duration(total.elapsed), " across ", text(total.clocks), " clocks · ", duration(total.displayed), " including tag copies")
-  format concat("Clock ", event.id, " · ", text(event.minutes), " min")
-  group {
-    group tag as perTag
+  group "Time" {
+    measure displayed = sum(rows, event.minutes)
     measure elapsed = sum(objects(event), event.minutes)
-    heading concat(key, " · ", duration(total.elapsed))
+    measure clocks = count(objects(event))
+    heading key " · " duration(total.elapsed) " across " total.clocks " clocks · " duration(total.displayed) " including tag copies"
+    format "Clock " event.id " · " event.minutes " min"
+    group tag {
+      measure elapsed = sum(objects(event), event.minutes)
+      heading key " · " duration(total.elapsed)
+    }
   }
 }

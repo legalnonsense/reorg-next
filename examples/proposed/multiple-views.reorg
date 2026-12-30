@@ -1,14 +1,11 @@
 view "work" {
   from ["work"]
-  section "People and tags" as "matrix" {
-    expand person = .people
-    expand tag = .tags
-    sort person, tag
-    format concat(person, "/", tag)
+  group "People and tags" {
+    sort .@people, .@tags
+    format .@people "/" .@tags
   }
-  section "Dates" as "schedule" {
-    expand date = .dates
-    sort date
-    format concat(date, "  ", .title)
+  group "Dates" {
+    sort .@dates
+    format .@dates "  " .title
   }
 }

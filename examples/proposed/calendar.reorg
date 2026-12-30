@@ -4,18 +4,15 @@ view "calendar" {
   where include(event.kind)
   expand slot = event.slots
   sort slot.time, .title
-  format concat((missing(slot.time) ? "  —  " : slot.time), "    ", .title, "    ·    ", .properties.CATEGORY)
-  group {
-    group year(slot.day) as years
-    sort groups key
-    group {
-      group month(slot.day) as months
-      sort groups key
+  format (slot.time ?? "  —  ") "    " .title "    ·    " .properties.CATEGORY
+  group year(slot.day) {
+    sort groups ascending
+    group month(slot.day) {
+      sort groups ascending
       heading monthName(key)
-      group {
-        group day(slot.day) as days
-        sort groups key
-        heading concat("Day ", text(key))
+      group day(slot.day) {
+        sort groups ascending
+        heading "Day " key
       }
     }
   }

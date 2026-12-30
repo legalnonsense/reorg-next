@@ -175,7 +175,7 @@ test('visual group additions retain siblings, inherited formatting and comments'
   // first
   group "Today" {}
   group .category {
-    order key
+    sort groups ascending
     group "Tasks" {}
     group {
       where .isDone

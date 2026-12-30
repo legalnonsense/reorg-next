@@ -3,9 +3,7 @@ view "daily" {
   param start: Date = today()
   param horizon: Number = 7
   state day: Date = start
-  command backward "Previous day" { day = addDays(day, -1) }
-  command forward "Next day" { day = addDays(day, 1) }
-  command reset "Today" { day = today() }
+  navigate day by day
   style urgent = {tone: "danger", weight: "bold"}
   style clock = {tone: "accent", weight: "bold"}
   function item(r, file, when) {
@@ -18,38 +16,37 @@ view "daily" {
     )
   }
   from ["inbox", "studio", "events"]
-  bind "p" backward
-  bind "n" forward
-  bind "0" reset
-  where (!.commented && !.archived && !.isDone)
+  where !.commented && !.archived && !.isDone
   let {
     scheduled: .scheduled,
     due: .deadline,
     firstDate: o.earliest(.agendaPoints)
   }
-  section line(dateLabel(day), "    ", action(backward, "Previous"), "   ", action(reset, "Today"), "   ", action(forward, "Next")) as "agenda" {
+  group dateLabel(day) as agenda {
+    heading key "    " action(previous, "Previous") "   " action(reset, "Today") "   " action(following, "Next")
     keepEmpty
     let slot = .@agendaSlots
-    where (slot.day === day)
+    where slot.on(day)
     sort slot.time, .effectivePriority, .title
     format item(record, meta.source, coalesce(slot.time, "All day"))
   }
-  section span(urgent, "Overdue") as "behind" {
+  group "Overdue" as behind {
+    heading key urgent
     keepEmpty
-    where (.isOpen && ((due.day < day) || (scheduled.day < day)))
-    let late = ((due.day < day) ? due.day : scheduled.day)
+    where .isOpen && (due.day < day || scheduled.day < day)
+    let late = due.day < day ? due.day : scheduled.day
     sort late, .effectivePriority
     format item(record, meta.source, span(urgent, late))
   }
-  section "Upcoming deadlines" as "upcoming" {
+  group "Upcoming deadlines" as upcoming {
     keepEmpty
-    where ((due.day > day) && (due.day <= addDays(day, horizon)))
+    where due.day > day && due.day <= addDays(day, horizon)
     sort due.day, .effectivePriority
     format item(record, meta.source, due.day)
   }
-  section "Inbox" as "inbox" {
+  group "Inbox" as inbox {
     keepEmpty
-    where (meta.source === "inbox")
+    where meta.source === "inbox"
     sort .effectivePriority
     format item(record, meta.source, firstDate.day)
   }

@@ -5,10 +5,8 @@ view "agenda-modern" {
   param files: Sources = sources("org")
   state cursor: Date = date
   state archives: Bool = true
-  command previous "Previous day" { cursor = addDays(cursor, -1) }
-  command following "Next day" { cursor = addDays(cursor, 1) }
-  command todayAgain "Return to today" { cursor = today() }
-  command toggle "Toggle archives" { archives = !archives }
+  navigate cursor by day { today "t" }
+  command toggle "Toggle archives" key "a" { archives = !archives }
   style title = {scale: 1.5, weight: "bold"}
   style dueSoon = {tone: "danger", weight: "bold"}
   style timeFace = {tone: "accent"}
@@ -37,31 +35,22 @@ view "agenda-modern" {
     )
   }
   from filter(o["active-source?"], files)
-  bind "p" previous
-  bind "n" following
-  bind "t" todayAgain
-  bind "a" toggle
-  let {
-    deadline: o.deadline(record),
-    scheduled: o.scheduled(record),
-    closed: o.closed(record),
-    active: o.active(record),
-    ranges: o.ranges(record, true),
-    single: coalesce(deadline, first(active), scheduled),
-    stamp: coalesce(single, ranges[0].tokens[0]),
-    priority: .effectivePriority,
-    archived: o["archived?"](record)
-  }
-  section line(span(title, dateLabel(cursor)), "  ", action(previous, "Earlier"), "  ", action(following, "Later")) as "daily" {
+  let active = .active
+  let single = .deadline ?? active[0] ?? .scheduled
+  let stamp = single ?? .activeRanges[0].tokens[0]
+
+  group dateLabel(cursor) as daily {
+    heading span(title, key) "  " action(previous, "Earlier") "  " action(following, "Later")
     keepEmpty
-    where (!archived && ((.todo in tasks) || (.todo in calendar) || (o["done?"](record) && o["on-day?"](closed, cursor))))
+    where !.archived && (.todo in tasks || .todo in calendar || (.isDone && .closed.on(cursor)))
     format taskRow(record, meta.source)
-    section span(dueSoon, "Deadlines and scheduled") as "due" {
-      where (o["on-day?"](deadline, cursor) || o["on-day?"](scheduled, cursor))
+    group "Deadlines and scheduled" as due {
+      heading key dueSoon
+      where .deadline.on(cursor) || .scheduled.on(cursor)
     }
-    section "Schedule" as "schedule" {
-      let timed = o["timed-on"](o["agenda-points"](record), cursor)
-      where !missing(timed)
+    group "Schedule" as schedule {
+      let timed = .agendaPoints.timedOn(cursor)
+      where timed
       sort timed.time
       format row(
         cell(5, right, clip, span(timeFace, timed.time)),
@@ -69,34 +58,31 @@ view "agenda-modern" {
         cell(14, left, ellipsis, span(muted, o.stem(meta.source)))
       )
     }
-    section "Tasks today" as "tasks-today" {
-      where ((priority === "A") || !missing(o["first-on"](active, cursor)) || !missing(o["first-on"](o.slots(ranges), cursor)))
-      sort lower(o.filename(meta.source)), priority
+    group "Tasks today" as "tasks-today" {
+      where .effectivePriority === "A" || cursor in .activeDays
+      sort .file.name.toLowerCase(), .effectivePriority
     }
-    section line("Carried over before ", cutoff) as "carry" {
-      where ((single.day < cutoff) && o["todo?"](record) && !(.todo in ["EVENT", "DEADLINE", "OPP_DUE", "WAITING", "DONE"]))
-      sort lower(o.filename(meta.source)), priority
+    group `Carried over before ${cutoff}` as carry {
+      where single.before(cutoff) && .hasTodo && .todo not in ["EVENT", "DEADLINE", "OPP_DUE", "WAITING", "DONE"]
+      sort .file.name.toLowerCase(), .effectivePriority
     }
   }
-  group {
-    group o.category(record, meta.source) as category
-    sort groups lower(key)
+
+  group .category as category {
+    sort groups key.toLowerCase()
     format datedRow(record, stamp)
-    section "Tasks" as "open-tasks" {
-      where (!archived && (.todo in tasks))
-      sort priority, rank(tasks, .todo)
+    group "Tasks" as "open-tasks" {
+      where !.archived && .todo in tasks
+      sort .effectivePriority, .todo by tasks
     }
-    section "Calendar" as "events" {
-      where (!archived && (.todo in calendar))
+    group "Calendar" as events {
+      where !.archived && .todo in calendar
       sort stamp.day, stamp.time
     }
-    section "Archive" as "archive" {
-      where (archives && (archived || o["done?"](record)))
-      let shown = coalesce(closed, first(active), deadline, scheduled, first(o.inactive(record)), (() => {
-          const past = o.ranges(record, false)
-          return past[0].tokens[0]
-        })())
-      where !missing(shown)
+    group "Archive" as archive {
+      where archives && (.archived || .isDone)
+      let shown = .closed ?? active[0] ?? .deadline ?? .scheduled ?? .inactive[0] ?? .inactiveRanges[0].tokens[0]
+      where shown
       sort shown.day descending, shown.time descending
       format archiveRow(record, shown)
     }

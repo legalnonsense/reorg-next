@@ -3,23 +3,21 @@ view "calendar" {
   style monthFace = {tone: "accent", scale: 1.2}
   style busy = {background: "warning", weight: "bold"}
   from ["notes"]
-  expand event = .events
+  let event = .@events
   where include(event.kind)
   expand slot = event.slots
   sort slot.time
-  format line(span(muted, coalesce(slot.time, "All day")), "  ", .title)
-  group year(slot.day) as years
-  sort groups key
-  heading span(yearFace, text(key))
-  group {
-    group month(slot.day) as months
-    sort groups key
-    heading span(monthFace, monthName(key))
-    group {
-      group slot.day as days
-      sort groups key
-      measure n = count(rows)
-      heading span(((total.n > 1) ? busy : normal), formatDate(key, "%a %d"), " · ", text(total.n))
+  format span(muted, slot.time ?? "All day") "  " .title
+  group year(slot.day) {
+    sort groups ascending
+    heading key yearFace
+    group month(slot.day) {
+      sort groups ascending
+      heading monthName(key) monthFace
+      group slot.day {
+        sort groups ascending
+        heading formatDate(key, "%a %d") " · " count(rows) busy when count(rows) > 1
+      }
     }
   }
 }

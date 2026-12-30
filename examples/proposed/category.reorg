@@ -1,16 +1,16 @@
 view "category" {
   from ["studio", "events"]
   where !missing(.todo)
-  group .properties.CATEGORY as category
-  measure n = count(rows)
-  sort groups key
-  heading concat(key, "   ·   ", text(total.n))
-  sort .title
-  format .title
-  group {
-    group .todo as status
+  group .properties.CATEGORY {
     measure n = count(rows)
-    sort groups key
-    heading concat(key, "   ·   ", text(total.n))
+    sort groups ascending
+    heading key "   ·   " total.n
+    sort .title
+    format .title
+    group .todo {
+      measure n = count(rows)
+      sort groups ascending
+      heading key "   ·   " total.n
+    }
   }
 }

@@ -1,21 +1,19 @@
 view "briefing" {
   from ["studio"]
   sort .title
-  group {
-    where (.todo === "WAITING")
-    group "Waiting for replies" as blocked
+  group "Waiting for replies" {
+    where .todo === "WAITING"
     format .title
   }
-  group {
+  group "Next actions" {
     append ["events"]
-    where (.todo === "NEXT")
+    where .todo === "NEXT"
     let {
       lineText: concat(prefix, .title),
       prefix: ((meta.source === "events") ? "Public   ·   " : "Studio   ·   ")
     }
-    group "Next actions" as next
     measure tasks = count(records)
-    heading concat(key, "   ·   ", text(total.tasks))
+    heading key "   ·   " total.tasks
     resetSort
     sort lineText
     format lineText

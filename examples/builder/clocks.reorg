@@ -3,7 +3,8 @@ view "view-clock-report" {
   expand copy = ["Plan", "Review"]
   expand clock = .clocks
   format .title
-  group .category as category
-  measure minutes = sum(objects(clock), clock.minutes)
-  heading line(text(key), " ", duration(total.minutes))
+  group .category {
+    measure minutes = sum(objects(clock), clock.minutes)
+    heading key " " duration(total.minutes)
+  }
 }

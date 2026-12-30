@@ -40,8 +40,28 @@ function expression(n){
  const alias={'any?':'some','all?':'every','starts?':'startsWith','missing?':'missing','null?':'isNull'}
  return (alias[x]??expression(head))+'('+A.join(', ')+')'
 }
+// A section used its name as the key even when its label was computed
+// or styled. Keep that key separate from the displayed heading.
+function groupBlock(items,indent,section){
+ const partition=items.find(n=>op(n)==='group')
+ const inner=indent+'  '
+ let header='group',heading=''
+ if(section){
+  const [,name,label]=section.items
+  const key=q(name.value),caption=expression(label)
+  header+=' '+key+' as '+id(name.value)
+  if(caption!==key)heading=inner+'heading '+caption
+ }else if(partition){
+  const [,name,value]=partition.items
+  header+=' '+expression(value)+' as '+id(name.value)
+ }
+ const rules=section && partition?groupBlock(items,inner):body(items.filter(n=>n!==partition),inner)
+ const content=[heading,rules].filter(Boolean).join('\n')
+ return indent+header+(content?' {\n'+content+'\n'+indent+'}':' {}')
+}
+
 function body(items,indent){
- const out=[],sub=indent+'  '
+ const out=[]
  const add=line=>out.push(indent+line.replaceAll('\n','\n'+indent))
  for(const n of items){
   const [h,...args]=n.items,x=h.value
@@ -51,14 +71,8 @@ function body(items,indent){
   case 'export':add('export { '+args.map(a=>id(a.value)+(id(a.value)===a.value?'':' as '+q(a.value))).join(', ')+' }');break
   case 'use':add('use '+q(k.value)+' as '+expression(t));break
   case 'prefer':case 'observe':case 'hide':case 'keep-empty':case 'reset-sort':add(id(x)+(k?' '+key:''));break
-  case 'section':case 'branch':{
-   const section=x==='section'
-   const children=section?args.slice(2):args
-   add(section?'section '+expression(v)+' as '+q(k.value)+' {':'group {')
-   out.push(body(children,sub))
-   add('}')
-   break
-  }
+  case 'section':out.push(groupBlock(args.slice(2),indent,n));break
+  case 'branch':out.push(groupBlock(args,indent));break
   case 'style': add('style '+key+' = {'+pairs(args.slice(1),(k,v)=>k.value.slice(1)+': '+q(v.value)).join(', ')+'}');break
   case 'bind':case 'bind-heading':add(id(x)+' '+expression(k)+' '+expression(v));break
   case 'param':case 'state':add(x+' '+key+': '+(op(v)==='Nullable'?expression(v.items[1])+'?':expression(v))+(t?' = '+expression(t):''));break
@@ -71,17 +85,20 @@ function body(items,indent){
   case 'field':add('field '+key+(t?': '+t.value:'')+' = '+v.value+(rest[0]?' description '+expression(rest[0]):''));break
   case 'def':case 'measure':case 'expand':add((x==='def'?'const':x)+' '+key+' = '+expression(v));break
   case 'drill':add('drill '+key+' '+expression(v)+' = '+expression(t)+(rest.length?' by '+expression(rest[0]):''));break
-  case 'group':add('group '+expression(v)+' as '+key);break
+  case 'group':throw Error('Conflicting group clauses')
   case 'scope':add('scope '+q(k.value));break
   case 'compute':{
    if(k.items.length===2)add('let '+expression(k.items[0])+' = '+expression(k.items[1]))
    else add('let {\n  '+pairs(k.items,(name,val)=>expression(name)+': '+expression(val)).join(',\n  ')+'\n}')
    break
   }
-  case 'order':case 'sort':add((x==='order'?'sort groups':'sort')+' '+args.map(f=>{
-   if(op(f)==='using')return expression(f.items[2])+' using '+expression(f.items[1])
-   if(op(f)==='desc'||op(f)==='asc')return expression(f.items[1])+(op(f)==='desc'?' descending':' ascending')
-   return expression(f)
+  case 'order':case 'sort':add((x==='order'?'sort groups':'sort')+' '+args.map((f,i)=>{
+   const implicit=x==='order' && i===0
+   const prefix=value=>implicit && value==='key'?'':value+' '
+   if(op(f)==='using')return prefix(expression(f.items[2]))+'using '+expression(f.items[1])
+   if(op(f)==='desc'||op(f)==='asc')return prefix(expression(f.items[1]))+(op(f)==='desc'?'descending':'ascending')
+   const value=expression(f)
+   return implicit && value==='key'?'ascending':value
   }).join(', '));break
   case 'heading':case 'format':case 'from':case 'append':case 'where':add(x+' '+expression(k));break
   default:throw Error('Unsupported clause '+x)
@@ -95,7 +112,15 @@ export function convertTemplate(text){
   if(plan.diagnostics.length)throw Error(plan.diagnostics[0].message)
   const [root]=plan.forms
   if(plan.forms.length!==1 || !['view','library'].includes(op(root)))throw Error('Expected one old view or library')
-  const source=op(root)+' '+q(root.items[1].value)+' {\n'+body(root.items.slice(2),'  ')+'\n}\n'
+  const items=root.items.slice(2)
+  let rules
+  if(op(root)==='view' && items.some(n=>op(n)==='group')){
+    // Keep definitions and input preparation outside the first group.
+    const outer=new Set(['use','prefer','observe','style','param','state','command','def','defn','field','from','where','expand','compute'])
+    rules=[body(items.filter(n=>outer.has(op(n))),'  '),
+      groupBlock(items.filter(n=>!outer.has(op(n))),'  ')].filter(Boolean).join('\n')
+  }else rules=body(items,'  ')
+  const source=op(root)+' '+q(root.items[1].value)+' {\n'+rules+'\n}\n'
   const result=readReorg(source)
   if(result.diagnostics.length)throw Error('Cannot convert automatically. '+result.diagnostics[0].message)
   return source

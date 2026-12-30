@@ -20,6 +20,12 @@ function align(actual, original, names) {
   names.set(original.id,actual.id)
   original.id = actual.id
   for (const [i,s] of (original.steps ?? []).entries()) {
+    // The paths example's .@localTags gives the old tag binding a generated name.
+    if (s.id==='select-tag') {
+      assert.deepEqual(original.group.by,['get','b',s.as])
+      s.as=actual.steps[i].as
+      original.group.by[2]=s.as
+    }
     assert.equal(s.as,actual.steps[i].as)
     s.id = actual.steps[i].id
   }
@@ -40,6 +46,13 @@ function compare(name, inputs, original, expectedLeaves, expectedItems) {
   const legacy=project(inputs,original,{functions})
   const paired=structuredClone(original)
   paired.id=compiled.template.id
+  // Block groups sit under the view's invisible root. Mirror that one
+  // boundary in the v1 plan, keeping the original filters and expansions
+  // at view level. Still compare every projected field and occurrence ID.
+  if (paired.root.group) {
+    const {steps,...group}=paired.root
+    paired.root={id:'viewRoot',steps,children:[group]}
+  }
   const names=new Map()
   align(compiled.template.root,paired.root,names)
   remap(paired,names)
@@ -124,8 +137,9 @@ test('axes, terminal drill, immutable original objects and distinct clock totals
   assert.deepEqual(leaves(d.tree).map(r=>r.bindings.prefix),[['A','B','C'],['A','B'],['A'],[]])
   const notes=freeze(json('notes'))
   const c=projectReorg(notes,source('clocks'))
-  assert.deepEqual(c.tree[0].summary,{displayed:180,elapsed:90,clocks:2})
-  assert.deepEqual(c.tree[0].children.map(x=>x.summary.elapsed),[90,90])
+  const [report]=c.tree[0].children
+  assert.deepEqual(report.summary,{displayed:180,elapsed:90,clocks:2})
+  assert.deepEqual(report.children.map(x=>x.summary.elapsed),[90,90])
   for (const [input,name,result] of [[data,'axes',a],[data,'drill',d],[notes,'clocks',c]]) {
     assert.deepEqual(projectReorg(input,source(name)),result)
     assert.deepEqual(projectReorg(input,source(name).replace('  ','\n //comment\n')),result)

@@ -3,9 +3,8 @@ view "deep" {
     return ((length(prefix) >= 2) ? upper(kind) : undefined)
   }
   from ["routes"]
-  drill trail prefix = .path
   format text(meta.id)
-  group {
-    group deepKind(prefix, .kind) as kind
+  group .!path as prefix {
+    group deepKind(prefix, .kind)
   }
 }

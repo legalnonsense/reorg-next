@@ -409,7 +409,8 @@ export function scriptDocument(doc:Document) {
         case "group":{
           const key=text[i]==="{"?undefined:parse()
           at.end=i
-          const alias=key && take("as")?name():undefined
+          // A migrated heading can have a stable route name such as "tasks-today".
+          const alias=key && take("as")?externalName():undefined
           const spec=key?{at,key,alias}:undefined
           const braces=take("{")
           // A final group is an empty child block. Keep the older flat

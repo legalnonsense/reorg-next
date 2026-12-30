@@ -1,19 +1,15 @@
 view "desk" {
   use "studio-tools" as tools
   style alert = {tone: "danger", weight: "bold"}
-  function waitingQ(task) {
-    return (task.todo === "WAITING")
-  }
   from ["studio", "events"]
   where !missing(.todo)
   format tools["task-row"](record)
-  group {
-    group .todo as status
-    sort groups key using tools["status-order"]
+  group .todo {
+    sort groups using tools["status-order"]
     sort .title
   }
-  section "Follow up" as "blocked" {
-    where waitingQ(record)
+  group "Follow up" {
+    where .todo === "WAITING"
     sort .properties.CATEGORY, .title
     format lines(tools["task-row"](record), line(span(alert, "Waiting"), "  ", join(", ", .localTags)))
   }
