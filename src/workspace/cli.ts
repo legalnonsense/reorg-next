@@ -71,10 +71,9 @@ export async function launch(config:Library){
   for(const s of config.inputs.org)if(s.editable)console.log("Editable Org file   "+s.file.canonical)
   const app=await serve(config)
   console.log("Managed templates   "+config.store.dir)
-  console.log("\nReorg   Open "+app.url+" in Firefox")
-  const invite=()=>console.log("Pairing code (2 minutes)   "+app.pair())
+  const invite=()=>console.log("\nOpen this private link in Firefox within 2 minutes\n"+app.openUrl())
   invite()
-  console.log("Press Enter for a fresh code, or Ctrl+C to stop.\n")
+  console.log("Press Enter for a fresh link, or Ctrl+C to stop.\n")
   if (process.stdin.isTTY) process.stdin.on("data",invite)
   else process.on("SIGUSR1",invite)
   function stop() { process.stdin.pause(); app.close() }

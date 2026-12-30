@@ -1,0 +1,8 @@
+view "File browser" {
+  from files("**/*")
+  group .folder {
+    sort groups ascending
+    sort .name
+    format .name, .modifiedDay:12, .size:12 right
+  }
+}

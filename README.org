@@ -1,342 +1,88 @@
 #+title: Reorg Next
 
-A keyboard-driven local workspace and a headless TypeScript library for projecting immutable, structured records into recursive views. One record can appear in multiple branches with different selected values, ordering and text.
+Reorg Next lets you look at the same Org files in different ways in Firefox. See today’s appointments, group tasks by client or find everything tagged “buy”. You can try it with sample files first.
 
-* Open a standalone outline
+A *view* is the outline you see. A *template* tells Reorg how to build it. Org files end in ~.org~ and template files end in ~.reorg~. You can change a view with menus or by editing a few lines of text. Your Org files open *read-only* by default.
 
-Run ~npm run workspace~ to start with an untitled view or return to your saved templates. Pass a directory to start with its visible ~.reorg~ files in filename order. Pass a single template to open it in its own library.
-
-A JavaScript-style template can choose its own files. Put ~from org("work.org", "clients/*.org")~ in the view or use ~from org("**/*.org")~ to include subdirectories. Launch a trusted ~.reorg~ file directly. Its directory supplies read-only Org and JSON sources.
-
-#+begin_src sh
-npm run workspace -- examples/fields/calendar.reorg
-#+end_src
-
-To open all five studio views, run ~npm run workspace -- examples/fields --inherit CLIENT --today 2026-12-25~ and press ~t~ to switch. Each template selects ~studio.org~.
-
-See [[file:docs/SOURCES.org][choosing files in an outline]] for additional directories, named collections, mixed data and branch-specific sources.
-
-* Launch the Firefox workspace
+* Try it with sample tasks
 :PROPERTIES:
 :CUSTOM_ID: launch-the-firefox-workspace
 :END:
 
-Use Node.js 26, npm, Firefox and Emacs with bundled Org and native JSON support. From the checkout run ~npm ci~ once to install development tools. To explore the studio demo, run
+You’ll need Firefox, Node.js 26 with npm, and Emacs with Org and JSON support. Reorg uses Emacs in the background. You don’t need to know how to use Emacs.
+
+*In your terminal.* Open the Reorg Next folder that contains ~package.json~ and this README. In many file managers you can right-click inside the folder and choose *Open in Terminal*. Run one line at a time. The first installs the project’s tools. Wait for it to finish, then run the second to start the demo.
 
 #+begin_src sh
-npm run example -- studio
+npm ci
+npm run example -- fields
 #+end_src
 
-Open the printed loopback URL in Firefox and paste the separate pairing code. Keep the terminal open. Each code works once for two minutes. Press Enter in the terminal for a fresh code after a page refresh or an hour of API inactivity. Pairing another window revokes the previous session. Stop with Ctrl+C.
+*In Firefox.*
 
-The [[file:examples/workspace/][demo library]] loads two synthetic Org files. Try the chronological agenda, tasks by status, category and status, yearly calendar, clock totals and project paths. Project paths hides the intermediate source headings. [[file:examples/workspace/briefing.json][Briefing]] shows computed fields, conditional formatting and independent branches. [[file:examples/workspace/tag-index.json][Tag index]] combines expansion, drill-down, history and a fallback for untagged headings.
+1. Open the private link printed in the terminal. If it isn’t clickable, copy the whole link into Firefox’s address bar and press *Enter*. Leave the terminal running.
+2. In *Open tasks*, click *Order paper* under *North Gallery*. Press *F7* and search for ~CLIENT~. Select ~.properties.CLIENT~ to see North Gallery. [[file:docs/screenshots/fields-inspect.png][See the Fields window]]. Click *Close*.
+3. Click the view name at the top and choose *By hashtag*. Find *Order paper* under both *print* and *stock*. Select it and click *Details*. Click the other group in the side panel to jump there. Both rows point to one task in [[file:examples/fields/studio.org][the sample Org file]].
 
-| With the outline focused                | Action                                                         |
-|-----------------------------------------+----------------------------------------------------------------|
-| ~t~, then type and press Enter            | Choose a template by name                                      |
-| ~[~ / ~]~                                   | Previous / next template                                       |
-| Up, Down, Home, End, Page Up, Page Down | Move through visible rows                                      |
-| Left / Right, Space                     | Fold or visit parent, open or visit child, toggle              |
-| Shift+Left / Shift+Right, ~-~ / ~+~, ~*~      | Fold/open subtree, fold/open all, open siblings                |
-| ~/~, Enter / Shift+Enter, Escape          | Search all rows, reveal next / previous match, leave search    |
-| ~f~, ~r~, Escape                            | List sources and warnings, reload sources, cancel pending work |
-| F7                                      | Inspect the selected record and define reusable fields         |
-| ~d~, F8                                   | Switch light/dark theme, search commands                       |
+Each link works once within two minutes. If you need a new one, press *Enter* in the terminal. To stop Reorg, press *Ctrl+C* in that terminal. [[file:docs/INDEX.org::#troubleshooting][Get help starting Reorg]].
 
-Shortcuts live in [[file:web/commands.ts][commands.ts]]. Selection, folds and scroll stay with each template in the current window. Browsing, changing templates and running template commands reuse the loaded Org data. The two most recent successful outlines are cached. Other switches reuse the same snapshots. There is no automatic file watcher.
-
-** Discover fields and write a JavaScript-style view
+* Make your own view
 :PROPERTIES:
 :CUSTOM_ID: record-fields
 :END:
 
-#+begin_src sh
-npm run example -- fields
-#+end_src
+Prefer to use menus? [[file:docs/BUILDER.org][Try the same demo with the visual builder]]. To try a template, stay in the print studio demo and follow these steps.
 
-Select *Order paper* in Firefox and press *F7*. Search for ~CLIENT~ to see the inherited property. Select ~.title~, choose *New field* and try the hashtag extractor. You can inspect the results on five records before saving. The original Org files stay unchanged.
-
-Choose *＋ View* to create a JavaScript-style ~.reorg~ template. Type a dot for field suggestions. *F3* opens visual controls for the same clauses. This example puts a task under every matching hashtag.
+1. Click the view name, then *＋ New view*. Enter ~By status~ as the name. Leave *From expression* blank and keep *studio* checked. Press Enter.
+2. Click *Code*, then click inside the template text. Press *Ctrl+A* to select it all, then paste this entire example, including the last brace.
 
 #+begin_src js
-view "By topic" {
-  from org
-  field topics: String[] = capture(.title, /#([\w-]+)/g, 1)
-  where .isOpen
-  group .@topics {
+view "By status" {
+  from org("studio.org")
+  where .todo in ["TASK", "WAITING"]
+  group .todo {
     sort groups ascending
-    heading key " (" count() ")"
-    sort .effectivePriority, .title
-    format .todo:10 bold, .title
+    sort .title
   }
 }
 #+end_src
 
-Here ~key~ is the current hashtag and ~count()~ counts distinct records under it. Use ~sort groups ascending~ for A to Z or ~sort groups descending~ for Z to A. Within each hashtag, ~sort .effectivePriority, .title~ orders tasks by priority and breaks ties by title. The [[file:docs/FIELDS.org::#sorting][sorting guide]] covers custom functions and the original Reorg equivalents.
+The preview should show four tasks under two headings.
 
-For a smaller template, try this view. A named source collection gives you a file selector in *Parameters*. The final ~group~ can omit empty braces. Without a ~format~ clause the editor shows each Org heading’s title.
+#+begin_example
+TASK
+  Design invitation #art #print
+  File receipts
+  Order paper #print #stock
+WAITING
+  Confirm venue #logistics
+#+end_example
 
-#+begin_src js
-sources files = org("*.org")
-view "Open work" {
-  from files
-  where .todo in ["TODO", "TASK", "WAITING"]
-  group .category
-}
-#+end_src
+~from~ chooses the file. ~where~ keeps tasks marked TASK or WAITING. A dot means “read this heading’s data”. ~group .todo~ puts tasks with the same state together. ~sort .title~ puts their titles in alphabetical order.
 
-Use ~where .todo not in ["DONE", "CANCELLED"]~ to exclude listed values, or ~sort .todo by ["TASK", "WAITING", "DONE"]~ for a particular sequence. See [[file:docs/FIELDS.org::#day-navigation][day navigation]] for ~navigate cursor by day~, ~where cursor in .activeDays~ and ~.agendaPoints.timedOn(cursor)~.
+*Try one change.* Replace ~ascending~ with ~descending~. WAITING moves to the top. The three TASK titles stay alphabetical. Press *Ctrl+Z* to undo, or click *Save view* to keep the view. Click *Done* to return to the outline.
 
-In [[file:docs/FIELDS.org::#formatting][format and heading clauses]], commas separate columns. Here the TODO keyword gets ten characters in bold and the title takes the remaining space. For a single line with a literal separator, use ~format .todo " | " .title~.
-
-Use [[file:docs/FIELDS.org::#recursive-groups][recursive groups]] to build an outline. A fixed name like ~group "Tasks" { ... }~ gives one heading. A field like ~group .category { ... }~ gives one per category. Nest groups to add levels or place them beside one another to show the same records in several ways.
-
-Use ~.@~ to expand a list and ~.!~ to follow a path. For example, ~group .@tags~ creates one appearance per tag. A single tag string works too. Missing values, null and empty lists produce no appearances. In the [[file:examples/fields/outline.reorg][outline example]], ~group .!outlinePath~ creates a nested heading for each ancestor.
-
-See the [[file:docs/RECORD-FIELDS.org][Org record field reference]] for every built-in heading field, its type and the contents of nested objects such as timestamps, date ranges and clocks. The [[file:docs/ORG-FUNCTIONS.org][Org function reference]] lists the library calls available in JavaScript-style views.
-
-The [[file:docs/FIELDS.org][field and JavaScript guide]] covers the expression subset, types, saved fields and visual controls. Try [[file:examples/language/agenda-script.reorg][the agenda-cases translation]] as *Agenda · JavaScript* with ~npm run example -- native~. Existing Lisp and JSON templates continue to open in their own editors.
-
-[[file:docs/screenshots/fields-inspect.png][Inspect a record]] · [[file:docs/screenshots/fields-designer.png][Define a field]] · [[file:docs/screenshots/fields-group.png][Group by hashtag]] · [[file:docs/screenshots/fields-editor.png][Edit the source]]
-
-** Manage the day
+* Open your own files
 :PROPERTIES:
-:CUSTOM_ID: manage-the-day
+:CUSTOM_ID: use-your-own-files
 :END:
 
-Run ~npm run daily~ on Linux for a writable *Daily*, *All entries* and *Inbox* workspace. Each launch makes a fresh temporary copy of three synthetic Org files and dates the example for today. The terminal prints the path for reopening that copy. Writes require ~/usr/bin/python3~ and a filesystem supporting atomic rename exchange.
-
-Press *q* to capture a task, type its title and press Enter. Select either appearance in Daily, then *s* to reschedule, *!* to set priority or *x* to complete. *a* or right-click opens all actions. Use *F3* to customize the dashboard. Completion uses isolated Org. If you rely on personal hooks, configure ~externalCompletion~ and finish those tasks in Emacs.
-
-[[file:docs/DAILY.org][Daily guide and file configuration]] · [[file:docs/screenshots/daily-dashboard.png][Dashboard screenshot]] · [[file:docs/DAILY-REVIEW.org][Correctness and data-loss review]]
-
-** Edit Org entries
-:PROPERTIES:
-:CUSTOM_ID: edit-org-entries
-:END:
-
-Files open read-only by default. To try [[file:docs/ORG-EDITING.org][entry editing]] on Linux, use a temporary copy of the [[file:examples/editing/][synthetic workspace]]. Writes require ~/usr/bin/python3~ and a local filesystem supporting atomic rename exchange.
+If you keep Org files in a folder called ~org~ in your home directory, stop the demo with *Ctrl+C* and run this in the same terminal.
 
 #+begin_src sh
-work=$(mktemp -d)
-cp examples/editing/* "$work/"
-npm run workspace -- "$work" --edit studio=studio.org --edit events=events.org --inherit AREA
+npm run workspace -- "$HOME/org"
 #+end_src
 
-In Firefox, select a task and press *Enter*. *F6* switches between local fields and the CodeMirror Org draft. *Ctrl+S* saves to disk and refreshes the view. *i* starts an entry. Use *Undo save* to reverse a saved change. Use *F8* for commands.
+Open the new link in Firefox. Choose *Create a view*, or click the current view name and choose *＋ New view*. Name it ~My headings~. Check the folder and file count, choose whether to include subfolders, then click *Preview view*. Click *Save view* and *Done*.
 
-To use your own files, pass ~--edit ALIAS=FILE~ for each writable file. Read the [[file:docs/ORG-EDITING.org::#write-boundary][write requirements, conflict handling and cross-file limitations]] first.
+Use a folder you trust. Reorg can read Org and JSON files there and list filenames and basic file details. Try the *File browser* starter to see one row per file. [[file:docs/SOURCES.org][Choose files and folders]] · [[file:docs/SOURCES.org::#browser][Browse files]] · [[file:docs/NATIVE-WORKSPACE.org::#outline][Search and filter]].
 
-** Build a view visually
+* What would you like to do next?
 :PROPERTIES:
-:CUSTOM_ID: build-a-view-visually
+:CUSTOM_ID: learn-more
 :END:
 
-Press *F3* in a JavaScript-style view to [[file:docs/BUILDER.org::#javascript-builder][edit filters, groups, sorting and display]]. Choose *Sort groups* to order headings or *Sort* to order the rows inside them.
-
-For the Lisp builder, run ~npm run example -- builder~ to open [[file:docs/BUILDER.org::#seven-views-from-a-blank-list][seven views created entirely in Firefox]]. Press *F3* on a Lisp view, or *F8 → New visual template* to start from scratch. Select an item in the preview to find its branch. Use *＋ Add here* for filters, groups, calculations, formatting and commands. Toggle *Source* to work on the same draft in CodeMirror.
-
-[[file:docs/BUILDER.org][Builder guide, keyboard controls and screenshots]] · [[file:docs/screenshots/modern.png][Four-pane agenda]] · [[file:docs/screenshots/interactive.png][Interactive day]]
-
-** Edit a template
-:PROPERTIES:
-:CUSTOM_ID: edit-a-template
-:END:
-
-Choose *＋ View* or *F8 → New JavaScript view* for the dot notation shown above. *F8 → New Reorg view* starts a Lisp template. *Manage → New template* starts a JSON template.
-
-For the [[file:docs/NATIVE-WORKSPACE.org][interactive agenda examples]], run ~npm run example -- native~. Press *t* and choose *Agenda · JavaScript*. Try *n* and *p* to change days, *0* to return to today and *v* to toggle archives. Open *Parameters* to select and reorder files.
-
-Press *F2* to edit the selected template. For [[file:docs/NATIVE-WORKSPACE.org::#emacs-keys][Emacs shortcuts]], click *Emacs* in the template toolbar or press *F8*, type ~Emacs~ and press *Enter*. Try *Manage → Duplicate template*, give the draft a name and change a label. The right pane updates after 180 ms of inactivity. Click Live to pause. If evaluation fails, the previous successful outline stays visible with a stale marker. The Problems panel selects the offending source range. Warnings still allow preview and save.
-
-With Emacs keys enabled, *Ctrl+Space* sets the mark, *Alt+/* completes, *Ctrl+S* searches and *Ctrl+X Ctrl+S* saves. The table shows the default keys.
-
-| In Edit                                          | Action                                                                            |
-|--------------------------------------------------+-----------------------------------------------------------------------------------|
-| Ctrl+Space, arrows, Enter                        | Complete a key or expression token, including function signatures and field paths |
-| Ctrl+F, Ctrl+Z, Ctrl+Shift+Z                     | Search and replace, undo, redo                                                    |
-| Ctrl+Enter, Ctrl+Shift+Enter                     | Run immediately, validate and save                                                |
-| F4, Shift+F4                                     | Select the next or previous problem                                               |
-| Tab, Shift+Tab                                   | Move between controls, editor, splitter and outline                               |
-| Left / Right on splitter, Shift for larger steps | Resize panes. Home and End move to bounds. Enter maximizes the preview.           |
-| F8                                               | Find commands including Focus outline, Restore equal panes and Template language  |
-| F2                                               | Return to Work without losing the draft                                           |
-
-Drag the divider or use either pane’s maximize button. *Reference* lists properties, functions and available source fields. *Manage* creates, duplicates, renames, deletes, reverts or copies a draft. New and duplicate entries are unsaved. Save As validates a new copy and keeps the original draft. A dot marks unsaved changes. Switching templates preserves invalid drafts too. Save or copy them before closing or refreshing the window.
-
-** Where templates live
-:PROPERTIES:
-:CUSTOM_ID: where-templates-live
-:END:
-
-The first save, persisted rename or delete creates a private library. Starting without arguments uses ~.reorg-local.templates/~ in the launch directory. Opening a folder uses that same name inside the folder. Opening ~agenda.reorg~ uses ~.reorg-agenda.reorg.templates/~ beside it. Demos use separate libraries. The terminal prints the exact directory. Its ~index.json~ maps names to opaque IDs, with raw UTF-8 templates in ~<id>.json~ or ~<id>.reorg~. Subsequent launches use that library. Template management leaves original example files and source data untouched. A conflicting disk change blocks replacement. Use *Save As* to keep both versions or *Revert to disk* to discard the draft after confirmation.
-
-After the first save, the private index determines which templates appear. Use *Manage → Open .reorg file…* to bring another template into the current library as a draft. Its relative paths use the launch directory. Save the draft to keep it. To migrate a previous library, stop the launcher, back up its private directory and copy that whole directory to the new location before the first save. Keep an existing destination intact. Supply any needed aliases and permissions on each launch.
-
-The catalog demo needs no Emacs.
-
-#+begin_src sh
-npm run example -- catalog
-#+end_src
-
-For launch options run ~npm run workspace -- --help~. See [[file:docs/SOURCES.org][choosing sources]] for path resolution and reusable collections. Restart after changing permissions. Reloading sources replaces the current data only after a successful read.
-
-Run ~npm run test:workspace~ for outline, host and real headless Firefox tests. Run ~npm run bench:workspace~ for synthetic Firefox timings. Both require loopback access. Set ~FIREFOX~ to the browser executable if it is outside ~/usr/bin/firefox~. See [[file:docs/WORKSPACE.org::#milestone-3c-implementation][workspace implementation and limitations]].
-
-* Headless library
-:PROPERTIES:
-:CUSTOM_ID: headless-library
-:END:
-
-Use Node.js 26 and npm. TypeScript and the Node type declarations are development dependencies. The JSON engine has no runtime dependencies. Native templates use Acorn for parsing JavaScript expressions and RE2JS for bounded pattern matching.
-
-#+begin_src sh
-npm ci
-npm test
-npm run typecheck
-npm run demo -- examples/items.json examples/catalog.json
-npm run demo -- examples/notes.json examples/clocks.json
-#+end_src
-
-~npm test~ builds and runs the core suite without Emacs. ~npm run typecheck~ checks both the platform-neutral engine and Node adapter without emitting files. After ~npm run build~ you can also run ~./demo.mjs sources.json template.json~. It prints the outline on stdout and diagnostics on stderr. Exit codes are 0 for success, 1 for input or projection errors and 2 for incorrect usage.
-
-The [[file:examples/clocks.json][clock example]] shows two clocks under two tags. The four displayed occurrences total 180 minutes. The two distinct clocks total 90.
-
-* Native .reorg templates
-:PROPERTIES:
-:CUSTOM_ID: native-reorg-templates
-:END:
-
-The ~.reorg~ extension covers both [[file:docs/FIELDS.org][JavaScript-style views]] and [[file:docs/LANGUAGE-SPEC.org][Lisp views]]. Both use the same interpreter and support [[file:docs/LANGUAGE-PRESENTATION.org][structured presentation and interactive commands]]. The [[file:docs/NATIVE-WORKSPACE.org][Firefox workspace]] also supports JSON v1. From the checkout with Node 26 and the development tools installed, try
-
-#+begin_src sh
-npm run demo:language -- examples/items.json examples/proposed/catalog.reorg
-npm run demo:language -- examples/proposed/data.json examples/proposed/drill.reorg
-npm run demo:language -- --studio examples/proposed/agenda.reorg
-npm run demo:language -- examples/notes.json examples/language/selected.reorg
-npm run demo:language -- --cases examples/proposed/agenda-cases.reorg
-npm run demo:language -- --cases examples/language/agenda-modern.reorg
-npm run demo:language -- --cases examples/language/agenda-script.reorg
-npm run demo:language -- --studio examples/proposed/work-list.reorg
-npm run test:language
-npm run bench:language
-#+end_src
-
-The JSON demos and benchmark need no Emacs. ~--studio~ and ~--cases~ load the bundled synthetic Org fixtures through the isolated batch adapter. The language tests also use that adapter. The CLI allowlists the bundled [[file:libraries/org.reorg][Org]] and [[file:examples/proposed/studio-tools.reorg][studio-tools]] libraries, reads inputs only, prints a plain outline and writes diagnostics to stderr. The host resolves file selectors. The interpreter only sees the supplied data.
-
-After ~npm run build~, try this Lisp example of the headless API with the [[file:examples/items.json][items snapshot]] or your own alias map.
-
-#+begin_src js
-import { readReorg, printReorg, compileReorg, projectReorg } from './dist/language/index.js'
-import snapshots from './examples/items.json' with { type: 'json' }
-
-const source = '(view catalog (from ["items"]) (expand label .labels) (sort label .title) (format (concat label "/" .title)))'
-const document = readReorg(source)
-const original = printReorg(document)
-const program = compileReorg(document)
-const result = projectReorg(snapshots, program)
-#+end_src
-
-- ~readReorg~ returns a lossless token stream, nested forms with half-open UTF-16 offsets, line starts and recoverable diagnostics. ~printReorg~ reproduces the original text including BOM, comments and line endings. Treat the document and compiled result as immutable.
-- ~completeHead(document, cursor)~ suggests clause or function names at the start of a list, including in incomplete drafts. It returns ~{from, to, names}~ for the whole token, or ~undefined~ outside a list head. The cursor is a UTF-16 offset. This headless helper uses syntax alone.
-- ~compileReorg(textOrDocument, {libraries, pins})~ resolves imports and checks the view without reading records. Its result has a node and step site map and ~locate(path)~. The internal template now contains references to native instructions. Pass the whole compilation to ~projectReorg~.
-- ~projectReorg(snapshots, textOrCompilation, options)~ returns the engine tree and source-located warnings. Options include ~params~, ~state~, ~descriptors~, a pinned ~today~, ~limits~, ~maxDepth~, ~maxRows~ and ~cancelled~. A failure throws ~LanguageError~ with a diagnostic, source range and available module, call and record context.
-- See [[file:docs/LANGUAGE-RUNTIME.org][programmable views]] for runnable examples, library signatures, Org selectors, runtime boundaries, tests and benchmark results.
-- Use [[file:docs/LANGUAGE-PRESENTATION.org::#state-and-explicit-activation][ReorgSession]] for atomic commands, or ~plainText~, ~runs~ and ~layout~ for headless display. Generated branches remain deferred.
-
-* Read-only Org adapter
-:PROPERTIES:
-:CUSTOM_ID: read-only-org-adapter
-:END:
-
-Install Emacs with bundled Org and native JSON support. Run these commands from the checkout. Set ~EMACS~ to an absolute executable path to test another build. The compatibility test is also part of the integration suite.
-
-#+begin_src sh
-npm run test:backend
-npm run test:org
-npm run demo:org -- examples/org/flat.json notes=examples/org/dates.org
-npm run demo:org -- --settings=examples/org/workflow.json examples/org/flat.json notes=examples/org/workflow.org
-npm run demo:org -- examples/org/reviews.json examples/org/list.json a=examples/org/a.org b=examples/org/b.org
-npm run bench:org
-#+end_src
-
-Pass one or more JSON templates and explicit ~alias=path~ arguments. The last demo projects two different views of the same two files using one isolated batch process. The date demo supplies the named ~include@1~ predicate for scheduled, deadline, active and range events. [[file:examples/org/workflow.json][Workflow settings]] define three TODO sequences and CATEGORY inheritance.
-
-#+begin_src js
-import { readOrg } from "./dist/org/index.js"
-import { project } from "./dist/index.js"
-
-const batch = await readOrg({ notes: {
-  file: "examples/org/dates.org", settings: { inheritProperties: ["CATEGORY"] }
-} })
-const view = { version: 1, id: "titles", from: ["notes"],
-  root: { id: "all", format: ["get", "r", "title"] } }
-const leaf = project(batch.snapshots, view).tree[0].children[0]
-const target = batch.lookup(leaf.record, leaf.revision, ["events", 6, "tokens", 0, "time"])
-if (target.status === "ok") console.log(target.slices[0].toString()) // 17:00
-#+end_src
-
-~readOrg~ accepts paths or per-alias objects with ~file~, optional stable ~key~ and ~settings~. Reuse the frozen ~snapshots~ directly with ~project~. Inspect ~warnings~, ~backend~, ~timings~ and ~metadata[sourceKey]~ separately. Lookup accepts a field path or selected object ID and returns copies of the original byte slices. Catch ~OrgError~ and inspect ~diagnostic~ on failure. The adapter also exports ~describe~. Options include ~emacs~, an AbortSignal named ~signal~, ~maxInputBytes~, ~maxReplyBytes~, ~timeoutMs~ and ~maxSlots~. See the [[file:docs/ORG-ADAPTER.org][Org contract, limitations and measurements]].
-
-For the [[file:docs/RECORD-FIELDS.org][additional fields available in .reorg views]], pass the batch through [[file:docs/LANGUAGE-RUNTIME.org::#run-against-a-retained-batch][orgLibraryInputs]] and use its snapshots and descriptors with ~projectReorg~.
-
-* Public API
-:PROPERTIES:
-:CUSTOM_ID: public-api
-:END:
-
-Import the built ES module from ~dist/index.js~. Types include ~Snapshot~, ~Template~, ~Expression~, ~Options~ and ~Projection~.
-
-#+begin_src js
-import { project } from "./dist/index.js"
-
-const sources = {
-  notes: {
-    adapter: "memory", key: "inbox", revision: "1",
-    records: [{ id: "A", fields: { tags: ["red", "blue"] } }]
-  }
-}
-const template = {
-  version: 1, id: "tags", from: ["notes"],
-  root: {
-    id: "list",
-    steps: [{ id: "pick", expand: ["get", "r", "tags"], as: "tag" }],
-    sort: [[["get", "b", "tag"], "asc"]],
-    format: ["get", "b", "tag"]
-  }
-}
-const { tree } = project(sources, template)
-console.log(tree[0].children.map(leaf => leaf.text)) // ["blue", "red"]
-#+end_src
-
-- ~parseDocument(text)~ parses JSON and rejects duplicate keys. Use it for both inputs before projecting text. Edit the draft as data and serialize with ~JSON.stringify~. Validation of template semantics happens at projection time.
-- ~project(sources, template, options?)~ returns ~{ tree, warnings }~ synchronously. Failures throw ~ProjectionError~ with a structured ~diagnostic~ containing a code, path and available node, step, record and binding positions. No partial output is returned.
-- Map logical source names to ordered snapshots. Supply a nonempty string or safe integer ID per record, unique within its source. Use a revision-local locator if a durable ID is unavailable. Keep the original snapshots for lookup by qualified record key and revision. Optional ~origins~ on a record address nested fields by path and may carry an object ID, half-open byte spans, a JSON locator and a derived flag. See [[file:examples/notes.json][notes.json]].
-- A source can recur across separate ~from~ and ~append~ lists. Selected aliases for the same adapter and source key must agree on revision, ordered records and origins or projection fails with ~SNAPSHOT_CONFLICT~. Duplicate resolutions within a single list remain invalid.
-- Walk the ordered tree recursively. ~scope~ is unheaded. Print a ~group~ heading only when ~show~ is true. Hidden and empty scopes retain summaries. Leaf ~depth~ starts at 1. Leaves carry text, opaque identity, record reference, route, groups, computed fields, current bindings and ordered ~history~. Array order links each binding to its predecessor. Missing computed values are omitted, explicit nulls retained. Treat results as read-only.
-- Options include ~params~, ~functions~, ~maxDepth~ (64 combined node and drill levels), ~maxRows~ (100,000 seeds and expansion outputs) and a synchronous ~cancelled~ predicate. Cancellation is cooperative. For stack safety, input value copying also guards against cycles and nesting beyond 512 containers.
-
-** Named functions
-:PROPERTIES:
-:CUSTOM_ID: named-functions
-:END:
-
-Built-ins are ~concat@1~, ~upper@1~, ~text@1~, ~equal@1~, ~missing@1~, ~isNull@1~, ~multiply@1~ and ~divide@1~. Supply trusted synchronous pure functions through ~options.functions~. For example, use this entry with ~["call","rank@1",["get","r","state"]]~.
-
-#+begin_src js
-const functions = {
-  "rank@1": {
-    description: "Wait first", args: ["string"], returns: "number",
-    run: state => state === "Wait" ? 0 : 1
-  }
-}
-#+end_src
-
-Functions receive only evaluated arguments. Null and the exported ~Missing~ sentinel propagate unless ~inspectNullish~ is enabled. Direct field references retain provenance. Function-created collections have derived identity and no automatic source target. Saving a collection such as ~history~ or ~route~ before expansion preserves its element identities across the resulting rows. The demo uses only built-ins.
-
-* Scope
-:PROPERTIES:
-:CUSTOM_ID: scope
-:END:
-
-The [[file:docs/TEMPLATE-SEMANTICS.org][semantics]] and [[file:docs/ARCHITECTURE.org][architecture]] define the projection contract. Tests use synthetic data. Projections show stored dates only. Org may advance a repeater during explicit completion. The local workspace owns the UI, template library and authorized file edits. There is no background sync or legacy code execution.
+- [[file:docs/RECIPES.org][Copy a working task list, agenda or time report]]
+- [[file:docs/FIELDS.org][Learn the template language one step at a time]] · [[file:docs/RECORD-FIELDS.org][Look up fields]]
+- [[file:docs/NATIVE-WORKSPACE.org::#where-templates-live][Find a saved view]] · [[file:docs/DAILY.org][Practice editing tasks on a temporary copy]]
+- [[file:docs/INDEX.org][All guides, troubleshooting and technical references]]

@@ -4,16 +4,16 @@
   import FieldDialog from "./Fields.svelte"
   import ScriptBuilder from "./ScriptBuilder.svelte"
   import {scriptReference} from "../src/workspace/script-tools.js"
-  import {isScript} from "../src/language/script.js"
-  import Builder from "./Builder.svelte"
   import {starter as starterSource} from "../src/workspace/controls.js"
   import type {Span} from "../src/language/reader.js"
   import Quick,{type DailyMode,type CaptureDraft} from "./Quick.svelte"
+  import Details from "./Details.svelte"
+  import FolderPicker from "./FolderPicker.svelte"
   import Tree from "./Tree.svelte"
   import Icon from "./Icon.svelte"
   import { commands, actions, shortcut, type Command } from "./commands.js"
   import { Outline, type Bookmark } from "../src/workspace/outline.js"
-  import {syntax,nativeIssue,referenceNative,declaredParameters} from "../src/workspace/native-language.js"
+  import {syntax,nativeIssue,declaredParameters} from "../src/workspace/native-language.js"
   import type { Action,Issue as NativeIssue } from "../src/language/index.js"
   import type { Fields } from "../src/model.js"
   import type { State, Operation, Mutation, Saved, Table, Interaction, InputSpec } from "../src/workspace/protocol.js"
@@ -25,12 +25,44 @@
   import type { Diagnostic } from "../src/model.js"
   import type {Session} from "./editor.js"
 
-  type Panel="structure"|"properties"|"editor"|"preview"
-  const panels:Panel[]=["structure","properties","editor","preview"]
-  const titles={structure:"Structure",properties:"Properties",editor:"Source",preview:"Preview"}
-  let building=$state(false),builder=$state.raw<Pick<Builder,"focus"|"sync">>(),pos=$state(0),linked=$state.raw<Span>()
-  let templateStyle=$state("blank")
-  let hidden=$state<Panel[]>(["editor"]),weights=$state({structure:22,properties:34,editor:36,preview:44})
+  type Panel="structure"|"editor"|"preview"
+  const panels:Panel[]=["structure","editor","preview"]
+  const titles={structure:"View rules",editor:"Source",preview:"Preview"}
+  let building=$state(false),builder=$state.raw<Pick<ScriptBuilder,"focus"|"sync">>(),pos=$state(0),linked=$state.raw<Span>()
+  let templateStyle=$state("blank"),folderMode=$state(false),folderReady=$state(false)
+  let following=$state(false)
+  let marks=$state.raw(new Set<number>())
+  function mark(i:number){
+    if(outline?.rows[i]?.[4]?.record===undefined)return
+    const next=new Set(marks)
+    if(!next.delete(i)) next.add(i)
+    marks=next
+    notice=""
+  }
+  async function copyMarks(){
+    if(!marked.length){notice="Mark entries with Shift+Space first.";return}
+    const count=marked.length
+    try{
+      await navigator.clipboard.writeText(marked.join("\n"))
+      notice="Copied "+count+(count===1?" entry":" entries")
+    }catch{error="Could not copy entries. Check your browser’s clipboard permission."}
+  }
+  function closeDetails(){
+    following=false
+    void tick().then(()=>tree?.focus())
+  }
+  function jump(i:number){
+    tree?.jump(i)
+    if(matchMedia("(max-width: 740px)").matches)closeDetails()
+    else tree?.focus()
+  }
+  function appearance(direction:number){
+    const list=outline?.related(selected)??[]
+    if(list.length<2){notice=list.length?"This entry appears only once here.":"Select an entry first.";return}
+    notice=""
+    jump(list[(list.indexOf(selected)+direction+list.length)%list.length])
+  }
+  let hidden=$state<Panel[]>(["editor"]),weights=$state({structure:39,editor:36,preview:61})
   function visible(p:Panel) {return maximized?maximized===p:!hidden.includes(p)}
   const openPanels=$derived(panels.filter(visible))
   const tracks=$derived(openPanels.map(p=>"minmax(var(--panel-min,0px),"+weights[p]+"fr)").join(" 6px "))
@@ -64,7 +96,7 @@
     const at=info?.owners[i]
     if(at===undefined) return
     builder?.sync(at)
-    showPanel("properties")
+    showPanel("structure")
     reveal({from:at,to:at})
   }
   function inspect(span:Span) {
@@ -75,7 +107,7 @@
       void load("view","",false,{...selection(),cursor:span.from,end:span.to})
     }
   }
-  type Management="script"|"visual"|"native"|"create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
+  type Management="script"|"visual"|"create"|"duplicate"|"rename"|"delete"|"revert"|"saveAs"
   let aliases=$state<string[]>([]),sourceExpression=$state("")
   let values=$state<Record<string,string>>({})
   let selected=$state(-1),resultJob=$state(""),probing=$state(false)
@@ -85,7 +117,8 @@
   let drafts=$state<Draft[]>([]), editing=$state(false), paused=$state(false), split=$state(50)
   let maximized=$state<""|Panel>(""), editor=$state.raw<Editor>()
   let operation=$state<Management>("create"), name=$state(""), problem=$state(""), committing=$state(false)
-  let emacs=$state(false)
+  let openedEditor=$state(false),emacs=$state(false)
+  $effect(()=>{if(editing && native)openedEditor=true})
   const completionKey=$derived(emacs?"Alt+/":"Ctrl+Space")
   const searchKey=$derived(emacs?"Ctrl+S":"Ctrl+F")
   try {emacs=localStorage.getItem("reorg.emacs")==="on"} catch { /* Storage is optional. */ }
@@ -97,14 +130,15 @@
   const sessions=new Map<string,Session>()
   const lastGood=new Map<string,Table>()
   const debounce=new Debounce()
-  let workspace=$state.raw<State>(), entry=$state(0), code=$state(""), pairing=$state(false)
+  let workspace=$state.raw<State>(), entry=$state(0), connecting=$state(false)
   let error=$state(""), notice=$state(""), warning=$state(""), busy=$state<Operation>()
   let dark=$state(matchMedia("(prefers-color-scheme: dark)").matches)
   let outline=$state.raw<Outline>(), tree=$state.raw<Tree>(), saved=$state.raw<Bookmark>()
+  const marked=$derived(outline?.markedEntries(marks)??[])
   let position=$state(0), total=$state(0)
   let pending:ReturnType<Client["start"]>|undefined
   let cancelling=$state(false)
-  let menu=$state<"picker"|"help"|"sources"|"reference"|"manage"|"library"|"params"|"probe"|"module">(), dialog=$state.raw<HTMLDialogElement>()
+  let menu=$state<"destination"|"more"|"picker"|"help"|"sources"|"reference"|"manage"|"library"|"params"|"probe"|"module">(), dialog=$state.raw<HTMLDialogElement>()
   let query=$state(""), cursor=$state(0), finding=$state(false), text=$state(""), match=$state(-1)
   let input=$state.raw<HTMLInputElement>(), searchBox=$state.raw<HTMLInputElement>(), main=$state.raw<HTMLElement>()
   const bookmarks=new Map<string,Bookmark>()
@@ -113,7 +147,6 @@
   const activeDraft=$derived(drafts[entry])
   const stale=$derived(outline && (activeDraft.valid!==activeDraft.version || activeDraft.generation!==workspace?.generation))
   const native=$derived(activeDraft?.format==="reorg")
-  const script=$derived(native && isScript(activeDraft.text))
   let exploring=$state(false)
   function closeFields(){exploring=false;void tick().then(focus)}
   async function applyField(text:string,edit:Edit){
@@ -144,7 +177,7 @@
   const info=$derived(outline?.table.native)
   const params=$derived(native && (stale || !info)?declaredParameters(normalized(activeDraft.text)):
     info?.inputs.filter(x=>!x.state)??[])
-  const reserved=$derived(new Set([...actions.filter(a=>writable.length || !orgCommands.has(a)).map(a=>commands[a][0]),"i","Enter","Tab"]))
+  const reserved=$derived(new Set([...actions.filter(a=>!["details","nextCopy","previousCopy"].includes(a) && (writable.length || !orgCommands.has(a))).map(a=>commands[a][0]),"i","Enter","Tab"]))
   function conflict(action:Action) {
     return action.conflict || action.key && (reserved.has(action.key) || /^(Ctrl|Alt|Meta)\+/.test(action.key))?"menu only":""
   }
@@ -152,10 +185,10 @@
   const interactive=$derived(native && !busy && !stale && !!resultJob && !!info)
   const writable=$derived(workspace?.sources.filter(f=>f.editable)??[])
   let openedOrg=$state.raw<OpenEntry>(),EntryDialog=$state.raw<typeof Entry>()
-  let newFile=$state(""),orgNotice=$state(""),orgBusy=$state(false)
+  let orgNotice=$state(""),orgBusy=$state(false)
   let priorOrg=$state<string>(),orgDirty=false,orgText=""
   const canEdit=$derived(!!outline?.rows[selected]?.[4]?.editable && !!resultJob && !stale && !busy && !orgBusy)
-  const orgCommands=new Set(["editEntry","newEntry","undoOrg","redoOrg","quick","taskActions","completeTask","reschedule","defer","prioritize","refile","narrow"])
+  const orgCommands=new Set(["editEntry","newEntry","undoOrg","redoOrg","quick","taskActions","completeTask","reschedule","defer","prioritize","refile"])
   let daily=$state<DailyMode>(),captureDraft=$state.raw<CaptureDraft>()
   let filtering=$state(false),filterInput=$state.raw<HTMLInputElement>()
   let filter=$state({query:"",source:"",state:""})
@@ -165,6 +198,7 @@
     if(!outline)return
     if(!outline.filtered) remember()
     saved=filtered?undefined:bookmarks.get(activeDraft.id)
+    marks=new Set()
     outline=new Outline(outline.table,saved,filter)
     selected=outline.selected
     match=-1
@@ -192,15 +226,16 @@
     orgText=""
     void tick().then(()=>tree?.focus())
   }
-  async function openOrg(create:boolean,mode?:DailyMode){
+  async function openOrg(create:boolean,mode?:DailyMode,alias?:string){
     if(!workspace || busy || orgBusy || !writable.length) return
+    if(create && !alias && writable.length>1){void show("destination");return}
     if(!create && !canEdit){orgNotice="Select an editable Org occurrence.";return}
     orgBusy=true
     orgNotice=error=""
     const target=selection(),generation=workspace.generation
     try {
       if(!mode)EntryDialog=(await import("./Entry.svelte")).default
-      const opened=await client.openEntry(generation,create?(newFile || writable[0].alias):target)
+      const opened=await client.openEntry(generation,create?alias??writable[0].alias:target)
       if(workspace?.generation===generation && (create || target.base===resultJob && target.row===selected)){
         daily=mode
         openedOrg=opened
@@ -247,9 +282,9 @@
       items.push({name:transition.label,index:items.length,transition})
     return items.filter(item=>item.name.toLowerCase().includes(query.trim().toLowerCase()))
   })
-  const title=$derived(menu==="params"?"Template parameters":menu==="probe"?"Evaluate expression":menu==="module"?moduleId+" · read only":menu==="manage"?commands[operation][1]:menu==="help"?"Commands":menu==="sources"?"Sources":
+  const title=$derived(menu==="destination"?"Choose a file for the new entry":menu==="more"?"More options":menu==="params"?"Template parameters":menu==="probe"?"Evaluate expression":menu==="module"?moduleId+" · read only":menu==="manage"?commands[operation][1]:menu==="help"?"Commands":menu==="sources"?"Sources":
     menu==="reference"?"Template language":"Templates")
-  const management:Management[]=["script","visual","native","create","duplicate","saveAs","rename","revert","delete"]
+  const management:Management[]=["script","visual","create","duplicate","saveAs","rename","revert","delete"]
 
   function expired(){
     if(orgDirty) priorOrg=orgText
@@ -263,7 +298,8 @@
     outline=undefined
     menu=undefined
     warning=""
-    error="Session expired. Press Enter in the launcher for a new code."
+    exploring=false
+    error="Your session ended."
   }
   onMount(()=>{
     const timer=setInterval(()=>{
@@ -275,10 +311,13 @@
     function guard(e:BeforeUnloadEvent){
       if(captureDraft?.title || orgDirty || priorOrg!==undefined || drafts.some(dirty)){e.preventDefault();e.returnValue=true}
     }
+    void openLink()
+    window.addEventListener("hashchange",openLink)
     window.addEventListener("beforeunload",guard)
     window.addEventListener("keydown",capture,true)
     return ()=>{
       clearInterval(timer)
+      window.removeEventListener("hashchange",openLink)
       window.removeEventListener("beforeunload",guard)
       window.removeEventListener("keydown",capture,true)
     }
@@ -286,7 +325,7 @@
   function fresh(name:string,copy?:string,reorg=false) {
     const source=workspace?.sources[0]
     if(reorg) return draft({id:crypto.randomUUID(),name,format:"reorg",revision:"",
-      text:copy??"(view untitled\n  (from ["+aliases.map(a=>JSON.stringify(a)).join(" ")+"])\n  (format (text meta.id)))\n"})
+      text:copy??starterSource("blank",aliases,false,name)})
     const text=copy??JSON.stringify({version:1,id:"template",from:source?[source.alias]:[],root:{
       id:"rows",format:["call","text@1",["get","meta","id"]]
     }},null,2)+"\n"
@@ -324,14 +363,17 @@
     drafts.push(fresh(name,text,true))
     choose(drafts.length-1)
   }
-  async function connect(e:SubmitEvent){
-    e.preventDefault()
-    if(pairing) return
-    pairing=true
+  async function openLink(){
+    const fragment=location.hash
+    if(!fragment) return
+    history.replaceState(history.state,"",location.pathname+location.search)
+    if(workspace || connecting) return
+    const invite=/^#open=([A-Za-z0-9_-]+)$/.exec(fragment)?.[1]
+    if(!invite){error="This link is incomplete.";return}
+    connecting=true
     error=""
     try {
-      await client.pair(code)
-      code=""
+      await client.open(invite)
       workspace=await client.state()
       if(!drafts.length){
         drafts=workspace.templates.map(draft)
@@ -340,8 +382,8 @@
       if(workspace.generation) void load("view")
       else void load("reload")
     } catch {
-      error="Could not pair. Press Enter in the launcher for a fresh code."
-    } finally {pairing=false}
+      error="Could not open the workspace. The link may have expired or already been used."
+    } finally {connecting=false}
   }
   function remember() {
     editor?.remember()
@@ -375,6 +417,7 @@
   function display(result:Table){
     saved=bookmarks.get(activeDraft.id)
     if(filtered)saved=undefined
+    marks=new Set()
     outline=new Outline(result,saved,filter)
     selected=outline.selected
     if(!visual && saved && !outline.restored && result.rows.length) notice="Previous selection unavailable"
@@ -492,6 +535,8 @@
     filtering=false
     filter={query:"",source:"",state:""}
     entry=index
+    marks=new Set()
+    following=false
     pos=0
     linked=undefined
     maximized=""
@@ -532,7 +577,7 @@
         choose(entry)
       } else {
         acknowledge(d,result)
-        if(d===activeDraft) notice=saving?(dirty(d)?"Earlier version saved":"Saved"):"Renamed"
+        if(d===activeDraft) notice=saving?(dirty(d)?"Earlier version saved":"Saved"+(workspace?.libraryFolder?" in "+workspace.libraryFolder:"")):"Renamed"
       }
     } catch(e){
       if(!saving) problem=message(e)
@@ -553,10 +598,12 @@
     if(activeDraft.writing) return
     operation=action
     templateStyle="blank"
+    folderMode=action==="visual" && !!workspace?.roots?.length && !workspace.sources.some(s=>!s.selectedByPath)
+    folderReady=false
     problem=""
     sourceExpression=""
     aliases=workspace?.sources.filter(s=>!s.selectedByPath).map(s=>s.alias)??[]
-    name=action==="rename"?activeDraft.name:action==="script" || action==="create" || action==="native" || action==="visual"?"":activeDraft.name+" copy"
+    name=action==="rename"?activeDraft.name:action==="script" || action==="create" || action==="visual"?"":activeDraft.name+" copy"
     void show("manage")
   }
   async function confirm(e:SubmitEvent){
@@ -569,17 +616,20 @@
       problem="Choose a unique, non-empty template name."
       return
     }
-    if(action==="script" || action==="duplicate" || action==="create" || action==="native" || action==="visual" || action==="saveAs"){
+    if(action==="script" || action==="duplicate" || action==="create" || action==="visual" || action==="saveAs"){
+      if(folderMode && !folderReady){problem="Choose a folder containing matching files.";return}
       if(!EditorComponent && !await ensureEditor()){dismiss();return}
       dismiss()
       editing=true
       maximized=""
-      const create=action==="script" || action==="native" || action==="create" || action==="visual"
+      const create=action==="script" || action==="create" || action==="visual"
       if(create) building=action==="visual"
       if(building) hidden=["editor"]
       const title=workspace?.sources.some(s=>aliases.includes(s.alias) && s.fields.some(p=>p.length===1 && p[0]==="title"))
       const selection=sourceExpression.trim() || JSON.stringify(aliases)
-      const initial=action==="script"?"view "+JSON.stringify(next)+" {\n  from "+selection+"\n  format "+(sourceExpression.trim()||title?".title":"meta.id")+"\n}\n":action==="visual"?starterSource(templateStyle,aliases,!!title,next):create?undefined:d.text
+      const initial=action==="script" || action==="visual"?
+        starterSource(action==="visual"?templateStyle:"blank",aliases,!!title||!!sourceExpression.trim(),next,selection):
+        create?undefined:d.text
       drafts.push(fresh(next,initial,create?action!=="create":native))
       choose(drafts.length-1,action==="saveAs")
     } else if(!d.revision){
@@ -601,7 +651,8 @@
     await tick()
     if(!dialog) return
     if(!dialog.open) dialog.showModal()
-    if(which==="manage") input?.select()
+    if(which==="destination")dialog.querySelector<HTMLButtonElement>(".choices button")?.focus()
+    else if(which==="manage") input?.select()
     else if(which==="params") dialog.querySelector<HTMLElement>("input,select")?.focus()
     else if(which==="module") dialog.querySelector(".line-active")?.scrollIntoView({block:"center"})
     else if(which!=="sources") input?.focus()
@@ -722,13 +773,26 @@
     switch(action){
       case "quick":case "taskActions":case "completeTask":case "reschedule":case "defer":case "prioritize":case "refile":
         return task(action)
+      case "mark":return mark(selected)
+      case "copyMarks":return copyMarks()
+      case "details":
+        if(editing) {dispatch("fields");return}
+        if(following){closeDetails();return}
+        following=true
+        void tick().then(()=>tree?.focus())
+        break
+      case "nextCopy":case "previousCopy":return appearance(action==="nextCopy"?1:-1)
       case "narrow":
-        if(!writable.length)return
+        if(matchMedia("(max-width: 740px)").matches) following=false
         if(filtering && filterInput===document.activeElement){closeFilter();return}
         filtering=true
         void tick().then(()=>filterInput?.focus())
         break
-      case "editEntry":case "newEntry":return openOrg(action==="newEntry")
+      case "editEntry":
+        if(!canEdit && outline?.rows[selected]?.[4]?.kind==="leaf")return void dispatch("details")
+        if(!canEdit)return tree?.act("toggle")
+        return openOrg(false)
+      case "newEntry":return openOrg(true)
       case "undoOrg":case "redoOrg":return historyOrg(action==="undoOrg"?"undo":"redo")
       case "build":
         if(!native){manage("visual");return}
@@ -743,7 +807,7 @@
         break
       case "edit":
         editor?.remember()
-        building=false
+        if(!editing && !native)building=false
         editing=!editing
         maximized=""
         finding=false
@@ -759,7 +823,7 @@
         if(visual) {
           if(action==="focusEditor") showPanel("editor")
           if(action==="focusTree") showPanel("preview")
-          if(action==="layout") weights={structure:22,properties:34,editor:36,preview:44}
+          if(action==="layout") weights={structure:39,editor:36,preview:61}
         }
         if(action==="layout") split=50
         maximized=""
@@ -802,8 +866,8 @@
         if(action==="evaluate") evaluate()
         else editor?.definition()
         break
-      case "fields":if(!busy && workspace.generation)exploring=true;return
-      case "script":case "visual":case "native":case "create":case "duplicate":case "delete":case "rename":case "revert":case "saveAs":
+      case "fields":if(!busy && workspace.generation && workspace.sources.length)exploring=true;else notice="Choose a source to browse its fields.";return
+      case "script":case "visual":case "create":case "duplicate":case "delete":case "rename":case "revert":case "saveAs":
         if(action!=="revert" || activeDraft.revision) manage(action)
         break
       case "copy":
@@ -833,13 +897,13 @@
   function capture(e:KeyboardEvent){
     if(exploring || daily || openedOrg || orgBusy) return
     if(!workspace || menu || e.isComposing || e.altKey || e.metaKey) return
-    if(!visual && writable.length && e.ctrlKey && ["z","y"].includes(e.key.toLowerCase()) &&
+    if(!editing && writable.length && e.ctrlKey && ["z","y"].includes(e.key.toLowerCase()) &&
        (e.target as Element).closest(".tree")){
       e.preventDefault()
       void historyOrg(e.shiftKey || e.key.toLowerCase()==="y"?"redo":"undo")
       return
     }
-    if(visual && e.ctrlKey && ["z","y"].includes(e.key.toLowerCase()) &&
+    if(editing && e.ctrlKey && ["z","y"].includes(e.key.toLowerCase()) &&
         !(e.target as Element).closest(".cm-editor,input,textarea,[contenteditable]")){
       e.preventDefault()
       editor?.history(e.shiftKey || e.key.toLowerCase()==="y")
@@ -856,7 +920,10 @@
     if(exploring || daily || openedOrg || orgBusy) return
     if(!workspace || menu || e.defaultPrevented || e.isComposing) return
     const cmd=shortcut(e)
-    if(cmd==="cancel" && filtering && !finding && (e.target as Element).closest(".filter-bar,.tree")){
+    if(cmd==="cancel" && following && !editing && !finding && !filtering){
+      e.preventDefault()
+      closeDetails()
+    } else if(cmd==="cancel" && filtering && !finding && (e.target as Element).closest(".filter-bar,.tree")){
       e.preventDefault()
       closeFilter()
     } else if(cmd==="cancel" && finding){
@@ -907,6 +974,8 @@
   <div class="tools panel-title">
     <strong class={{stale:p==="preview" && !!stale}}>{p==="preview" && stale?"Stale preview":titles[p]}</strong>
     <span class="grow"></span>
+    {#if p==="preview" && paused}<button onclick={()=>dispatch("run")}>Run</button>{/if}
+    {#if p==="preview" && busy==="view"}<button onclick={cancel}>Cancel</button>{/if}
     {#if p==="preview"}<button aria-pressed={!paused} onclick={()=>dispatch("pause")}>{paused?"Paused":"Live"}</button>{/if}
     {#if p==="editor"}{@render emacsToggle()}<button onclick={()=>dispatch("reference")}>Reference</button>{/if}
     <button title={"Maximize or restore "+titles[p]} aria-label={"Maximize or restore "+titles[p]} onclick={()=>maximize(p)}>{maximized?"Restore":"⤢"}</button>
@@ -925,84 +994,64 @@
 {#snippet brand()}
   <strong class="brand"><img src="/icon.svg" width="22" height="22" alt="">Reorg</strong>
 {/snippet}
-{#snippet tool(action:Command,icon:Parameters<typeof Icon>[1]["name"])}
-  <button class="icon" aria-label={commands[action][1]} title={commands[action][1]+"  ("+commands[action][0]+")"}
-    onclick={()=>dispatch(action)}><Icon name={icon}/></button>
-{/snippet}
-
 <div class={["shell",{dark,organizer:writable.length>0}]}>
 {#if !workspace}
   <main class="gate">
-    <form onsubmit={connect}>
+    <section aria-live="polite">
       {@render brand()}
-      <h1>Connect to workspace</h1>
-      <label for="code">Paste the pairing code from your terminal.</label>
-      <div class="line"><input type="password" id="code" bind:value={code} autocomplete="off" required/>
-        <button class="primary" disabled={pairing}>Connect</button></div>
-      {#if error}<p role="alert">{error}</p>{/if}
-    </form>
+      {#if connecting}
+        <h1>Opening workspace…</h1>
+      {:else}
+        <h1>Open Reorg from the terminal</h1>
+        {#if error}<p role="alert">{error}</p>{/if}
+        <p>Press <kbd>Enter</kbd> in the terminal running Reorg, then open the new link in this tab.</p>
+      {/if}
+    </section>
   </main>
 {:else}
-  <header>
+  {#if !menu}<input hidden type="file" accept=".reorg" bind:this={templateFile} onchange={openTemplate}/>{/if}
+  <header class="workspace-bar">
     {@render brand()}
     <span class="divider"></span>
-    <button class="picker" aria-label="Choose template" title="Choose template (t)" onclick={()=>dispatch("picker")}>
+    <button class="picker" aria-label="Choose template" title="Switch views (t)" onclick={()=>dispatch("picker")}>
       <span>{activeDraft.name}{dirty(activeDraft)?" •":""}</span><Icon name="down"/>
     </button>
-    {@render tool("previous","left")}{@render tool("next","right")}
-    <span class="divider"></span>
-    <button class="mode" aria-pressed={editing} title="Toggle Work and Edit (F2)" onclick={()=>dispatch("edit")}>
-      {editing?"Work":"Edit"} <kbd>F2</kbd>
-    </button>
-    {#if native}
-      <button class="mode" aria-pressed={visual} onclick={()=>dispatch("build")} title="Toggle visual builder (F3)">
-        {visual?"Text view":"Build"} <kbd>F3</kbd>
-      </button>
-    {:else}<button class="mode" onclick={()=>manage("visual")}>New visual view</button>{/if}
-    <button onclick={()=>manage("script")} title="New JavaScript view">＋ View</button>
-    <button disabled={!!busy || !workspace.generation} onclick={()=>dispatch("fields")} title="Browse record fields (F7)">Fields <kbd>F7</kbd></button>
     <span class="grow"></span>
-    {#if native && (params.length || info?.inputs.length || activeDraft.config)}<button onclick={parameters}>Parameters</button>{/if}
-    {@render tool("find","find")}
-    {@render tool("collapse","collapse")}{@render tool("expand","expand")}
-    <span class="divider"></span>
-    <button aria-label="List sources" title="List sources (f)" onclick={()=>dispatch("sources")}>
-      <Icon name="sources"/><span class="optional">{workspace.sources.length} {workspace.sources.length===1?"source":"sources"}</span>
+    {#if editing}
+      {#if native}
+        <div class="editor-modes">
+          <button aria-pressed={visual} title="Switch editors (F3)" onclick={()=>!visual && dispatch("build")}>Builder</button>
+          <button aria-pressed={!visual} title="Switch editors (F3)" onclick={()=>visual && dispatch("build")}>Code</button>
+        </div>
+      {/if}
+      <span class="grow"></span>
+      <button class="optional" onclick={()=>dispatch("undo")}>↶ Undo</button>
+      <button class="optional" onclick={()=>dispatch("redo")}>↷ Redo</button>
+      <button class="primary" onclick={()=>dispatch("save")} disabled={activeDraft.writing || busy==="reload"}>{activeDraft.writing?"Saving…":"Save view"}</button>
+    {:else}
+      <button class="find-trigger" aria-label="Find in outline" onclick={()=>dispatch("find")}>
+        <Icon name="find"/><span class="optional">Find in view</span><kbd>/</kbd></button>
+      <button title="Filter entries" aria-pressed={filtering} onclick={()=>filtering?closeFilter():dispatch("narrow")}>Filter</button>
+      <span class="grow"></span>
+      {#if writable.length}
+        <button class="primary capture-button" disabled={!!busy || orgBusy} onclick={()=>task("quick")}>＋ Capture</button>
+      {/if}
+      <button title="Follow the selected entry (v)" aria-pressed={following} onclick={()=>dispatch("details")}>Details</button>
+    {/if}
+    <button class="mode" aria-pressed={editing} title="Edit view or return to outline (F2)" onclick={()=>dispatch(!editing && native && !openedEditor?"build":"edit")}>
+      {editing?"Done":"Edit view"} <kbd>F2</kbd>
     </button>
-    {@render tool("reload","reload")}{@render tool("theme",dark?"light":"dark")}{@render tool("help","help")}
+    <button aria-label="More options" title="More options" class="more" onclick={()=>show("more")}>•••</button>
   </header>
-
-  {#if writable.length}
+  {#if orgBusy || orgNotice || priorOrg!==undefined}
     <div class="org-tools line" role="group" aria-label="Org files">
-      <button class="primary capture-button" disabled={!!busy || orgBusy} onclick={()=>task("quick")}>＋ Capture <kbd>q</kbd></button>
-      <button disabled={!canEdit} onclick={()=>task("taskActions")}>Actions <kbd>a</kbd></button>
-      <button disabled={!canEdit} onclick={()=>openOrg(false)}>Edit entry <kbd>Enter</kbd></button>
-      <button disabled={!!busy || orgBusy} onclick={()=>openOrg(true)}>New entry <kbd>i</kbd></button>
-      {#if writable.length>1}
-        <select aria-label="New entry file" value={newFile || writable[0].alias} onchange={e=>newFile=e.currentTarget.value}>
-          {#each writable as file}<option>{file.alias}</option>{/each}
-        </select>
-      {/if}
-      <span class="divider"></span>
-      <button aria-pressed={filtering} onclick={()=>filtering?closeFilter():dispatch("narrow")}>Filter <kbd>\</kbd></button>
-      <button title={workspace.history?.undo} disabled={!workspace.history?.undo || !!busy || orgBusy} onclick={()=>historyOrg("undo")}>Undo save</button>
-      <button title={workspace.history?.redo} disabled={!workspace.history?.redo || !!busy || orgBusy} onclick={()=>historyOrg("redo")}>Redo save</button>
-      <span class="grow"></span>
       <span role="status">{orgBusy?"Updating…":orgNotice}</span>
-      {#if priorOrg!==undefined}
-        <button onclick={()=>priorOrg=undefined}>Discard kept draft</button>
-      {/if}
-    </div>
-  {/if}
-  {#if writable.length && !editing && drafts.length>1}
-    <nav class="daily-tabs line" aria-label="Switch views">
-      {#each drafts.slice(0,8) as d,i}
-        <button aria-current={i===entry?"page":undefined} onclick={()=>choose(i)}>{d.name}{dirty(d)?" •":""}</button>
-      {/each}
-      {#if drafts.length>8}<button onclick={()=>show("picker")}>More…</button>{/if}
+      {#if workspace.history?.undo}<button onclick={()=>historyOrg("undo")}>Undo</button>{/if}
+      {#if workspace.history?.redo}<button onclick={()=>historyOrg("redo")}>Redo</button>{/if}
+      {#if priorOrg!==undefined}<button onclick={()=>priorOrg=undefined}>Discard kept draft</button>{/if}
       <span class="grow"></span>
-      {#if canEdit}<span class="shortcut-guide"><kbd>x</kbd> Complete　<kbd>s</kbd> Schedule　<kbd>j</kbd> Defer　<kbd>!</kbd> Priority　<kbd>m</kbd> Refile</span>{/if}
-    </nav>
+      {#if !orgBusy}<button aria-label="Dismiss status" onclick={()=>orgNotice=""}><Icon name="close"/></button>{/if}
+    </div>
   {/if}
   {#if filtering}
     <div class="filter-bar line">
@@ -1012,16 +1061,18 @@
       <select aria-label="Filter file" value={filter.source} onchange={e=>{filter.source=e.currentTarget.value;refilter()}}>
         <option value="">All files</option>{#each workspace.sources as f}<option value={f.alias}>{f.filename??f.alias}</option>{/each}
       </select>
-      <select aria-label="Filter state" value={filter.state} onchange={e=>{filter.state=e.currentTarget.value;refilter()}}>
+      {#if workspace.sources.some(s=>s.adapter==="org")}<select aria-label="Filter state" value={filter.state} onchange={e=>{filter.state=e.currentTarget.value;refilter()}}>
         <option value="">All states</option><option value="todo">Open</option><option value="done">Completed</option><option value="none">No keyword</option>
-      </select>
+      </select>{/if}
       <button onclick={closeFilter}>Clear <kbd>Esc</kbd></button>
     </div>
   {/if}
-  {#if !busy && !error && pristine(activeDraft) && !workspace.sources.length}
-    <div class="message">
-      <button onclick={()=>dispatch("library")}>Manage templates</button>
-      <span>Open a .reorg file or {editing?"edit":"press F2 to edit"} this view. Try <code>from org("*.org")</code> to read Org files in the launch folder.</span>
+  {#if !busy && !editing && pristine(activeDraft) && !workspace.sources.length}
+    <div class="start-view">
+      <h2>What would you like to see?</h2>
+      <p>Choose files for a new view or open a saved template.</p>
+      <button class="primary" onclick={()=>manage("visual")}>Create a view</button>
+      <button onclick={()=>templateFile?.click()}>Open a .reorg file…</button>
     </div>
   {/if}
   {#if activeDraft.saveError}
@@ -1059,35 +1110,13 @@
     </div>
   {/if}
 
-  {#if visual}
-    <div class="tools build-tools">
-      <button class="run" onclick={()=>dispatch("run")}>Run</button>
-      <button onclick={()=>dispatch("save")} disabled={activeDraft.writing}>{dirty(activeDraft)?"Save •":"Save"}</button>
-      <button onclick={()=>dispatch("library")}>Manage</button>
-      <span class="divider"></span>
-      <button onclick={()=>dispatch("undo")}>↶ Undo</button>
-      <button onclick={()=>dispatch("redo")}>↷ Redo</button>
-      {#if busy==="view"}<button onclick={cancel}>Cancel</button>{/if}
-      <span class="grow"></span>
-      {#each panels as p}
-        <button aria-pressed={visible(p)} onclick={()=>togglePanel(p)}>{titles[p]}</button>
-      {/each}
-    </div>
-  {/if}
-  <main class={["panes",{building:visual,split:editing && !visual && !maximized}]} style:grid-template-columns={visual?tracks:undefined} style:--split={split+"%"} bind:this={main} tabindex="-1">
+  <main class={["panes",{inspect:following && !editing && !!outline,building:visual,split:editing && !visual && !maximized}]} style:grid-template-columns={visual?tracks:undefined} style:--split={split+"%"} bind:this={main} tabindex="-1">
     {#if visual}
       {#key activeDraft.id+":"+activeDraft.reset}
-        {#if script}
-          <ScriptBuilder draft={activeDraft} language={workspace} bind:this={builder} bind:pos
-            {reveal} link={v=>linked=v} fields={()=>dispatch("fields")}
+        <ScriptBuilder draft={activeDraft} language={workspace} bind:this={builder} bind:pos
+            {reveal} probe={interactive?inspect:undefined} link={v=>linked=v} fields={()=>dispatch("fields")}
             apply={(expected,edits,anchor)=>{if(!editor)throw Error("Editor loading");editor.apply(expected,edits,anchor)}}
-            {visible} {bar} {divider} showProps={()=>{if(!visible("properties"))showPanel("properties")}}/>
-        {:else}
-        <Builder draft={activeDraft} language={workspace} bind:this={builder} bind:pos {selected} ready={!!interactive}
-          table={stale?undefined:outline?.table} {reveal} probe={inspect} link={v=>linked=v}
-          apply={(expected,edits,anchor)=>{if(!editor) throw new Error("Editor loading");editor.apply(expected,edits,anchor)}}
-          {visible} {bar} {divider} showProps={()=>{if(!visible("properties"))showPanel("properties")}}/>
-        {/if}
+            {visible} {bar} {divider} empty={stale?undefined:info?.empty}/>
       {/key}
     {/if}
     {#if editing && EditorComponent}
@@ -1095,9 +1124,6 @@
         {#if visual}{@render bar("editor")}{:else}
         <div class="tools">
           <button class="run" onclick={()=>dispatch("run")} title="Run preview (Ctrl+Enter)" disabled={busy==="reload"}>Run</button>
-          <button onclick={()=>dispatch("save")} title="Save template (Ctrl+Shift+Enter)" disabled={activeDraft.writing || busy==="reload"}>
-            {activeDraft.writing?"Saving…":dirty(activeDraft)?"Save •":"Save"}
-          </button>
           <button onclick={()=>dispatch("library")}>Manage</button>
           {#if native}<button onclick={()=>dispatch("evaluate")} disabled={!interactive}>Evaluate</button>{/if}
           <span class="grow"></span>
@@ -1133,9 +1159,10 @@
           <button onclick={()=>dispatch("preview")} aria-label={commands.preview[1]} title={commands.preview[1]}>{maximized?"Restore":"⤢"}</button>
         </div>
       {/if}
-    {#if outline}
+    {#if outline && !(!editing && pristine(activeDraft) && !workspace.sources.length)}
       {#key outline}
-        <Tree model={outline} label={activeDraft.name} bookmark={saved} {dispatch} bind:this={tree}
+        <Tree model={outline} {marks} {mark} following={following && !editing}
+          empty={info?.inputs.some(input=>input.state && input.type==="Date")?"Nothing scheduled for this day.":"No entries match this view."} label={activeDraft.name} bookmark={saved} {dispatch} bind:this={tree}
           {bound} {activate} enabled={interactive} pick={visual?pick:undefined} highlight={visual && !stale?linked:undefined}
           status={(i,n)=>{
             if(probing && busy==="view" && selected!==outline?.selected) supersede()
@@ -1143,30 +1170,47 @@
             position=i;total=n
           }}/>
       {/key}
-    {:else if !busy}
+    {:else if !busy && !outline}
       <p class="blank">Choose a template with <kbd>t</kbd> or reload sources with <kbd>r</kbd>.</p>
     {/if}
     </section>
+    {#if following && !editing && outline}
+      <Details {workspace} {client} {outline} {selected} {canEdit} {dispatch} {jump} close={closeDetails}
+        target={resultJob&&!busy&&!stale&&selected>=0?selection():undefined}/>
+    {/if}
   </main>
   <footer>
+    {#if marks.size}
+      <span>{marks.size} marked · {marked.length} {marked.length===1?"entry":"entries"}</span>
+      <button onclick={copyMarks}>Copy marked entries</button>
+      <button onclick={()=>marks=new Set()}>Clear marks</button>
+    {:else}
     <span class="optional">{workspace.name}</span>
-    {#if editing}<span>{script?"JS view":native?".reorg":"JSON"}</span>{/if}
+    {#if editing}<span>{native?"JS view":"JSON"}</span>{/if}
     {#if stale && (!editing || maximized==="editor")}<strong class="stale">Stale preview</strong>{/if}
     {#if outline}
-      <span>{outline.table.occurrences.toLocaleString()} occurrences</span>
-      <span>{position.toLocaleString()} / {total.toLocaleString()} visible</span>
+      <span>{outline.appearances.size.toLocaleString()} {outline.appearances.size===1?"entry":"entries"}{outline.entryRows>outline.appearances.size?" shown "+outline.entryRows.toLocaleString()+" times":""}</span>
+      {#if total}<span class="optional">Row {position.toLocaleString()} of {total.toLocaleString()}</span>{/if}
+      {#if !editing && workspace.sources.length}
+        <button onclick={()=>dispatch("sources")}>{workspace.sources.length} {workspace.sources.length===1?"source":"sources"}{!writable.length?" · Read-only":""}</button>
+      {/if}
+      {#if !editing && canEdit}
+        <button onclick={()=>dispatch("taskActions")}>Actions <kbd>a</kbd></button>
+        <button class="optional" onclick={()=>dispatch("editEntry")}>Edit entry <kbd>Enter</kbd></button>
+      {/if}
     {/if}
     {#if workspace.warnings.length || outline?.table.warnings.length}
       <button onclick={()=>show("sources")}>Warnings</button>
     {/if}
     <span class="grow"></span>
-    <span class="hints">{#if visual && !script}<kbd>Insert</kbd> Add <kbd>Alt + arrows</kbd> Move <kbd>F3</kbd> Toggle builder{:else if editing}<kbd>{completionKey}</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
+    {/if}
+    <span class="hints">{#if editing}<kbd>{completionKey}</kbd> Complete <kbd>Ctrl+Enter</kbd> Run <kbd>Ctrl+Shift+Enter</kbd> Save{:else}<kbd>t</kbd> Templates <kbd>/</kbd> Find{/if} <kbd>F8</kbd> Commands</span>
   </footer>
 
   {#if exploring}
     <FieldDialog {client} {workspace} template={native?normalized(activeDraft.text):undefined}
       target={resultJob&&!stale&&selected>=0&&outline?.rows[selected]?.[4]?.kind!=="heading"?selection():undefined}
-      close={closeFields} apply={applyField} refresh={refreshFields} insert={script && editing && !visual?insertField:undefined}/>
+      close={closeFields} apply={applyField} refresh={refreshFields} insert={native && editing && !visual?insertField:undefined}/>
   {:else if daily}
     <Quick initial={daily} entry={openedOrg} {workspace} {client} done={finishOrg} reload={reloadTask}
       seed={captureDraft} remember={s=>captureDraft=s} close={()=>{if(daily==="quick")captureDraft=undefined;closeOrg()}}/>
@@ -1177,11 +1221,35 @@
     {/key}
   {/if}
   <dialog bind:this={dialog} class={{manual:menu==="reference"}} oncancel={e=>{e.preventDefault();if(!committing)dismiss()}} aria-label={title}>
+    {#if menu==="library" || menu==="picker"}
+      <input hidden type="file" accept=".reorg" bind:this={templateFile} onchange={openTemplate}/>
+    {/if}
     <div class="menu-head">
       <strong>{title}</strong>
       <button disabled={committing} aria-label="Close" onclick={dismiss}><Icon name="close"/></button>
     </div>
-    {#if menu==="params"}
+    {#if menu==="destination"}
+      <div class="choices">
+        {#each writable as file}
+          <button onclick={()=>{dismiss();void openOrg(true,undefined,file.alias)}}>{file.filename}<small>{file.alias}</small></button>
+        {/each}
+      </div>
+    {:else if menu==="more"}
+      {#if visual}
+        <div class="line panels"><strong>Panels</strong>
+          {#each panels as p}
+            <button aria-pressed={visible(p)} onclick={()=>togglePanel(p)}>{titles[p]}</button>
+          {/each}
+        </div>
+      {/if}
+      <div class="choices">
+        {#each (["visual","library","sources","reload","fields",...(native && (params.length || info?.inputs.length || activeDraft.config)?["parameters"]:[]),
+          ...(writable.length?["newEntry",...(canEdit?["editEntry","taskActions"]:[])]:[]),
+          ...(outline?.rows[selected]?.[4]?.record!==undefined?["mark"]:[]),"expand","collapse","theme","help"] as Command[]) as cmd}
+          <button aria-label={commands[cmd][1]} onclick={()=>{dismiss();dispatch(cmd)}}>{commands[cmd][1]}{#if commands[cmd][0]}<kbd>{commands[cmd][0]}</kbd>{/if}</button>
+        {/each}
+      </div>
+    {:else if menu==="params"}
       <form class="manage choices" onsubmit={applyParameters}>
         <p>Use plain text for dates, times and strings. Enter lists as JSON arrays. Clear a field to use its default.</p>
         {#each params as p}
@@ -1234,7 +1302,6 @@
           <button onclick={()=>manage(action)} disabled={activeDraft.writing || action==="revert" && !activeDraft.revision ||
             action==="saveAs" && busy==="reload"}>{commands[action][1]}</button>
         {/each}
-        <input hidden type="file" accept=".reorg" bind:this={templateFile} onchange={openTemplate}/>
         <button disabled={activeDraft.writing || busy==="reload"} onclick={()=>templateFile?.click()}>Open .reorg file…</button>
         <button onclick={()=>{dismiss();dispatch("copy")}}>Copy draft</button>
       </div>
@@ -1247,30 +1314,39 @@
           <label>Template name<input bind:this={input} bind:value={name} maxlength="120" required/></label>
           {#if operation==="visual"}
             <label>Start with
-              <select aria-label="Starter" bind:value={templateStyle}>
-                <option value="blank">Blank list</option>
+              <select aria-label="Starter" bind:value={templateStyle} onchange={e=>{if(e.currentTarget.value==="files")folderMode=true}}>
+                <option value="blank">Simple list</option>
+                {#if workspace.roots?.length}<option value="files">File browser</option>{/if}
                 <option value="columns">Two columns</option>
                 <option value="grouped">Source groups and counts</option>
                 <option value="daily">Interactive Org day</option>
               </select>
             </label>
           {/if}
-          {#if operation==="native" || operation==="visual" || operation==="script"}
+          {#if operation==="visual" || operation==="script"}
+            {#if operation==="visual" && workspace.roots?.length && templateStyle!=="files"}
+              <div class="line">
+                <button type="button" aria-pressed={folderMode} onclick={()=>folderMode=true}>Choose a folder</button>
+                <button type="button" aria-pressed={!folderMode} onclick={()=>{folderMode=false;sourceExpression=""}}>Registered files or expression</button>
+              </div>
+            {/if}
+            {#if folderMode && workspace.roots?.length}
+              <FolderPicker {client} roots={workspace.roots} listing={templateStyle==="files"} bind:sourceExpression bind:ready={folderReady}/>
+            {:else}
             <fieldset><legend>Sources</legend>
-            {#if operation==="script"}
               <label>From expression<input bind:value={sourceExpression} placeholder={'org("*.org")'} /></label>
               <small>Enter a source expression or select registered aliases below.</small>
-            {/if}
             {#each workspace.sources.filter(s=>!s.selectedByPath) as s}
               <label><input type="checkbox" disabled={!!sourceExpression.trim()} bind:group={aliases} value={s.alias}/> {s.alias}</label>
             {/each}
             </fieldset>
+            {/if}
           {/if}
         {/if}
         {#if problem}<p role="alert">{problem}</p>{/if}
         <div class="line"><span class="grow"></span>
           <button type="button" disabled={committing} onclick={dismiss}>Cancel</button>
-          <button class="primary" disabled={committing}>{title}</button></div>
+          <button class="primary" disabled={committing || folderMode && !folderReady}>{operation==="visual"?"Preview view":title}</button></div>
       </form>
     {:else if menu==="reference"}
       <input bind:this={input} aria-label="Search reference" placeholder="Search properties, functions and fields…" bind:value={query}/>
@@ -1285,21 +1361,12 @@
             <p><kbd>C-s</kbd> Search · <kbd>C-s/r</kbd> Next/previous match in search · <kbd>M-/</kbd> Complete · <kbd>C-x C-s</kbd> Save template. Use the browser’s Paste menu for the system clipboard.</p>
           </details>
         {/if}
-        {#if script}
+        {#if native}
           <p>Each view starts with a source. Type a dot to see fields, or press F7 on a record to see sample values. Use {completionKey} for completion.</p>
           <p>Use <code>.tags[0]</code> for the first tag, <code>.@tags</code> for every tag, and <code>.!outlinePath</code> to group by successive ancestors.</p>
           <dl>
             {#each scriptReference as example}
               {#if example.toLowerCase().includes(query.toLowerCase())}<dt><code>{example}</code></dt>{/if}
-            {/each}
-          </dl>
-        {:else if native}
-          <p>Start with <code>(view tasks (from ["source"]) (format .title))</code>. Use {completionKey} for suggestions, F4 to visit a problem and Evaluate to inspect an expression at the cursor.</p>
-          <dl>
-            {#each [...referenceNative().values()] as h}
-              {#if (h.detail+" "+h.info).toLowerCase().includes(query.toLowerCase())}
-                <dt>{h.detail}</dt><dd>{h.info}</dd>
-              {/if}
             {/each}
           </dl>
           {#each Object.entries(workspace.libraries??{}) as [id,lib]}
@@ -1328,6 +1395,13 @@
       <input bind:this={input} aria-label={menu==="picker"?"Search templates":"Search commands"} placeholder="Type to filter…"
         role="combobox" aria-expanded="true" aria-controls="choices" aria-activedescendant={menuItems.length?"choice-"+cursor:undefined}
         bind:value={query} oninput={()=>cursor=0} onkeydown={pickerKey}/>
+      {#if menu==="picker"}
+        <div class="line view-options">
+          <button onclick={()=>manage("visual")}>＋ New view</button>
+          <button onclick={()=>templateFile?.click()}>Open .reorg file…</button>
+          <button onclick={()=>show("library")}>Manage</button>
+        </div>
+      {/if}
       <div class="choices" id="choices" role="listbox" aria-label="Choices">
         {#each menuItems as item,i}
           <button id={"choice-"+i} role="option" aria-selected={cursor===i} tabindex="-1"

@@ -1,16 +1,20 @@
-(view desk
-  (use studio-tools as tools)
-  (style alert :tone danger :weight bold)
-  (defn waiting? [task] (= task.todo "WAITING"))
-  (from ["studio" "events"])
-  (where (not (missing? .todo)))
-  (format (tools/task-row record))
-  (branch
-    (group status .todo)
-    (order (using tools/status-order key))
-    (sort .title))
-  (section blocked "Follow up"
-    (where (waiting? record))
-    (sort .properties.CATEGORY .title)
-    (format (lines (tools/task-row record)
-                   (line (span alert "Waiting") "  " (join ", " .localTags))))))
+view "desk" {
+  use "studio-tools" as tools
+  style alert = {tone: "danger", weight: "bold"}
+  function waitingQ(task) {
+    return (task.todo === "WAITING")
+  }
+  from ["studio", "events"]
+  where !missing(.todo)
+  format tools["task-row"](record)
+  group {
+    group .todo as status
+    sort groups key using tools["status-order"]
+    sort .title
+  }
+  section "Follow up" as "blocked" {
+    where waitingQ(record)
+    sort .properties.CATEGORY, .title
+    format lines(tools["task-row"](record), line(span(alert, "Waiting"), "  ", join(", ", .localTags)))
+  }
+}

@@ -1,10 +1,11 @@
-(view hours
-  (from ["studio" "events"])
-  (expand event .events)
-  (where (= event.kind "clock"))
-  (group category .properties.CATEGORY)
-  (measure minutes (sum (objects event) event.minutes))
-  (order key)
-  (heading (concat key "   ·   " (duration total.minutes)))
-  (sort (desc event.slots.0.day))
-  (format (concat (duration event.minutes) "    " .title)))
+view "hours" {
+  from ["studio", "events"]
+  expand event = .events
+  where (event.kind === "clock")
+  group .properties.CATEGORY as category
+  measure minutes = sum(objects(event), event.minutes)
+  sort groups key
+  heading concat(key, "   ·   ", duration(total.minutes))
+  sort event.slots[0].day descending
+  format concat(duration(event.minutes), "    ", .title)
+}

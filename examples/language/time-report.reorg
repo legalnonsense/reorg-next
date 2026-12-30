@@ -1,19 +1,24 @@
-(view time-report
-  (style overtime :tone danger :underline true)
-  (defn report [name minutes]
-    (line name " · " (span (if (> minutes 60) overtime emphasis) (duration minutes))))
-  (from ["notes"])
-  (expand clock .events)
-  (where (= clock.kind "clock"))
-  (expand tag .tags)
-  (group all "Clock total")
-  (measure minutes (sum (objects clock) clock.minutes))
-  (heading (report key total.minutes))
-  (branch
-    (group labels tag)
-    (measure minutes (sum (objects clock) clock.minutes))
-    (heading (report key total.minutes))
-    (sort clock.slots.0.day)
-    (format (row (cell 10 left clip clock.slots.0.day)
-                 (cell 9 right clip (duration clock.minutes))
-                 (cell (flex 1 10) left wrap .title)))))
+view "time-report" {
+  style overtime = {tone: "danger", underline: true}
+  function report(name, minutes) {
+    return line(name, " · ", span(((minutes > 60) ? overtime : emphasis), duration(minutes)))
+  }
+  from ["notes"]
+  expand clock = .events
+  where (clock.kind === "clock")
+  expand tag = .tags
+  group "Clock total" as all
+  measure minutes = sum(objects(clock), clock.minutes)
+  heading report(key, total.minutes)
+  group {
+    group tag as labels
+    measure minutes = sum(objects(clock), clock.minutes)
+    heading report(key, total.minutes)
+    sort clock.slots[0].day
+    format row(
+      cell(10, left, clip, clock.slots[0].day),
+      cell(9, right, clip, duration(clock.minutes)),
+      cell(flex(1, 10), left, wrap, .title)
+    )
+  }
+}

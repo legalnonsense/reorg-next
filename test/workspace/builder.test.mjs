@@ -1,106 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
 import {Coordinator} from '../../dist/workspace/coordinator.js'
 import {demoLibrary,result} from './fixtures.mjs'
-import {indexDraft,at,add,checked,source,branch,step,clause,move,shift,one,remove,replace,wrap,op,body,inherited,
-  protectedRegion,identifierText,swap} from '../../dist/workspace/builder.js'
-import {starter,choices,create,suggestions} from '../../dist/workspace/controls.js'
-import {normalized,rawRange,applyEdits} from '../../dist/workspace/drafts.js'
-import {projectReorg} from '../../dist/language/index.js'
+import {starter} from '../../dist/workspace/controls.js'
+import {normalized,applyEdits} from '../../dist/workspace/drafts.js'
+import {readReorg,compileReorg,projectReorg} from '../../dist/language/index.js'
+import {insertScriptClause,fieldPatch,fieldPath} from '../../dist/workspace/script-tools.js'
 
-const odd='title) (where false) ;'
-const language={sources:[{alias:'a',adapter:'org',count:2,fields:[['title'],[odd],['0'],['tags'],['tags',''],['path','nested name']]}],
-  functions:[],libraries:{org:{revision:'test',text:readFileSync('libraries/org.reorg','utf8')}}}
-const index=text=>indexDraft(text,language)
-const apply=(i,p)=>applyEdits(i.raw,checked(i,language,p))
-const site=(i,k,n=0)=>i.places.filter(p=>op(p.form)===k)[n]
-const before='(view example (from ["a"]) '
-
-test('every starter compiles, independent of the display name and selected aliases',()=>{
-  for(const k of ['blank','grouped','columns','daily']) {
-    const i=index(starter(k,['a'],true,'42) 🌳 ; test'))
-    assert.equal(i.root.items[1].value,'view-42-test')
-    const options=choices(i,i.root,language)
-    assert.equal(options.some(o=>o.kind==='format'),k==='daily')
-    assert.equal(options.some(o=>o.kind==='use:org'),k!=='daily')
+test('every visual starter produces editable JS with quoted names and sources',()=>{
+  for(const kind of ['blank','columns','grouped','daily']){
+    const text=starter(kind,['a"b'],true,'42) 🌳 ; test')
+    const p=compileReorg(text)
+    assert.equal(p.document.script.kind,'view')
+    assert.deepEqual(p.template.from,['a"b'])
+    assert.equal(compileReorg(starter(kind,[],true,'A','org("*.org")')).document.fileGroups[0][0].pattern,'*.org')
   }
-  assert.throws(()=>identifierText('a) (where false)'))
-  assert.throws(()=>index(before+'(where ' ))
-  const i=index(starter('blank',[],false))
-  assert.throws(()=>apply(i,add(i,i.root,'branch','(branch (append ["other"]))')),/Unavailable source/)
-  assert.throws(()=>checked(i,language,{edits:[replace(i.root,''),replace(i.root,'')]}),/Overlapping/)
 })
 
-test('minimal label change, attached comments, mixed separators and unsupported code survive moves',()=>{
-  const fn='  (defn fmt [s]\r\n    (let [k (fn [x] (upper x))]\n      (k s)))'
-  const a='; notes 🌳\n  (section a1 "α" (format   (fmt .title))) ; trailing'
-  const b='(section b1 "β"\r\n    (format (let [x 3] (text x))))'
-  const src='; banner\r\n(view example\n'+fn+'\r\n  (from ["a"])\r\n  '+a+'\n  '+b+')\n'
-  const i=index(src),p=site(i,'section'),q=site(i,'section',1)
-  assert.equal(rawRange(src,q.form),b)
-  assert.equal(apply(i,one(replace(p.form.items[2],'"A"'))),src.replace('"α"','"A"'))
-  const moved=apply(i,shift(i,p,'down'))
-  assert.ok(moved.includes(fn))
-  assert.ok(moved.includes(b+'\r\n  '+a))
-  assert.ok(moved.startsWith('; banner\r\n'))
-  assert.ok(apply(i,shift(i,q,'up')).includes(b+'\r\n  '+a))
-  assert.equal(apply(i,shift(i,p,'copy')).split(a).length,3)
-  assert.throws(()=>remove(i,q),/custom code/)
-  assert.throws(()=>remove(i,site(i,'defn')),/custom code/)
-  assert.throws(()=>apply(i,one(replace({from:0,to:8},''))),/comment/)
-  assert.throws(()=>apply(i,one(replace(site(i,'defn').form,''))),/fmt/)
-  const j=index(before+'(where true) ; last line\n  (where true))')
-  assert.equal(apply(j,remove(j,site(j,'where',1))),before+'(where true) ; last line\n)')
+test('visual edits keep unrelated functions, comments and line endings',()=>{
+  const source='view example {\r\n  // keep\n  function label(r) { return r.title }\r\n  from ["a"]\n  format label(record)\r\n}'
+  const text=normalized(source)
+  const field=fieldPatch(text,'',{name:'copy',expr:'.title'})
+  const modified=applyEdits(source,[field])
+  assert.equal(modified.replace(field.insert.replaceAll('\n','\r\n'),''),source)
+  assert.equal(compileReorg(modified).document.script.children.find(c=>c.kind==='field').kind,'field')
+  const odd='title) (where false) ;'
+  const key=fieldPath([odd])
+  const result=projectReorg({a:{adapter:'memory',key:'a',revision:'1',records:[{id:1,fields:{[odd]:'ok'}}]}},
+    'view Test {from all format '+key+'}')
+  assert.equal(result.tree[0].children[0].text,'ok')
 })
 
-test('step order and sibling scope changes cannot silently redirect a reference',()=>{
-  const i=index(before+'(branch (expand x [1]) (section left "Left" (format (text x)))) (branch (expand x [2])))')
-  const p=site(i,'section'),other=site(i,'branch',1)
-  assert.throws(()=>move(i,p,other,'inside'),/declaration supplies x/)
-  assert.throws(()=>apply(i,shift(i,p,'out')),/x/)
-  assert.throws(()=>move(i,site(i,'branch'),p,'inside'),/itself/)
-  assert.throws(()=>apply(i,remove(i,site(i,'expand'))),/x/)
-  assert.equal(at(i,p.form.items[2].from),p)
-  const a=index(before+'(format .title) (expand z [1]) (sort .title) (where (= z 1)))')
-  assert.throws(()=>apply(a,shift(a,site(a,'where'),'up')),/z/)
-  const b=index(apply(a,create(a,a.root,'compute',language)))
-  assert.deepEqual(body(b.root).filter(step).map(op),['expand','where','compute'])
-  const c=index(before+'(sort .title) (format .title) (branch (reset-sort) (format meta.source) (branch)))')
-  const child=site(c,'branch',1).form
-  assert.deepEqual(inherited(c,child,'sort'),[])
-  assert.equal(source(c.doc,inherited(c,child,'format').at(-1)),'(format meta.source)')
-  assert.ok(body(c.root).some(branch))
-})
-
-test('visual field completion quotes arbitrary keys, respects lexical scope and calls custom functions',()=>{
-  const i=index('(view v (defn decorate [r] "Render one" (upper r.title)) (from ["a"]) (expand item .tags) (format .title))')
-  const f=clause(i.root,'format').items[1]
-  const options=suggestions(i,f,language)
-  const lookup=n=>options.find(o=>o.name===n)
-  assert.equal(lookup('decorate').info,'Render one')
-  assert.equal(lookup('decorate').insert,'(decorate record)')
-  assert.equal(lookup('item').category,'Bindings')
-  assert.equal(lookup('.0').insert,'(at record "0")')
-  assert.equal(lookup('.path.nested name').insert,'(at (at record "path") "nested name")')
-  const inserted=lookup('.'+odd).insert
-  assert.equal(inserted,'(at record '+JSON.stringify(odd)+')')
-  const next=apply(i,one(replace(f,inserted)))
-  const result=projectReorg({a:{adapter:'memory',key:'synthetic',revision:'r',records:[{id:0,fields:{tags:['x'],[odd]:'Literal'}}]}},next)
-  assert.equal(result.tree[0].children[0].text,'Literal')
-  assert.ok(!suggestions(i,clause(i.root,'expand').items[2],language).some(o=>o.name==='item'))
-})
-
-test('opaque functions and comments permit wrapping, while preserving their original bytes',()=>{
-  const test='(let [x ; keep\r\n   .title] (not (missing? x)))'
-  const i=index(before+'(where '+test+')\n (sort .title meta.id))')
-  const f=clause(i.root,'where').items[1]
-  assert.ok(protectedRegion(i.doc,f))
-  const wrapped=apply(i,{edits:wrap(f,'(and ',' true)')})
-  assert.ok(wrapped.includes('(and '+test+' true)'))
-  const [,a,b]=clause(i.root,'sort').items
-  assert.equal(apply(i,swap(i,a,b)),i.raw.replace('.title meta.id','meta.id .title'))
-  assert.equal(normalized(i.raw),i.doc.text)
+test('a sibling cannot refer to a binding in another group',()=>{
+  const source='view Test { from all group "A" { let x = .title } group "B" {} }'
+  const b=readReorg(source).script.children.at(-1)
+  const next=applyEdits(source,[insertScriptClause(source,b,'format','x')])
+  assert.throws(()=>compileReorg(next),/Unavailable name x/)
+  compileReorg(source)
 })
 
 test('all seven visual exports reopen and run against one pinned synthetic workspace',async t=>{
@@ -112,8 +48,10 @@ test('all seven visual exports reopen and run against one pinned synthetic works
     const bytes=await result(host,i,i+2)
     const table=JSON.parse(new TextDecoder().decode(bytes))
     tables.push(table)
-    const parsed=indexDraft(lib.templates[i].text,host.state)
-    const owners=new Set(parsed.places.filter(p=>p.form===p.owner).map(p=>p.form.from))
+    const root=readReorg(lib.templates[i].text).script
+    const owners=new Set()
+    function walk(c){owners.add(c.from);c.children?.forEach(walk)}
+    walk(root)
     assert.equal(table.native.owners.length,table.rows.length)
     assert.ok(table.native.owners.every(offset=>owners.has(offset)))
     assert.equal(new Set(table.rows.map(r=>r[0])).size,table.rows.length)

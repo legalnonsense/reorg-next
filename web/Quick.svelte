@@ -23,6 +23,7 @@
   const form=untrack(()=>entry?.form)
   const types:CaptureKind[]=["task","event","note"]
   const typesLabel={task:"Task",event:"Event",note:"Note"}
+  let expanded=$state(!!restored)
   let mode=$state(untrack(()=>initial)),dialog:HTMLDialogElement
   let title=$state(untrack(()=>seed?.title??"")),type=$state<CaptureKind>("task")
   let file=$state(""),keyword=$state(""),day=$state(today),time=$state("")
@@ -142,7 +143,13 @@
             <button type="button" aria-pressed={type===kind} onclick={()=>{changeType(kind);dialog.querySelector("input")?.focus()}}>{typesLabel[kind]}</button>
           {/each}</div>
           <input data-first aria-label="Capture title" value={title} oninput={e=>title=e.currentTarget.value} required placeholder={typesLabel[type]+" title"} maxlength="4096"/>
-          <div class="daily-fields">
+          <div class="daily-destination">
+            <small>{target?.filename??file}{type==="task" && day?" · Scheduled "+day+(time?" at "+time:""):""}</small>
+            <button type="button" hidden={type==="event"} class="link" aria-expanded={expanded} onclick={()=>expanded=!expanded}>
+              {expanded?"Fewer options":"File and scheduling"}
+            </button>
+          </div>
+          <div class="daily-fields" hidden={!expanded && type!=="event"}>
             <label>File<select aria-label="Capture file" value={file} onchange={e=>changeType(type,e.currentTarget.value)}>
               {#each files as f}<option value={f.alias}>{f.filename} · {f.alias}</option>{/each}
             </select></label>

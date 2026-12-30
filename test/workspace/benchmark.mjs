@@ -59,9 +59,9 @@ for(const n of [100,1000,10000]) {
     const templates=['Agenda','Reverse'].map((name,i)=>{
       const file=i+(native?'.reorg':'.json')
       if(i) view.root.sort[0][1]='desc'
-      const format=mixed?'(if (= (mod .order 2) 0) (lines (span emphasis .title) (line slot.day)) .title)':'.title'
-      const text='(view bench (from ["main"]) (expand event .events) (expand slot event.slots) '+
-        '(sort ('+(i?'desc':'asc')+' slot.day)) (format '+format+'))'
+      const format=mixed?'(.order % 2 === 0 ? lines(span(emphasis,.title),line(slot.day)) : .title)':'.title'
+      const text='view bench { from ["main"] expand event = .events expand slot = event.slots '+
+        'sort slot.day '+(i?'descending':'ascending')+' format '+format+' }'
       writeFileSync(join(dir,file),native?text:JSON.stringify(view))
       return {name,file}
     })

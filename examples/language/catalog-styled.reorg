@@ -1,11 +1,14 @@
-(view catalog
-  (style highlight :tone accent :italic true)
-  (from ["items"])
-  (expand label .labels)
-  (group labels label)
-  (order key)
-  (measure n (count records))
-  (heading (line (span highlight key) " · " (text total.n)))
-  (sort .title)
-  (format (row (cell 3 center clip (text meta.id))
-               (cell (flex 1 8) left wrap .title))))
+view "catalog" {
+  style highlight = {tone: "accent", italic: true}
+  from ["items"]
+  expand label = .labels
+  group label as labels
+  sort groups key
+  measure n = count(records)
+  heading line(span(highlight, key), " · ", text(total.n))
+  sort .title
+  format row(
+    cell(3, center, clip, text(meta.id)),
+    cell(flex(1, 8), left, wrap, .title)
+  )
+}

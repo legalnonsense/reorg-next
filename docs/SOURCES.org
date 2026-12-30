@@ -1,8 +1,86 @@
-#+title: Choosing files in an outline
+#+title: Choosing files for a view
 
-* Open one template
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]]
 
-Save this as ~agenda.reorg~ beside your Org files.
+A *source* is a file Reorg reads to build a view. There are two steps. First, start Reorg in a folder you trust. Then tell the view which files in that folder to use. You can change that choice for each view.
+
+[[#folder][Open a folder]] · [[#open][Open a saved template]] · [[#external][Read another folder]] · [[#collections][Pick from a checklist]] · [[#options][Command options]]
+
+* See every heading in a folder
+:PROPERTIES:
+:CUSTOM_ID: folder
+:END:
+
+Suppose you have ~work.org~ and ~home.org~ in a folder called ~org~ in your home directory. You can use them where they are. The steps below leave both files read-only.
+
+Complete the [[file:../README.org::#launch-the-firefox-workspace][one-time setup]]. If the demo is still running, save any changes you want to keep and press *Ctrl+C* in the terminal.
+
+From the Reorg Next folder, run the following command. On Linux, ~"$HOME/org"~ means the ~org~ folder inside your home directory. Substitute the actual folder if yours has a different name. Keep the quotes if it contains spaces.
+
+#+begin_src sh
+npm run workspace -- "$HOME/org"
+#+end_src
+
+1. Open the link from the terminal in Firefox. Click *Create a view* or click the current view name and choose *＋ New view*. Name it ~My headings~.
+2. Keep *Simple list*. Check the folder name. Click a folder to enter it or *Up* to return. Choose *Include subfolders* if you keep notes in more than one place.
+3. Leave *Choose individual files* off for a view that includes new files on reload. Turn it on to pick just ~work.org~ and ~home.org~. Check the file count and access level.
+4. Click *Preview view*. Look for your headings, then click *Save view* and *Done*. Next time, use the same launch command and choose *My headings* from the view menu.
+
+If the launcher registered specific files, choose *Choose a folder* to see the folder picker. The picker stays inside folders available to this session. See [[#external][how to allow another folder]].
+
+** Browse filenames instead of headings
+:PROPERTIES:
+:CUSTOM_ID: browser
+:END:
+
+Select *File browser* under *Start with*. It lists one row per regular file, including empty files. Select a row and open *Details* to copy the path. File rows are read-only, even when the file is editable in an Org view.
+
+Here is a [[file:../examples/file-browser.reorg][complete template]]. Replace ~"**/*"~ with ~"*"~ to stay in the current folder, or ~"**/*.pdf"~ to list only PDF files.
+
+#+begin_src js
+view "File browser" {
+  from files("**/*")
+  group .folder {
+    sort groups ascending
+    sort .name
+    format .name, .modifiedDay:12, .size:12 right
+  }
+}
+#+end_src
+
+~.name~ includes the extension. ~.stem~ leaves it out. ~.extension~ is the part after the last dot. ~.folder~ and ~.path~ are absolute paths. ~.folders~ lists the directory names. ~.size~ is in bytes. ~.modified~ is the full modification timestamp in UTC and ~.modifiedDay~ is its date.
+
+File listings read names and metadata only. They skip hidden files, symbolic links and Reorg’s managed templates. Each view can select up to 512 files and use up to 256 patterns. Narrow the selection if your folder is larger. Press ~r~ in the outline to refresh.
+
+** What goes in which box?
+:PROPERTIES:
+:CUSTOM_ID: expressions
+:END:
+
+For more control, select *Registered files or expression* when creating a view. The *From expression* box supplies the word ~from~ for you. In the text editor, write the whole line. Replace ~work.org~ with your filename.
+
+| I want to read | In From expression | In the template editor |
+|----------------+--------------------+------------------------|
+| One file | ~org("work.org")~ | ~from org("work.org")~ |
+| Two files | ~org("work.org", "home.org")~ | ~from org("work.org", "home.org")~ |
+| All Org files here | ~org("*.org")~ | ~from org("*.org")~ |
+| Include all subfolders | ~org("**/*.org")~ | ~from org("**/*.org")~ |
+| Only files in the projects folder | ~org("projects/*.org")~ | ~from org("projects/*.org")~ |
+
+The star in ~*.org~ stands for any filename ending in ~.org~. Two stars followed by a slash let Reorg look inside subfolders too. A plain ~from org~ uses Org files already available to the view. It won’t search a new folder.
+
+To change your choice, press *F3* from the outline and click *Sources*. Enter the shorter version above in *Custom from* and click *Apply expression*. To pick up changes you made on disk, click the outline and press *r*. Save changes in other editors first.
+
+*What can Reorg read?* The launch folder and its subfolders are available for Org and JSON files and read-only file listings. When you launch a template file, its folder becomes the launch folder. Saving a view can create a hidden folder for templates. Changing an Org entry requires [[file:ORG-EDITING.org][separate permission]].
+
+* Open a template
+:PROPERTIES:
+:CUSTOM_ID: open
+:END:
+
+You can also keep a template as a plain text file. In a text editor, save this example as ~agenda.reorg~ in the folder with your Org files. Check that the editor hasn’t added ~.txt~ to the name.
+
+This agenda lists open tasks with dates. Each appointment or day of a range gets a row. For a list that includes undated tasks, try [[file:RECIPES.org::#tasks][Unfinished]].
 
 #+begin_src js
 view "Agenda" {
@@ -17,27 +95,50 @@ view "Agenda" {
 }
 #+end_src
 
-Each ~slot~ is one date or time selected from a heading. The [[file:FIELDS.org::#sorting][two sort rules]] put days in chronological order, then place untimed tasks after timed ones within each day.
+Each ~slot~ is one date or time selected from a heading. The first sort orders the days. The second uses ~"24:00"~ for sorting when a time is missing. Tasks without a time appear last each day. The row itself shows a dash.
 
-From the Reorg Next checkout, run the launcher with the template path. You can try the [[file:../examples/fields/calendar.reorg][studio example]].
-
-#+begin_src sh
-npm run workspace -- examples/fields/calendar.reorg
-#+end_src
-
-Open the printed address in Firefox and enter the pairing code. When creating a JavaScript view, enter an expression like ~org("*.org")~ in *From expression*. Edit ~from~ in Source or press *F3*, choose *Sources*, edit the custom expression and click *Apply expression*. Use *Reload sources* after adding or changing files on disk.
-
-A standalone launch grants read access to Org and JSON data under the template directory. Use a directory you trust. Give the launcher another directory explicitly if your data lives elsewhere.
+If the template is in your home directory’s ~org~ folder, run this from the Reorg Next folder.
 
 #+begin_src sh
-npm run workspace -- /path/to/agenda.reorg --allow-source "$HOME/org"
+npm run workspace -- "$HOME/org/agenda.reorg"
 #+end_src
 
-In this example, use ~from org("~/org/**/*.org")~ in the template. Repeat ~--allow-source~ for more directories. Relative paths in selectors and additional grants use the directory of the launched template, the chosen folder or the working directory for a blank start. Absolute paths and a leading =~/= home shortcut also work.
+To try the [[file:../examples/fields/calendar.reorg][sample calendar]] instead, run ~npm run workspace -- examples/fields/calendar.reorg~.
 
-The original template seeds the workspace. Firefox saves templates to the private managed library printed by the launcher. It leaves the original seed file unchanged. See [[file:../README.org::#where-templates-live][where templates live]].
+Open the private link from the terminal in Firefox. Saving in Firefox updates the [[file:NATIVE-WORKSPACE.org::#where-templates-live][local template library]]. Your original ~agenda.reorg~ file stays as you wrote it.
 
-* Choose data
+* Read files from another directory
+:PROPERTIES:
+:CUSTOM_ID: external
+:END:
+
+Suppose your template is in a folder called ~views~ and your data is in a separate folder called ~org~. Both are in your home directory.
+
+#+begin_example
+Home
+  views/
+    agenda.reorg
+  org/
+    work.org
+    projects/
+      garden.org
+#+end_example
+
+1. In ~agenda.reorg~, use ~from org("~/org/**/*.org")~. The tilde stands for your home directory. This pattern selects both ~work.org~ and ~garden.org~.
+2. In the terminal, tell Reorg it may read that folder as well as the template folder.
+
+#+begin_src sh
+npm run workspace -- "$HOME/views/agenda.reorg" --allow-source "$HOME/org"
+#+end_src
+
+~--allow-source~ gives read access. The ~from~ line still chooses which files to read. Use ~from org("~/org/*.org")~ to leave out ~projects/garden.org~. To allow another folder, repeat ~--allow-source~ with its path. You need the same permissions each time you launch.
+
+If a different folder is your only source, you can also [[#folder][launch that folder directly]] and create the view in Firefox.
+
+* Other ways to select files
+:PROPERTIES:
+:CUSTOM_ID: selectors
+:END:
 
 | Clause | Selection |
 |--------+-----------|
@@ -46,15 +147,46 @@ The original template seeds the workspace. Firefox saves templates to the privat
 | ~from org("projects/*.org")~ | Same selection using a wildcard. |
 | ~from org("projects/**/*.org")~ | Include subdirectories at any depth. |
 | ~from org("work.org"), json("projects.json")~ | Combine Org and JSON records. Both can expose a field such as ~.title~. |
-| ~from ["work", "clients"]~ | Use aliases already registered with ~--org~ or ~--edit~. |
+| ~from ["work", "clients"]~ | Use short names already registered with ~--org~ or ~--edit~. |
 | ~from org~ | All available Org sources. This performs no directory search. |
 | ~from all~ | All available sources, including other adapters. |
 
-File selectors take quoted strings. They never run a shell or evaluate a row to obtain a path. Each pattern contributes files in sorted path order. Overlapping patterns within a clause load each file once. Directory searches skip hidden entries and symbolic links. An unmatched selector gives a diagnostic so a misspelled filename cannot silently remove rows.
+Put file names and patterns in quotes. Reorg sorts the files matched by each pattern and reads a file only once if two patterns on that line match it. Folder searches skip hidden files, hidden folders and symbolic links. If a pattern finds no files, Reorg reports an error. Check the spelling, including capital letters.
 
 ~json(...)~ accepts an [[file:../examples/items.json][alias-to-snapshot map]] or a JSON array of objects. Each array item supplies the fields of one record, identified by its zero-based position. Snapshot maps retain their own aliases and record IDs. Use distinct aliases when combining snapshot maps.
 
-* Reuse a collection and select files per group
+* Choose files in the Parameters dialog
+:PROPERTIES:
+:CUSTOM_ID: collections
+:END:
+
+If you regularly switch between work and personal tasks, let Firefox show you a checklist. In a folder with two or more Org files, replace the whole draft with this template.
+
+#+begin_src js
+sources files = org("*.org")
+view "Pick my files" {
+  from files
+  group .file.stem {
+    sort groups ascending
+    sort .title
+  }
+}
+#+end_src
+
+~sources~ gives the list a name, ~files~. ~from files~ uses the current selection. The preview groups headings by filename without the extension.
+
+Click *••• → Template parameters*, clear the checkmark beside one file and click *Apply*. Its group disappears. Open *••• → Template parameters* again and choose *All in default order* to bring it back. The arrows change the order in which the view receives files. Remove ~sort groups ascending~ if you want to see that order in this example.
+
+- *None* gives an empty list.
+- *All in default order* follows the entire collection again, including new matches after a reload.
+- The picker lists only files from the collection. It grants no new permissions.
+
+** Use different files in a group
+:PROPERTIES:
+:CUSTOM_ID: use-different-files-in-a-group
+:END:
+
+This dashboard uses the same work files twice. One group replaces them with personal entries. Another adds the inbox.
 
 #+begin_src js
 sources work = org("clients/*.org", "projects/*.org")
@@ -77,31 +209,44 @@ view "Dashboard" {
 }
 #+end_src
 
-Open *Parameters* to choose which members of ~work~ to include. Use the arrows to reorder checked sources. *None* selects an empty list. *All in default order* follows the whole collection again, including new matches after a reload. An explicit selection uses the checked aliases in the chosen order. Row or group sorts may then change their display order. The source picker accepts only members of the named collection. It grants no new access.
-
 You can also put a ~sources~ declaration inside the view. Refer to the collection by name in multiple groups.
 
-- Without a source clause, a child inherits the parent’s current occurrences.
-- Put ~from~ first in a group block to replace incoming rows, even when the replacement list is empty. The child keeps enclosing group context and inherited formatting. Its records start with empty occurrence history.
-- ~append~ keeps the incoming rows and adds fresh records. If an appended file was already selected by the parent, its records can appear twice.
-- Parent filters, expansions and row calculations are not replayed on fresh records. Put shared conditions in each group that needs them. Under a grouped parent each child runs once per parent bucket.
+- *Open work* receives the filtered rows from its parent.
+- *Personal* starts over with just ~personal.org~. Put ~from~ first in the group. Even an empty selection replaces the incoming rows. The group keeps its parent’s labels and formatting.
+- *Work and inbox* keeps the incoming rows and adds the inbox with ~append~. Adding the same file twice can show a task twice.
+
+New records start without earlier selections. Repeat any filters, expansions or calculations that should apply to them. For example, both groups that read new files repeat ~where .isOpen~. If the parent groups by client, each child runs once for each client.
 
 * Start without a template
+:PROPERTIES:
+:CUSTOM_ID: blank
+:END:
 
-Run ~npm run workspace~ to start with an untitled JavaScript view or reopen your saved views. Use *Manage → Open .reorg file…* to import a draft. Opening a file in Firefox keeps the original launch directory and permissions. To use the file's own directory as the base, launch that template directly.
+Run ~npm run workspace~ to start with an untitled JavaScript view or reopen your saved views. Click the view name and choose *Open .reorg file…* to import a draft. Opening a file in Firefox keeps the original launch directory and permissions. To use the file's own directory as the base, launch that template directly.
 
-Passing a directory starts a library with the visible ~.reorg~ files directly inside it. Hidden files, symbolic links, subdirectories and files registered with ~--library~ are skipped. Use ~t~ to switch. After the first save, the [[file:../README.org::#where-templates-live][saved library]] controls membership.
+Passing a directory starts a library with the visible ~.reorg~ files directly inside it. Hidden files, symbolic links, subdirectories and files registered with ~--library~ are skipped. Use ~t~ to switch. After the first save, the [[file:NATIVE-WORKSPACE.org::#where-templates-live][saved library]] controls membership.
 
-* Share sources and permissions across templates
+* Launcher options
+:PROPERTIES:
+:CUSTOM_ID: options
+:END:
 
-Use a trusted directory for launch. Reorg can read Org and JSON data below that directory. Name any additional read-only directory with ~--allow-source~. For example, run the following command with a folder of views and a data directory inside it.
+*Read a property from a parent heading.* The studio demo passes a CLIENT property down to its tasks. To do that for your own files, start with the command below and group tasks with ~group .properties.CLIENT ?? "No client"~.
 
 #+begin_src sh
-npm run workspace -- /path/to/views \
+npm run workspace -- "$HOME/org" --inherit CLIENT
+#+end_src
+
+*Other options.* Run ~npm run workspace -- --help~ for the full list. To share a collection across templates, define it on the command line. This example assumes a folder of views with a data directory inside it.
+
+#+begin_src sh
+npm run workspace -- "$HOME/views" \
   --collection 'work=org:data/clients/*.org' \
   --collection 'work=org:data/projects/*.org' \
   --inherit CLIENT,PROJECT
 #+end_src
+
+An *alias* is a short name you give a file. For example, ~--org work=data/work.org~ lets you refer to that file as ~work~. A *collection* names a list of files.
 
 Use ~from collection("work")~ in any of those templates. Repeat ~--collection~ to add patterns in order, including ~json:~ patterns. Quote wildcards so the shell leaves them intact. Naming a collection grants no extra permissions.
 
@@ -111,9 +256,9 @@ Use ~from collection("work")~ in any of those templates. Repeat ~--collection~ t
 | ~--edit inbox=data/inbox.org~ | Allow [[file:ORG-EDITING.org][editing]] this file through the alias ~inbox~. |
 | ~--inherit CLIENT,PROJECT~ | Inherit those properties on Org records. Use ~--inherit '*'~ for all. |
 | ~--snapshot data/items.json~ | Load a JSON source at startup. |
-| ~--library tools=tools.reorg~ | Pin a library by logical name. |
+| ~--library tools=tools.reorg~ | Make the functions in this file available as ~tools~. |
 | ~--capture task=inbox:TODO~ | Send [[file:DAILY.org][new tasks]] to the editable inbox. |
 | ~--external-completion inbox~ | Require completion in Emacs for that alias. |
-| ~--today 2026-12-25~ | Use a fixed host date for views. |
+| ~--today 2026-12-25~ | Make ~today()~ return 25 December 2026 for this run. |
 
-Registered files load on reload. A path selector matching a registered file reuses its alias and permissions. Other selected files are read on demand and stay read-only. The host caches the two most recent selections until eviction or reload. Launch flags last for one session. Save a frequently used command in a shell script to reuse it.
+If a pattern selects a file you registered with ~--edit~, that file remains editable. Other files matched by the pattern stay read-only. These options last for one session. Keep a copy of the command to start the same way next time.

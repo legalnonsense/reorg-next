@@ -47,8 +47,7 @@ test('all seven agenda branches and date selectors match the legacy oracle from 
     assert.equal(leaves(other).length,change.leaves)
   }
   assert.deepEqual(run({}),tree)
-  const select=program('(view v (use org as o) (from ["a"]) (where (= .orgId "A4")) '+
-    '(expand s (reverse (o/on-date (o/slots (o/ranges record true)) "2025-01-06"))))')
+  const select=program('view v { use org as o from ["a"] where .orgId === "A4" expand s = o["on-date"](o.slots(o.ranges(record,true)), "2025-01-06").reverse() }')
   const [slot]=leaves(projectReorg(snapshots,select,{descriptors}).tree)
   const origin=slot.history[0].origin
   assert.equal(origin.derived,true)
@@ -63,8 +62,7 @@ test('selector-only examples execute on non-Org data, preserving nested slot pat
   assert.equal(first.text,'2025-01-01')
   assert.equal(all.length,8)
   assert.deepEqual(all.slice(2,4).map(l=>l.text),['2025-01-04 09:00','2025-01-04 17:00'])
-  const select=program('(view v (use org as o) (from ["notes"]) '+
-    '(expand s (reverse (filter (fn [s] (>= s.day "2025-01-07")) (o/agenda-slots record)))))')
+  const select=program('view v { use org as o from ["notes"] expand s = o["agenda-slots"](record).filter(s => s.day >= "2025-01-07").reverse() }')
   const rows=leaves(projectReorg(notes,select).tree)
   assert.deepEqual(rows.map(r=>r.history[0].origin.path),[2,1,0].map(i=>['events',7,'slots',i]))
   assert.deepEqual(rows[1].history[0].origin.spans,[[170,186],[188,204]])
@@ -90,13 +88,17 @@ CLOCK: [2025-01-01 Wed 09:00]--[2025-01-01 Wed 09:10] =>  0:10
 * Peer
 `}))
   const {snapshots,descriptors}=orgLibraryInputs(batch,{empty:'Empty.org',tree:'Work.org'})
-  const c=program(`(view v (use org as o)
-    (def files (filter o/active-source? (sources)))
-    (from files)
-    (compute [local (o/local-minutes record) subtree (o/subtree-minutes record)
-              open (o/open? record) done (o/done? record) area (o/local-property record "AREA")
-              category (o/category record meta.source) team (o/tagged? record "team")
-              first-time (o/timed-on (o/active record) "2025-01-02") selected files]))`)
+  const c=program(`view v {
+    use org as o
+    const files = sources().filter(o["active-source?"])
+    from files
+    let {
+      local: o["local-minutes"](record), subtree: o["subtree-minutes"](record),
+      open: o["open?"](record), done: o["done?"](record), area: o["local-property"](record, "AREA"),
+      category: o.category(record, meta.source), team: o["tagged?"](record, "team"),
+      firstTime: o["timed-on"](o.active(record), "2025-01-02"), selected: files
+    }
+  }`)
   const rows=leaves(projectReorg(snapshots,c,{descriptors}).tree).map(r=>r.computed)
   assert.deepEqual(rows.map(r=>[r.local,r.subtree]),[[20,60],[30,40],[10,10],[0,0]])
   assert.equal(rows[0].open,true)
@@ -104,7 +106,7 @@ CLOCK: [2025-01-01 Wed 09:00]--[2025-01-01 Wed 09:10] =>  0:10
   assert.equal(rows[0].area,'Core')
   assert.equal(rows[0].category,'Work')
   assert.equal(rows[0].team,true)
-  assert.equal(rows[2]['first-time'].time,'00:00')
+  assert.equal(rows[2].firstTime.time,'00:00')
   assert.deepEqual(rows[0].selected,['empty','tree'])
   assert.equal(descriptors.empty.properties.CATEGORY,'Empty')
   assert.equal(batch.snapshots.tree.records[0].fields.descendantClockMinutes,undefined)

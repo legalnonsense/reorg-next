@@ -1,5 +1,7 @@
 #+title: Template semantics
 
+*Engine reference for developers* · [[file:FIELDS.org][How to filter, group and sort]] · [[file:INDEX.org][All guides]]
+
 Proposed version 1 contract for the [[file:ARCHITECTURE.org][headless engine]]. Examples use synthetic data from [[file:BEHAVIOR.org][BEHAVIOR.org]]. The approved decisions take precedence over legacy output. In particular, expansion never implicitly groups, null is distinct from absence, and duplicate selections survive.
 
 * Execution order

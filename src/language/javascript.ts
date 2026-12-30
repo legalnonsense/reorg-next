@@ -93,6 +93,8 @@ const methods=new Map(Object.entries({
 const callbacks=new Map(Object.entries({map:"map",filter:"filter",find:"find",some:"any?",every:"all?",flatMap:"flat-map",sortBy:"sort-by"}))
 const aliases=new Map(Object.entries({Number:"js-number",String:"js-string",Boolean:"js-truth",Date:"date",
   addDays:"add-days",formatDate:"format-date",dateLabel:"date-label",daysBetween:"days-between",formatTime:"format-time",
+  padLeft:"pad-left",padRight:"pad-right",sansExtension:"sans-extension",monthName:"month-name",
+  sortBy:"sort-by",flatMap:"flat-map",some:"any?",every:"all?",startsWith:"starts?",isNull:"null?",
   missing:"missing?",sourceInfo:"source-info",joinLists:"join-lists"}))
 const operators=new Map(Object.entries({"===":"=","!==":"!=","==":"=","!=":"!=","+":"js-plus","-":"-","*":"*","/":"/","%":"js-remainder",
   "<":"<",">":">","<=":"<=",">=":">="}))
@@ -121,6 +123,7 @@ function regex(n:Expression) {
   catch(e){return problem(n.start,String(e))}
 }
 type Options={
+  locate?:(code:string,node:Expression)=>void
   imports?:Set<string>
   fields?:Set<string>, axis?:(name:string,at:number)=>string,
   aggregate?:(name:string,args:Expression[],at:number)=>string
@@ -150,17 +153,18 @@ export class JS {
     }
     return problem(stmts[0]?.start??0,"Expected return")
   }
-  fn(f:FunctionExpression|ArrowFunctionExpression,declare=false){
+  fn(f:FunctionExpression|ArrowFunctionExpression,declare=false,description?:string){
     if(f.async || f.generator) problem(f.start,"Only synchronous pure functions are supported")
     const args="["+f.params.map((n:Pattern)=>id(n)).join(" ")+"]"
     const body=f.body.type==="BlockStatement"?this.block(f.body.body):this.expr(f.body)
-    if(declare && f.type==="FunctionExpression" && f.id)return call("defn",id(f.id),args,body)
+    if(declare && f.type==="FunctionExpression" && f.id)return call("defn",id(f.id),args,...(description===undefined?[]:[q(description)]),body)
     if(f.type==="FunctionExpression" && f.id) problem(f.start,"Declare named functions at view level")
     return call("fn",args,body)
   }
   expr(n:Expression):string {
     if(++this.depth>100 || ++this.nodes>12000)problem(n.start,"Expression exceeds size or nesting limit")
     const result=this.convert(n)
+    this.opts.locate?.(result,n)
     this.depth--
     if(result.length>262144)problem(n.start,"Expression is too large")
     return result
@@ -220,6 +224,11 @@ export class JS {
         if(n.object.type==="Super"||n.property.type==="PrivateIdentifier")break
         const k=n.computed?undefined:id(n.property)
         const receiver=n.object.type==="Identifier"?n.object.name:""
+        if(this.opts.imports?.has(receiver)){
+          const member=k??(n.property.type==="Literal"?n.property.value:null)
+          if(typeof member!=="string" || !/^[a-zA-Z_][a-zA-Z0-9_-]*[?!]?$/.test(member))problem(n.start,"Expected a library export")
+          return receiver+"/"+member
+        }
         if(receiver==="__reRecord.@" && k && this.opts.axis)return this.opts.axis(k,n.start)
         if(receiver==="__reRecord.!")problem(n.start,"Use .!path as the group key")
         if(receiver==="record" && this.opts.fields){

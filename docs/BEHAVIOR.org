@@ -1,5 +1,7 @@
 #+title: Reorg behavior cases
 
+*Original Reorg examples* · [[file:RECIPES.org][Examples for Reorg Next]] · [[file:INDEX.org][All guides]]
+
 Companion to the [[file:REORG-AUDIT.org][audit and evidence key]] at ~003e39f479f2d143ce9969aefe8bbd43b3de52ae~. R = ~reorg.el~, O = ~reorg-org.el~, T = ~reorg-test.el~. *Current* describes source behavior. *Verified* marks isolated checks under the [[#evidence-limits][conditions below]]. *Proposed* gives acceptance examples. D and E are adapter checks outside the first milestone. All inputs are synthetic.
 
 Template fragments are quoted data in the original notation. Assume string values unless numeric, unique record IDs, no extra sources and no inherited Org tags. Trees omit stars unless significant. Brackets list leaves in order. Compare branch order, depth, source IDs, bindings and text independently of buffer properties or generated hashes.

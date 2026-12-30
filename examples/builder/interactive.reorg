@@ -1,17 +1,18 @@
-(view view-interactive-agenda
-  (use org as o)
-  (param start Date (today))
-  (state cursor Date start)
-  (command following "Next day" (set cursor (add-days cursor 1)))
-  (command previous "Previous day" (set cursor (add-days cursor -1)))
-  (command reset "Today" (set cursor (today)))
-  (from ["studio" "events"])
-  (format .title)
-  (section daily (date-label cursor)
-    (expand slot (o/agenda-slots record))
-    (where (= slot.day cursor))
-    (keep-empty)
-    (bind "n" following)
-    (bind "p" previous)
-    (bind "0" reset)
-    (sort slot.time)))
+view "view-interactive-agenda" {
+  param start: Date = today()
+  state cursor: Date = start
+  command following "Next day" { cursor = addDays(cursor, 1) }
+  command previous "Previous day" { cursor = addDays(cursor, -1) }
+  command reset "Today" { cursor = today() }
+  from ["studio", "events"]
+  format .title
+  section dateLabel(cursor) as "daily" {
+    let slot = .@agendaSlots
+    where (slot.day === cursor)
+    keepEmpty
+    bind "n" following
+    bind "p" previous
+    bind "0" reset
+    sort slot.time
+  }
+}

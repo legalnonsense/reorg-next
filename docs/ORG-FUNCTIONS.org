@@ -1,8 +1,16 @@
-#+title: Org functions for Reorg views
+#+title: When to use Org functions
 
-Start with [[file:RECORD-FIELDS.org][dot fields]] in an Org workspace. For example, ~.active~, ~.activeRanges~, ~.agendaSlots~, ~.isOpen~ and ~.subtreeMinutes~ work without imports. Use library functions when you need to supply arguments, such as a day or a collection.
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]] · [[file:RECORD-FIELDS.org][Org fields]]
 
-Import the [[file:../libraries/org.reorg][Org library]] with ~use org as org~. In JavaScript-style views, use a dot for simple names and brackets for names containing a hyphen or question mark.
+[[#planning-and-timestamps][Planning and timestamps]] · [[#selecting-dates][Selecting dates]] · [[#tasks-and-tags][Tasks and tags]] · [[#properties-and-sources][Properties and sources]] · [[#clocks][Clocks]]
+
+*Use a field first.* If you want a deadline, write ~.deadline.day~. If you want to check whether it’s due today, write ~where .deadline.on(today())~. Both work without loading anything extra.
+
+A *function* takes a value and gives you a result. For example, ~org.earliest(.active)~ looks through the active single timestamps and returns the earliest. That can differ from ~.active[0]~, which returns the first one written in the file.
+
+The [[file:../libraries/org.reorg][Org library]] is a collection of these functions. Put ~use org as org~ inside the view to use them. Some names include punctuation. Write those names in brackets and quotes, as in ~org["on-date"]~.
+
+In the [[file:../README.org::#launch-the-firefox-workspace][print studio demo]], paste this whole template into a new view. It shows appointments written directly on today’s date.
 
 #+begin_src js
 view "Active appointments" {
@@ -17,9 +25,14 @@ view "Active appointments" {
 }
 #+end_src
 
-~record~ is the current heading. ~meta.source~ is its workspace alias. See the [[file:RECORD-FIELDS.org][record field reference]] for the contents of events, tokens and slots. A missing result means there was no matching value. An empty collection is an array with zero items.
+You should see *14:00 Review samples #print*. *Order paper* is scheduled, so it isn’t in ~.active~. Replace ~.active~ with ~.agendaSlots~ to include planning dates and days covered by ranges. You should now see three appointments.
+
+*Reading the examples below.* ~record~ means the current heading. ~meta.source~ is the short name for its file. A list with no items appears as ~[]~. A missing value means the requested information wasn’t there. See [[file:RECORD-FIELDS.org::#date-examples][how one date range becomes several days]].
 
 * Planning and timestamps
+:PROPERTIES:
+:CUSTOM_ID: planning-and-timestamps
+:END:
 
 | Call                                | Result                                                                                                                      |
 |-------------------------------------+-----------------------------------------------------------------------------------------------------------------------------|
@@ -37,6 +50,9 @@ view "Active appointments" {
 Use ~org.slots(.activeRanges)~ for just the days of active date pairs. None of these functions generate future repeats.
 
 * Selecting dates
+:PROPERTIES:
+:CUSTOM_ID: selecting-dates
+:END:
 
 For everyday tests use ~.deadline.before(today())~, ~.activeRanges.on(day)~ or ~day in .activeDays~. The dot method ~.agendaPoints.timedOn(day)~ does the same selection as ~org["timed-on"](.agendaPoints, day)~. See [[file:RECORD-FIELDS.org::#dates-and-clocks][dates and clocks]].
 
@@ -52,6 +68,9 @@ For everyday tests use ~.deadline.before(today())~, ~.activeRanges.on(day)~ or ~
 | ~org.raw(token)~               | Original timestamp text without the outer brackets. Retains weekday, times and cookies. Requires a token. |
 
 * Tasks and tags
+:PROPERTIES:
+:CUSTOM_ID: tasks-and-tags
+:END:
 
 | Call                             | Result                                                          |
 |----------------------------------+-----------------------------------------------------------------|
@@ -64,6 +83,9 @@ For everyday tests use ~.deadline.before(today())~, ~.activeRanges.on(day)~ or ~
 | ~org["tagged?"](record, "work")~ | Whether the effective tags include "work".                      |
 
 * Properties and sources
+:PROPERTIES:
+:CUSTOM_ID: properties-and-sources
+:END:
 
 Property keys are uppercase. You can replace ~meta.source~ with a registered alias such as "studio".
 
@@ -78,6 +100,9 @@ Property keys are uppercase. You can replace ~meta.source~ with a registered ali
 | ~org["active-source?"](meta.source)~      | Whether the source uses the Org adapter and its file STATUS property is exactly "active".                       |
 
 * Clocks
+:PROPERTIES:
+:CUSTOM_ID: clocks
+:END:
 
 | Call                             | Result                                                                                                      |
 |----------------------------------+-------------------------------------------------------------------------------------------------------------|

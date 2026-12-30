@@ -1,60 +1,63 @@
+import {convertTemplate} from '../../convert-template.mjs'
+import {readPlan} from '../../dist/language/reader.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
-import { readReorg, printReorg, compileReorg, completeHead } from '../../dist/language/index.js'
+import { readFileSync, globSync } from 'node:fs'
+import { readReorg, printReorg, compileReorg } from '../../dist/language/index.js'
 
-const examples = readdirSync('examples/proposed').filter(f => f.endsWith('.reorg'))
+const libraries={
+  org:{revision:'1',text:readFileSync('libraries/org.reorg','utf8')},
+  'studio-tools':{revision:'1',text:readFileSync('examples/proposed/studio-tools.reorg','utf8')}
+}
+const examples=globSync('{examples,libraries}/**/*.reorg').filter(path=>!path.includes('/.#'))
 for (const file of examples) test('lossless reader / '+file, () => {
-  const bytes = readFileSync('examples/proposed/'+file)
-  const doc = readReorg(bytes.toString())
+  const bytes=readFileSync(file)
+  const doc=readReorg(bytes.toString())
   assert.deepEqual(doc.diagnostics, [])
   assert.deepEqual(Buffer.from(printReorg(doc)), bytes)
   assert.equal(doc.forms.length, 1)
-  assert.equal(doc.forms[0].items[0].value, file === 'studio-tools.reorg' ? 'library' : 'view')
+  const library=file.startsWith('libraries/') || file.endsWith('/studio-tools.reorg')
+  assert.equal(doc.script.kind,library?'library':'view')
+  if(!library)compileReorg(doc,{libraries})
 })
 
-test('preserves trivia, exact spellings, BOM, CRLF and Unicode offsets', () => {
-  const text = '\ufeff; note 🎵\r\n(view v\t(from ["x"]) ;inline\r\n (format (concat "x;\\"\\u0061" (text 2.5e+1))))\n'
-  const doc = readReorg(text)
-  assert.deepEqual(doc.diagnostics, [])
-  assert.equal(printReorg(doc), text)
-  assert.deepEqual(doc.tokens.filter(t=>t.kind==='comment').map(t=>text.slice(t.from,t.to)), ['; note 🎵',';inline'])
-  const call = doc.forms[0].items[3].items[1]
-  assert.equal(call.items[1].value,'x;"a')
-  assert.equal(call.items[2].items[1].value,25)
-  assert.equal(call.from,text.indexOf('(concat'))
-  assert.equal(text.slice(call.from,call.to),'(concat "x;\\"\\u0061" (text 2.5e+1))')
+test('offline migration preserves exported names and supports imported functions',()=>{
+  const text=convertTemplate('(library tools (export get-title) (defn get-title [r] "Label" r.title))')
+  const view=convertTemplate('(view list (use tools as t) (from ["items"]) (format (t/get-title record)))')
+  const {resolver}=compileReorg(view,{libraries:{tools:{revision:'1',text}}})
+  assert.ok(resolver.descriptions.some(f=>f.name==='get-title' && f.exported && f.documentation==='Label'))
+  assert.throws(()=>convertTemplate('(view one (from [])) (view two (from []))'),/Extra top-level form/)
+  assert.throws(()=>convertTemplate('(view one (from []) (defbranch x))'),/Unsupported clause/)
+})
+
+test('scripts preserve BOM, comments, CRLF and Unicode offsets',()=>{
+  const source='\ufeff// 🎵\r\nview v { from ["x"] /* note */\r\n  format .title\n}'
+  const doc=readReorg(source)
+  assert.deepEqual(doc.diagnostics,[])
+  assert.equal(printReorg(doc),source)
+  const format=doc.script.children.at(-1)
+  assert.equal(source.slice(format.from,format.to),'format .title')
   compileReorg(doc)
 })
 
-test('incomplete delimiters preserve later forms and bounded locations', () => {
-  const text = '(view v (from ["x")\n (format "🎵") (sort .x))'
-  const doc = readReorg(text)
-  assert.equal(doc.diagnostics[0].from,text.indexOf('['))
-  assert.equal(doc.diagnostics[0].to,text.indexOf('[')+1)
-  assert.equal(doc.forms[0].items.at(-1).items[0].value,'sort')
-  const start = text.indexOf('sort')
-  assert.deepEqual(completeHead(doc,start+2),{from:start,to:start+4,names:['sort']})
-  assert.equal(printReorg(doc),text)
-  assert.throws(()=>compileReorg(doc),e=>e.diagnostic.code==='DELIMITER')
-  const missing = readReorg(text.replace('"x")','"x"])').slice(0,-1))
-  assert.equal(missing.diagnostics[0].from,0)
-  assert.equal(missing.forms[0].closed,false)
-  assert.equal(missing.forms[0].items.at(-1).items[0].value,'sort')
+test('the public reader never selects the internal plan syntax',()=>{
+  for(const source of ['(view v (from ["x"]))','; old file\n(view v (from []))','(library x (export n) (def n 1))']){
+    const doc=readReorg(source)
+    assert.match(doc.diagnostics[0].message,/retired/)
+    assert.equal(printReorg(doc),source)
+    assert.throws(()=>compileReorg(source),/retired/)
+  }
+  assert.throws(()=>compileReorg('view x { use old as o from all }',
+    {libraries:{old:{revision:'1',text:'(library old (export n) (def n 1))'}}}),/retired/)
 })
 
-test('head completion follows the recovered syntax without projecting a draft', () => {
-  const atEnd = text => completeHead(readReorg(text), text.length)?.names
-  const body = '(view v (from ["x"]) '
-  assert.deepEqual(atEnd('(view v (fr'), ['from'])
-  assert.deepEqual(atEnd(body+'(branch (app'), ['append'])
-  assert.deepEqual(atEnd(body+'(branch) ('), ['branch','section'])
-  assert.deepEqual(atEnd(body+'(sort (de'), ['desc'])
-  assert.deepEqual(atEnd(body+'(measure n (count (ob'), ['objects'])
-  assert.deepEqual(atEnd(body+'(format ( ; note\r\n up'), ['upper'])
-  assert.equal(atEnd(body+'(format "; (up'), undefined)
-  assert.equal(atEnd(body+'(; (so'), undefined)
-  assert.equal(atEnd(body+'(sort .field'), undefined)
+test('incomplete JS drafts retain text and bounded source locations',()=>{
+  for(const s of ['view x { from ["x"','view x { from all where (','view x { from all format "🎵"']){
+    const d=readReorg(s),issue=d.diagnostics[0]
+    assert.equal(printReorg(d),s)
+    assert.ok(issue.from>=0 && issue.from<=issue.to && issue.to<=s.length)
+    assert.throws(()=>compileReorg(d))
+  }
 })
 
 for (const input of ['','(view a (from [])) ()','[)', '"bad\\q"', '"\\ud800"', '"\udc00"', '"oops',
@@ -69,9 +72,9 @@ for (const input of ['','(view a (from [])) ()','[)', '"bad\\q"', '"\\ud800"', '
 
 test('reader bounds depth, token count and UTF-8 bytes even for incomplete input', () => {
   for (const s of ['('.repeat(257),'a '.repeat(250001),';'+'🎵'.repeat(262144)]) {
-    const doc=readReorg(s)
+    const doc=readPlan(s)
     assert.equal(doc.diagnostics[0].code,'LIMIT')
     assert.equal(printReorg(doc),s)
   }
-  assert.deepEqual(readReorg('('.repeat(256)+')'.repeat(256)).diagnostics,[])
+  assert.deepEqual(readPlan('('.repeat(256)+')'.repeat(256)).diagnostics,[])
 })

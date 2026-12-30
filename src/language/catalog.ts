@@ -18,7 +18,7 @@ add("js-axis",["any","string"],"array")
 add("js-truth",["any"],"boolean")
 add("js-plus",["scalar","scalar"],"scalar")
 add("js-number",["scalar"],"number")
-add("js-string",["scalar"],"string")
+add("js-display js-string",["scalar"],"string")
 add("js-includes",["any","scalar"],"boolean")
 add("js-slice",["any","number","number"],"any",2)
 add("js-remainder",["number","number"],"number")
@@ -126,7 +126,7 @@ export function scalar(b:Budget,op:string,args:Value[]):Value {
     }
     case "js-truth": return a!==Missing && !!a
     case "js-plus": return typeof a==="string" || typeof c==="string" ? String(a)+String(c) : Number(a)+Number(c)
-    case "js-string": return String(a)
+    case "js-display": case "js-string": return String(a)
     case "js-number": return Number(a)
     case "js-remainder": return x%y
     case "js-slice":

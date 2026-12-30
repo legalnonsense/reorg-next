@@ -4,33 +4,34 @@ import {compileReorg,projectReorg,LanguageError,ReorgSession} from '../../dist/l
 import {leaves,record,snapshot,lines} from '../helpers.mjs'
 
 const data={s:snapshot([record(1,{title:'One',tags:['A','A']}),record(2,{title:'Two',tags:['B']})])}
-const view=(declarations,body='')=>'(view test '+declarations+' (from ["s"]) '+body+')'
+const view=(declarations,body='')=>'view test { '+declarations+' from ["s"] '+body+' }'
 const swap=view(`
-  (state a Int 1) (state b Int 2)
-  (command swap "Swap" (set a b) (set b a))
-  (command fail "Fail" (set a b) (set b (/ 1 0)))
-  (command invalid "Invalid" (set a b) (set b (/ 1 2)))
-  (command absent "Absent" (set a missing))
-  (command same "Same" (set a a))`,
-  '(bind "s" swap) (bind "f" fail) (bind "z" invalid) (bind "m" absent) (bind "x" same) (format (line (text a) "/" (text b)))')
+  state a: Int = 1
+  state b: Int = 2
+  command swap "Swap" { a = b; b = a }
+  command fail "Fail" { a = b; b = 1 / 0 }
+  command invalid "Invalid" { a = b; b = 1 / 2 }
+  command absent "Absent" { a = undefined }
+  command same "Same" { a = a }`,
+  'bind "s" swap bind "f" fail bind "z" invalid bind "m" absent bind "x" same format line(text(a), "/", text(b))')
 const fails=(code,fn)=>assert.throws(fn,e=>e instanceof LanguageError && e.diagnostic.code===code)
 const action=(s,key)=>s.actions().find(a=>a.key===key)
-const state='(state a Int 0) (command inc "Increment" (set a (+ a 1)))'
+const state='state a: Int = 0 command inc "Increment" { a = a + 1 } '
 
 for (const [declarations,body,code] of [
-  ['(state a Int)','','ARITY'],['(state a Int "oops")','','TYPE'],
-  [state+'(command c "Duplicate" (set a 1) (set a 2))','','DUPLICATE'],
-  [state+'(command c "Unbound" (set x 1))','','COMMAND'],
-  [state+'(command c "Guard" (when 3) (set a 1))','','TYPE'],
-  [state+'(command c "Bad" (set a .x))','','SCOPE'],
-  [state+'(command c "Bad" (set a (inc)))','','UNKNOWN'],
-  [state,'(format target.kind)','SCOPE'],
-  [state,'(format (action unknown "x"))','COMMAND'],
-  [state,'(format (action inc ""))','LABEL'],
-  [state,'(bind "ab" inc)','BINDING'],
-  [state,'(bind-heading "F" inc)','BINDING'],
-  [state,'(group g 1) (hide) (bind-heading "h" inc)','BINDING'],
-  [state,'(section s "x" (bind "F" inc) (bind-heading "F" inc))','DUPLICATE']
+  ['state a: Int','','SCRIPT'],['state a: Int = "oops"','','TYPE'],
+  [state+'command c "Duplicate" { a = 1; a = 2 }','','DUPLICATE'],
+  [state+'command c "Unbound" { x = 1 }','','COMMAND'],
+  [state+'command c "Guard" when 3 { a = 1 }','','TYPE'],
+  [state+'command c "Bad" { a = .x }','','SCOPE'],
+  [state+'command c "Bad" { a = inc() }','','UNKNOWN'],
+  [state,'format target.kind','SCOPE'],
+  [state,'format action(unknown,"x")','COMMAND'],
+  [state,'format action(inc,"")','LABEL'],
+  [state,'bind "ab" inc','BINDING'],
+  [state,'bindHeading "F" inc','BINDING'],
+  [state,'group 1 as g hide bindHeading "h" inc','BINDING'],
+  [state,'group "x" { bind "F" inc bindHeading "F" inc }','DUPLICATE']
 ]) test('reject '+code+' '+declarations+body,()=>fails(code,()=>compileReorg(view(declarations,body))))
 
 test('simultaneous writes and transaction rollback on second, missing or invalid value',()=>{
@@ -54,7 +55,7 @@ test('simultaneous writes and transaction rollback on second, missing or invalid
 test('state, saved text and old result survive failed projection, cancellation and late cancellation',()=>{
   let stop=false
   const s=new ReorgSession()
-  const text=view(state,'(bind "n" inc) (expand item (if (= a 0) [] .tags)) (format item)')
+  const text=view(state,'bind "n" inc expand item = (a === 0 ? [] : .tags) format item')
   const original=s.open('one',text,data,{maxRows:3,cancelled:()=>stop})
   fails('ROW_LIMIT',()=>s.press('n'))
   assert.equal(s.current,original)
@@ -101,10 +102,10 @@ test('one winner per revision, stale results, entries, selections, failed edits 
   assert.throws(()=>s.edit('(view'),LanguageError)
   assert.equal(s.current,before)
   fails('STALE',()=>s.actions())
-  assert.deepEqual(s.edit(swap+' ; edit').state,before.state)
-  assert.deepEqual(s.edit(swap.replace('a Int','a Number')).state,{a:1,b:2})
-  const lib=n=>({libraries:{lib:{revision:String(n),text:'(library lib (export n) (def n '+n+'))'}}})
-  s.open('lib',swap.replace('(view test','(view test (use lib as l)').replace('(set a b)','(set a l/n)'),data,lib(10))
+  assert.deepEqual(s.edit(swap+' // edit').state,before.state)
+  assert.deepEqual(s.edit(swap.replace('a: Int','a: Number')).state,{a:1,b:2})
+  const lib=n=>({libraries:{lib:{revision:String(n),text:'library lib { export const n = '+n+' }'}}})
+  s.open('lib',swap.replace('view test {','view test { use lib as l').replace('a = b','a = l.n'),data,lib(10))
   const previous=s.prepare(action(s,'s'))
   s.reload(data,lib(20))
   fails('STALE',()=>s.commit(previous))
@@ -114,17 +115,27 @@ test('one winner per revision, stale results, entries, selections, failed edits 
 test('guarded commands read exact heading, selected object and computation, never a supplied target',()=>{
   const s=new ReorgSession(['Enter'])
   const v=s.open('one',view(`
-    (state choice String "")
-    (command heading "Use group" (set choice (concat target.kind target.key target.path.0 (text target.total.n))))
-    (command choose "Select" (when (= target.kind "leaf"))
-      (set choice (concat target.record.title target.bindings.tag target.computed.suffix)))
-    (command clear "Clear" (set choice ""))
-    (command context "No selection" (when (missing? target)) (set choice "none"))`,`
-    (bind "x" clear) (bind "Enter" context)
-    (group g "All") (measure n (count records)) (bind-heading "X" heading)
-    (branch (group hidden "H") (hide) (bind "x" choose)
-      (branch (expand tag .tags) (compute [suffix (text history.0.index)])
-              (format (line tag (action choose "Pick")))))`),data)
+    state choice: String = ""
+    command heading "Use group" { choice = concat(target.kind, target.key, target.path[0], text(target.total.n)) }
+    command choose "Select" when target.kind === "leaf" {
+      choice = concat(target.record.title, target.bindings.tag, target.computed.suffix)
+    }
+    command clear "Clear" { choice = "" }
+    command context "No selection" when missing(target) { choice = "none" }`,`
+    bind "x" clear
+    bind "Enter" context
+    group "All" as g
+    measure n = count(records)
+    bindHeading "X" heading
+    group "H" as hidden {
+      hide
+      bind "x" choose
+      group {
+        expand tag = .tags
+        let suffix = text(history[0].index)
+        format line(tag,action(choose,"Pick"))
+      }
+    }`),data)
   assert.deepEqual(s.actions().map(a=>[a.command,a.conflict]),[['clear',undefined],['context','reserved']])
   fails('BINDING',()=>s.press('Enter'))
   s.focus(v.tree[0])
@@ -148,11 +159,16 @@ test('guarded commands read exact heading, selected object and computation, neve
 test('parameter updates validate authorization, reinitialize compatible state and reselect retained data',()=>{
   const s=new ReorgSession()
   const input={...data,other:snapshot([record(3,{title:'Three'})],'other')}
-  const text=view(`(param files Sources ["s"]) (param start Int 2) (state i Int start)
-    (command next "Next" (set i (+ i 1)))
-    (command change "Change inputs" (set files ["other"]) (set start 7))
-    (command forbidden "Unauthorized" (set files ["unknown"]))`,
-    '(bind "n" next) (bind "c" change) (bind "f" forbidden) (format .title)').replace('(from ["s"])','(from files)')
+  const text=`view test {
+    param files: Sources = ["s"]
+    param start: Int = 2
+    state i: Int = start
+    command next "Next" key "n" { i = i + 1 }
+    command change "Change inputs" key "c" { files = ["other"]; start = 7 }
+    command forbidden "Unauthorized" key "f" { files = ["unknown"] }
+    from files
+    format .title
+  }`
   s.open('one',text,input)
   input.other.records[0].fields.title='Mutated'
   const old=s.press('n')
@@ -169,7 +185,7 @@ test('parameter updates validate authorization, reinitialize compatible state an
 
 test('workspace chord spelling, reserved keys and stale publication during final cancellation poll',()=>{
   const s=new ReorgSession()
-  const text=view(state,'(bind "i" inc) (bind "Ctrl+Shift+Enter" inc)')
+  const text=view(state,'bind "i" inc bind "Ctrl+Shift+Enter" inc')
   s.open('two',text,data)
   let change=false
   s.open('one',text,data,{cancelled:()=>{if(change) s.switchTo('two');return false}})

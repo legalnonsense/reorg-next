@@ -1,153 +1,72 @@
-#+title: Visual template builder
+#+title: Change a view with menus
 
-* Edit a JavaScript-style view
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]] · [[file:FIELDS.org][Write a template]]
+
+Click *Edit view* and choose *Builder*. You can also press *F3* from the outline. Each rule opens where you click it. *Code* shows the text behind the same view. Both editors share one draft and the same Undo history.
+
+* Show waiting tasks
 :PROPERTIES:
 :CUSTOM_ID: javascript-builder
 :END:
 
-Run ~npm run example -- fields~, pair Firefox and open *Open tasks*. Press *F3* to edit the view. Select a clause in *Structure* to see its expression in *Properties*. Select the view or a group to add a clause there. Press *F7* to [[file:FIELDS.org::#try-the-field-explorer][inspect records and define fields]].
+In the [[file:../README.org::#launch-the-firefox-workspace][print studio demo]], *Open tasks* shows three tasks. A fourth task, *Confirm venue*, has the status WAITING.
 
-| Goal | In Properties |
+1. Click the view name and choose *Open tasks*. Press *F3*.
+2. Click the view name again and choose *Manage → Duplicate template*. Keep the suggested name and press Enter.
+3. In *View rules*, click *Filter*. Under *Match any selected status*, check WAITING and clear TASK.
+4. Click *Apply filter*. The preview should show just *Confirm venue* under *North Gallery*.
+5. Check TASK as well and click *Apply filter*. You should now see all four tasks.
+
+*Apply filter* updates the preview. *Save view* keeps the template for next time. *Undo* reverses the last change to your draft. *Done* returns to the full outline. Your Org file stays as it was.
+
+* Group the same four tasks by status
+:PROPERTIES:
+:CUSTOM_ID: by-status
+:END:
+
+1. Click *Group*. The original rule includes a fallback for missing clients. Click *Replace with controls* to make a simpler rule.
+2. Set *Record field* to *Status · .todo* and *Group by* to *One value*.
+3. Click *Replace group*. You should see three tasks under TASK and one under WAITING.
+4. Click *Code* to see the line ~group .todo~. The builder wrote that rule for you.
+
+* Find the right control
+:PROPERTIES:
+:CUSTOM_ID: controls
+:END:
+
+Click the rule you want to change. To add a rule, click the view or group it belongs to, then look under *Add to*. Indentation shows which rules belong together.
+
+| Goal | In View rules |
 |------+---------------|
-| Choose files | Select *Sources*, enter ~org("studio.org")~ in *Custom from* and choose *Apply expression*. For a [[file:SOURCES.org][named collection]], use *Parameters* to change the selection without editing the template. |
-| Match several task states | Choose *Filter*, field ~.todo~ and *In list* or *Not in list*. Enter ~["TASK", "WAITING"]~ or a list variable. |
+| Choose files | Select *Sources*, enter ~org("studio.org")~ in *Custom from* and choose *Apply expression*. For a [[file:SOURCES.org][named collection]], use *••• → Template parameters* to change the selection without editing the template. |
+| Match several task states | Choose *Filter*, field ~.todo~, and check the statuses to keep. Use *Custom expression* for a list variable. |
 | Group by tag | Choose *Group*, field ~.tags~ and *Each item in a list*. This produces ~group .@tags~. Adding a clause inside a final group supplies braces if needed. |
 | Reverse the headings | Within the group choose *Sort groups* and check *Descending*. This gives ~sort groups descending~. |
 | Order the rows | Choose *Sort* and field ~.title~. Use the custom expression for [[file:FIELDS.org::#sorting][multiple keys, a ranked list or a comparison function]]. |
-| Show a count | In the group’s *Custom heading* enter ~key " (" count() ")"~. Use ~count(rows)~ to count repeated appearances. |
-| Format rows | In *Custom format* enter ~.todo:10 bold, .title~ for two columns. See [[file:FIELDS.org::#formatting][formats and headings]]. |
+| Show a count | Select *Heading* or *＋ Heading*. In *Custom heading* enter ~key " (" count() ")"~. Use ~count(rows)~ to count repeated appearances. |
+| Format rows | Select *Display*. In *Custom format* enter ~.todo:10 bold, .title~ for two columns. See [[file:FIELDS.org::#formatting][formats and headings]]. |
 
-Use *Add* or *Replace* for the generated expression. *Replace* changes the whole expression. For a custom expression, omit the clause name and choose *Apply expression*. The builder checks the proposed edit before changing the draft. *Ctrl+Z* in Source undoes the edit. Fix syntax errors in Source to resume using the controls.
+Use *Custom expression* to type a rule. Enter the part after the command. For example, under *Display*, paste ~.todo "  " .title~ in *Custom format* and click *Apply expression*. Complex rules open in this mode automatically. Choosing *Replace with controls* and then *Replace* replaces the entire expression, including any extra conditions.
 
-* Lisp builder walkthrough
-:PROPERTIES:
-:CUSTOM_ID: lisp-builder
-:END:
+When you group by *Each item in a list*, an empty list creates no row. With a simple grouping such as ~.@hashtags~, the builder can show an example and offer *Include under “No hashtag”*. This adds a field to the template that supplies the missing group. Click *Undo* to remove both changes together.
 
-The remaining instructions, screenshots and Milestone 4 measurements cover the Lisp builder. Its starter templates and column designer are specific to Lisp views.
-
-* Start in Firefox
-:PROPERTIES:
-:CUSTOM_ID: start-in-firefox
-:END:
-
-Use Node 26, Firefox and Emacs with bundled Org. Run ~npm ci~ once, then start the synthetic studio workspace from this checkout.
-
-#+begin_src sh
-npm run example -- builder
-#+end_src
-
-Open the printed loopback URL in Firefox and enter the separate pairing code. Keep the terminal open. Press Enter there for a fresh code and Ctrl+C to stop. The [[file:../examples/builder/][builder demo]] pins today to *17 September 2026*.
-
-Press *F3* to build the current native template. Choose *F8 → New visual template* for a blank list, two columns, source groups with counts or an interactive Org day. Choose sources in the creation dialog. *Manage → Duplicate template* starts an independent draft from the current text. *Save* writes to the local managed template library. The launcher prints its location. Later launches use that library in preference to the example seeds.
-
-#+caption: Chronological agenda with the column designer open
-[[file:screenshots/agenda.png]]
-
-* Working in the panes
-:PROPERTIES:
-:CUSTOM_ID: working-in-the-panes
-:END:
-
-Select a heading or occurrence in *Preview*. The structure tree reveals its logical branch, including ancestors whose headings are hidden. The properties panel provides the heading or grouping rule, an example and links to the effective result format and sort. Select a clause in *Structure* to highlight the results in that branch and its descendants. Highlighting represents the scope of a rule. A child may override an inherited format. The active preview row retains its own selection.
-
-Use the breadcrumbs to go up a level. *＋ Add here* inserts into the selected branch, even when you have selected a step within it. A *Section* has one heading. A *Group* makes a heading for each key. For another level under a group, add a *Branch* and group that branch. Siblings receive the same parent membership and run independently. *Expand* produces one occurrence per item. *Drill down* takes successive elements of a path. [[file:screenshots/drill.png][See a drill-down]].
-
-Toggle each pane in the toolbar. Drag the separators or focus one and press Left or Right, with Shift for larger changes. The diagonal arrow maximizes a pane and *Restore* brings the others back. *Source* opens CodeMirror alongside the controls. *F3* switches between the builder and the text workspace. *F2* returns to the working outline.
-
-| With Structure focused       | Effect                                                  |
-|------------------------------+---------------------------------------------------------|
-| Up, Down, Home, End          | Select a visible item                                   |
-| Left, Right, Space           | Go to parent, enter a branch or toggle its children     |
-| Enter                        | Focus properties                                        |
-| Insert or +                  | Search the insertion menu, then press Enter             |
-| Alt+Up / Down                | Reorder steps or sibling branches                       |
-| Alt+Right / Left             | Nest under the previous sibling or move out one level   |
-| m                            | Choose a different parent for a step or branch          |
-| d, Delete                    | Duplicate a branch or request deletion                  |
-| Ctrl+Z, Ctrl+Shift+Z         | Undo and redo across committed visual and textual edits |
-| Ctrl+Enter, Ctrl+Shift+Enter | Run immediately or validate and save                    |
-
-Drag the label of a branch or step to the top or bottom edge of a peer to reorder. Drop in the middle of a parent to nest. [[file:screenshots/reparent.png][Example after reparenting]]. A move that breaks a named dependency or would redirect it to another declaration is refused. Moving under a new parent intentionally changes the incoming records and inherited rules.
-
-** Expressions and formatting
-:PROPERTIES:
-:CUSTOM_ID: expressions-and-formatting
-:END:
-
-Use *Choose* beside a value to search fields, bindings, conditions, functions and imported helpers. *Value* adds a literal or list. *Wrap current* nests the current expression inside a call and keeps its arguments. Edit the resulting inputs recursively. Function details include a signature and insertion example. *Import org* at the view level makes the standard library available, normally with prefix ~o/~. [[file:screenshots/catalog.png][Search a catalog]].
-
-The small circle samples the expression on the selected preview item. The [[file:screenshots/probe.png][probe]] also accepts a retained source and record number. Its report distinguishes a skipped calculation, an absent value and a value on a different route. The angle brackets open the exact expression in Source. *F4* visits a diagnostic.
-
-For rows, select *Result format*. Use *Columns*, set fixed width or flexible weight and minimum, choose alignment and overflow, then add text, fields or columns. *Multiline* adds another line. *Style* wraps content, *Conditional style* selects between styles, and *Conditional* switches content. Add named styles at the view level. Inner spans override only attributes they specify. [[file:screenshots/styles.png][Style controls]] use the existing theme colors and emphasis settings. A section's heading is edited on the section itself. For a group, use *Format heading*. Local result formats replace inherited ones. Sort keys extend the inherited order until *Ignore inherited sort* is enabled.
+If you see a syntax error, switch to *Code* to repair the template. Press *F7* on a task to [[file:FIELDS.org::#try-the-field-explorer][see the fields you can choose]].
 
 * Seven views from a blank list
 :PROPERTIES:
 :CUSTOM_ID: seven-views-from-a-blank-list
 :END:
 
-The [[file:../test/workspace/builder-browser.test.mjs][Firefox tests]] start each recipe with *Blank list*, both studio sources and *Import org*. They type names, text and numbers into the controls, select expressions from the catalogs, and save the generated native files. Opening Source for a screenshot does not change the draft. The names below are choices in the controls.
+Run ~npm run example -- builder~. Press *t* to choose a sample, then *F3* to inspect its rules. To start fresh, press *F8*, choose *New view*, name it and select a starter. You can start with a blank list, two columns, groups by source or an interactive day.
 
-| View, source and screenshot                                                                                 | Build it visually                                                                                                                                                                                                                                               | Verified outcome                                                                                    |
-|-------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+-----------------------------------------------------------------------------------------------------|
-| [[file:../examples/builder/agenda.reorg][Chronological]] · [[file:screenshots/agenda.png][image]]                | Expand ~o/agenda-slots~ as ~slot~. Group by ~slot.day~, order headings by key, sort results by ~slot.time~ then ~.title~. Use a six-character right-aligned time column and a flexible title.                                                                   | 25 occurrences. The first day runs from 09:00 through 16:00. Untimed entries follow concrete times. |
-| [[file:../examples/builder/groups.reorg][Task groups]] · [[file:screenshots/groups.png][image]]                  | Filter with ~o/todo?~. Group by ~o/category~ and order by key. Add a branch grouped by ~.todo~. Order its headings using explicit ranks.                                                                                                                        | 27 tasks. Editorial, Events and Production each show NEXT, TODO, WAITING and then DONE.             |
-| [[file:../examples/builder/calendar.reorg][Calendar]] · [[file:screenshots/calendar.png][image]]                 | Expand agenda slots. Add three nested branches. Group each by the year, month or day function with ~slot.day~ as input. Order each level by key.                                                                                                                | 25 occurrences across 2026 and 2027, with results at level four.                                    |
-| [[file:../examples/builder/deadlines.reorg][Overdue]] · [[file:screenshots/deadlines.png][image]]                | Calculate ~deadline~ with ~o/deadline~. Filter with less than, comparing ~deadline.day~ to ~today~. Add AND with ~o/open?~. Sort by the deadline day.                                                                                                           | Two results, sign language interpreters followed by image credits.                                  |
-| [[file:../examples/builder/clocks.reorg][Clock report]] · [[file:screenshots/clocks.png][image]]                 | Expand a list of Plan and Review to repeat every record. Expand ~o/clocks~ as ~clock~, group by category and sum ~clock.minutes~ by distinct clock objects into ~minutes~. Add ~duration~ of ~total.minutes~ to the heading.                                    | 14 occurrences of seven clocks. Editorial 4h 30m, Production 1h 25m, Events 1h 55m.                 |
-| [[file:../examples/builder/nested.reorg][Deep branches]] · [[file:screenshots/nested.png][image]]                | Create an In progress section filtered by ~o/open?~. Nest source, category and status groups, then a Tasks section. Return to the view and add a Completed section filtered by ~o/done?~.                                                                       | Two independent root siblings, six visible levels, 27 occurrences.                                  |
-| [[file:../examples/builder/interactive.reorg][Interactive agenda]] · [[file:screenshots/interactive.png][image]] | Add a Date parameter, Date state initialized from it and three commands using Next day, Previous day and Today. Make a retained section with a date-label heading. Bind n, p and 0 there. Expand agenda slots, compare their day to the state and sort by time. | Three results on the 17th. The retained heading still handles navigation on the empty 21st.         |
+| Example | What to look for |
+|---------+------------------|
+| [[file:../examples/builder/agenda.reorg][Agenda]] | Show one row per calendar slot and group by day. |
+| [[file:../examples/builder/groups.reorg][Task groups]] | Group tasks by category and order the states within each category. |
+| [[file:../examples/builder/calendar.reorg][Calendar]] | Nest year, month and day headings. |
+| [[file:../examples/builder/deadlines.reorg][Deadlines]] | Filter open tasks with past deadlines. |
+| [[file:../examples/builder/clocks.reorg][Clock report]] | Total minutes once per clock even when a heading appears twice. |
+| [[file:../examples/builder/nested.reorg][Nested groups]] | Show open and completed tasks separately. |
+| [[file:../examples/builder/interactive.reorg][Interactive day]] | Move through dates with *n* and *p*, including empty days. |
 
-*Which total?* Each occurrence counts every incoming row in the bucket. Original records count once per qualified source record. Distinct objects count once per selected identity, even when a different expansion repeats it. In Editorial the first option counts six, the second counts three and the third counts three clocks. Choosing record identity would also combine separate clocks from the same record. The sample comparison uses the first visible measured bucket at a site when it directly contains up to 2,000 leaves, within 20,000 row and binding visits overall. It omits ambiguous or expensive comparisons. The engine always computes the requested measure independently.
-
-* Edit the modern agenda
-:PROPERTIES:
-:CUSTOM_ID: edit-the-modern-agenda
-:END:
-
-Run ~npm run example -- native~ for the separate [[file:NATIVE-WORKSPACE.org][agenda-cases workspace]]. Open *Agenda · modern*, press F3 and select *Schedule* in Preview. Change the heading to Timetable. Select its Filter and use *+ AND*. The new condition starts true, so membership is preserved until you choose a predicate. Change the time sort to descending. Move the section above Due. Toggle Source to inspect [[file:screenshots/modern.png][the four synchronized panes]]. The regression test compares every saved byte against just those four changes, including the original helper definitions and untouched siblings.
-
-* Source integrity and limits
-:PROPERTIES:
-:CUSTOM_ID: source-integrity-and-limits
-:END:
-
-The [[file:../src/workspace/builder.ts][builder index]] addresses forms in the current native reader document. It is discarded on source changes. Visual controls propose range edits. The existing compiler validates the complete candidate against the pinned libraries before dispatch. CodeMirror receives one isolated transaction per change, with the same history and draft listener as typing. Moving a form carries contiguous leading comments and its trailing line comment. A blank line separates detached comments. Splices preserve untouched raw bytes and retain original separators inside moved code. The builder never serializes a reconstructed view.
-
-The worker associates each row with a compiler site on the successful draft. These offsets are separate from occurrence identity and unavailable on a stale preview. The existing selection restoration uses qualified record, route and object identities. Duplicated, indistinguishable siblings have independent handles. If a later edit makes a match ambiguous, selection may reset. Reparenting changes the logical route.
-
-- *Invalid drafts* stay in CodeMirror. A syntax or static error pauses visual editing. Runtime failures keep the last successful preview marked stale. Use Source or Undo to recover. [[file:screenshots/invalid.png][Invalid draft]] · [[file:screenshots/conflict.png][Conflicting save]]. A conflicting save preserves the external file. Use Save As to keep a second copy.
-- *Text-only work* includes defining arbitrary functions, editing argument lists, writing ~let~ bindings and maps, changing import aliases, authoring library exports and defining custom comparators. Existing calls can be chosen visually. Standard collection operations provide callback bodies with preset arguments. Existing comparator keys can be edited visually. Large individual expressions with over 128 immediate items use a source excerpt. A protected expression can be wrapped or moved intact. Destructive changes through comments or opaque code require Source.
-- *Scope and types* are checked by the language. Renaming a referenced declaration has no automatic cascade. Use Source for a coordinated rename. Completion uses authorized observed shapes and known transformations. Dynamic results can have fields the catalog cannot infer. Data-dependent errors are reported by the preview worker. JSON templates keep their JSON editor.
-- *Scale* was checked with [[file:screenshots/large.png][100,000 synthetic records]] in a virtualized projection. The structure tree is for authored forms and is not virtualized.
-
-* Correctness and usability review
-:PROPERTIES:
-:CUSTOM_ID: correctness-and-usability-review
-:END:
-
-After the seven creation workflows, a separate pass challenged the editing boundaries with hand-authored synthetic inputs. The following regressions are covered in the [[file:../test/workspace/builder.test.mjs][builder tests]] and [[file:../test/workspace/builder-browser.test.mjs][Firefox scenarios]].
-
-| Challenge                                                                                          | Result and correction                                                                                                                                                                     |
-|----------------------------------------------------------------------------------------------------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Move a filter above its expansion, or between parents with different declarations of the same name | The compiler rejects the missing dependency. The builder checks for changed bindings before a move that could otherwise compile.                                                          |
-| Move a commented section across CRLF and LF boundaries, save, undo, save, redo                     | Range copies preserve original separators. The history effect restores them after a save changes the draft's base. The custom function, anonymous function and local binding stay intact. |
-| Select a field whose name contains delimiters, or a numeric object key                             | Field insertion now uses quoted lookups for these paths. A test projects the original value and verifies that the name cannot inject another clause.                                      |
-| Change a nested style, then edit its condition                                                     | The style argument now has an explicit selector. Formatting controls follow content positions and stay out of a comparison's operands.                                                    |
-| Switch templates with the outline focused                                                          | The keyboard handler previously consulted a cleared projection. It now follows only navigation keys on a live model. The tests also fail on uncaught Firefox page errors.                 |
-| Drag branches and move a filter using the keyboard                                                 | Pointer capture handles reparenting across rows. The destination picker makes cross-parent moves possible without dragging.                                                               |
-| Replace a saved file externally while editing, or introduce invalid syntax                         | Firefox keeps the in-memory draft and does not overwrite the external revision. Undo recovers from incomplete syntax with the prior preview available.                                    |
-
-* Reproduce the checks
-:PROPERTIES:
-:CUSTOM_ID: reproduce-the-checks
-:END:
-
-Run ~npm run typecheck~, ~npm test~, ~npm run test:language~, ~npm run test:org~, ~npm run test:backend~ and ~npm run test:workspace~. The workspace suite uses real headless Firefox, temporary profiles, loopback and synthetic test libraries. The [[file:../test/workspace/builder.test.mjs][source tests]] also replay the seven exports in an isolated copy of the example workspace.
-
-For intentional screenshot and example updates only, run the following commands. The capture run overwrites the tracked images and seven example templates. Ordinary test runs compare the authored files to the checked-in examples.
-
-#+begin_src sh
-npm run build:workspace
-REORG_CAPTURE=1 node --test --test-isolation=none test/workspace/builder-browser.test.mjs
-#+end_src
+Use *Edit source* for definitions, commands, measures and other advanced rules. Structure and Source edit the same draft.

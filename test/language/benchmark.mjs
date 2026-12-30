@@ -4,10 +4,10 @@ import {compileReorg,projectReorg} from '../../dist/language/index.js'
 import {snapshot,record,freeze} from '../helpers.mjs'
 
 const programs=[
-  ['direct','(view bench (from ["s"]) (format .title))',
+  ['direct','view bench { from ["s"] format .title }',
     {id:'$scope',format:['get','r','title']}],
-  ['grouped',`(view bench (defn display [r] (concat (upper r.status) " " r.title))
-    (from ["s"]) (group states .status) (order key) (sort .title) (format (display record)))`,
+  ['grouped',`view bench { function display(r) { return concat(upper(r.status), " ", r.title) }
+    from ["s"] group .status as states sort groups ascending sort .title format display(record) }`,
     {id:'states',group:{by:['get','r','status'],sort:[[['get','g','states','key'],'asc']]},
       sort:[[['get','r','title'],'asc']],format:['call','concat@1',['call','upper@1',['get','r','status']],' ',['get','r','title']]}]
 ]
@@ -15,7 +15,7 @@ const median=a=>a.sort((x,y)=>x-y)[Math.floor(a.length/2)]
 console.log(process.version,process.platform,process.arch,'milliseconds, median of 11 after 4 warmups')
 for(const [name,text,root] of programs) {
   const native=compileReorg(text)
-  const json=freeze({version:1,id:'bench',from:['s'],root})
+  const json=freeze({version:1,id:'v-bench',from:['s'],root})
   for(const n of [100,1000,10000]) {
     const inputs=freeze({s:snapshot(Array.from({length:n},(_,i)=>record(i,{
       title:'Heading '+(n-i),status:['open','waiting','closed'][i%3]})))})

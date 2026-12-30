@@ -1,117 +1,191 @@
-#+title: Record fields and JavaScript views
+#+title: Writing a Reorg template
+
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]] · [[file:RECORD-FIELDS.org][Org field list]]
+
+A template tells Reorg which headings to show and how to arrange them. You can write one with a few lines. Start with [[#create-a-view][three tasks]] and make one change at a time. If you’d like to start from a finished view, see [[file:RECIPES.org][templates you can copy]].
+
+*How to use this page.* A box that starts with ~view~ is a whole template. A short line such as ~sort .title~ belongs inside the braces of a view. You can skip the sections on functions and calculations until you need them.
+
+| To… | Use |
+|-----+-----|
+| Choose files | [[file:SOURCES.org][from and sources]] |
+| Read a heading | [[#what-a-dot-means][Dot notation]] · [[#try-the-field-explorer][Field inspector]] |
+| Keep matching rows | [[#membership][where]] |
+| Show one row per tag or date | [[#expansion][.@ and .!]] |
+| Organize the outline | [[#recursive-groups][group]] · [[#sorting][sort groups and sort]] |
+| Change the display | [[#formatting][format and heading]] · [[#totals][counts and totals]] |
+| Work with dates | [[#day-navigation][Day navigation]] · [[file:RECORD-FIELDS.org::#dates-and-clocks][Timestamp fields]] |
+| Extract or calculate a value | [[#derive-additional-fields][field]] · [[#field-vs-let][field or let]] · [[#expressions-and-structure][Expressions]] |
+
+* Start with a list
+:PROPERTIES:
+:CUSTOM_ID: create-a-view
+:END:
+
+1. [[file:../README.org::#launch-the-firefox-workspace][Launch the print studio demo]]. Click the view name and choose *＋ New view*. Name your copy ~Practice~, leave *studio* checked and press Enter.
+2. Choose *Code*, click in the template editor and press *Ctrl+A*. Paste all five lines below.
+
+#+begin_src js
+view "Practice" {
+  from org("studio.org")
+  where .todo === "TASK"
+  sort .title
+}
+#+end_src
+
+Look for these three titles, in this order.
+
+#+begin_example
+Design invitation #art #print
+File receipts
+Order paper #print #stock
+#+end_example
+
+Read the lines from top to bottom.
+
+| Line | In plain language |
+|------+-------------------|
+| ~view "Practice" {~ | Begin a view called Practice. The opening brace starts its instructions. |
+| ~from org("studio.org")~ | Read the sample Org file. |
+| ~where .todo === "TASK"~ | Keep a heading if its task keyword is exactly TASK. Quotes mark literal text. |
+| ~sort .title~ | Put the remaining headings in alphabetical order by title. |
+| ~}~ | End the view. Every opening brace needs a closing brace. |
+
+** Make three changes
+:PROPERTIES:
+:CUSTOM_ID: practice
+:END:
+
+1. Replace ~"TASK"~ with ~"WAITING"~. Only *Confirm venue* remains. Press *Ctrl+Z* to bring the three tasks back.
+2. Change ~sort .title~ to ~sort .title descending~. *Order paper* comes first.
+3. Add ~format .todo "  " .title~ on a new line just above the last brace. Every title now starts with TASK and two spaces.
+
+Click *Save view* when you want to keep the draft. See [[file:NATIVE-WORKSPACE.org::#where-templates-live][where it goes]]. If you see *Stale preview*, press *F4* to find the problem. Check the quotes and braces first.
+
+*For the rest of this guide*, ~from org~ uses the Org files already loaded by the demo. The print studio has one. When you open a folder of your own, use [[file:SOURCES.org][a file pattern]] such as ~from org("*.org")~.
+
+* Read a heading with dot notation
+:PROPERTIES:
+:CUSTOM_ID: what-a-dot-means
+:END:
+
+Here are two lines from [[file:../examples/fields/studio.org][studio.org]].
+
+#+begin_example
+  ** TASK [#A] Order paper #print #stock     :buy:
+  SCHEDULED: <2026-12-25 Fri 10:30> DEADLINE: <2026-12-26 Sat>
+#+end_example
+
+Reorg reads one heading as a *record*. Each piece of information is a *field*. A leading dot tells Reorg to read a field from the current record. For example, ~.title~ means “this heading’s title”.
+
+| Expression | Value | Meaning |
+|------------+-------+---------|
+| ~.title~ | ~Order paper #print #stock~ | Text of the heading |
+| ~.todo~ | ~TASK~ | Task keyword |
+| ~.properties.CLIENT~ | ~North Gallery~ | Property inherited from the parent |
+| ~.scheduled.day~ | ~2026-12-25~ | Scheduled date |
+| ~.tags[0]~ | ~buy~ | First Org tag, separate from the hashtags in the title |
+| ~.clockedMinutes~ | ~30~ | Time logged on this heading |
+
+Read ~.scheduled.day~ as “find the scheduled timestamp, then take its day”. ~.scheduled.time~ gives ~10:30~. A list starts at position zero, so ~.tags[0]~ is the first tag. Use ~.properties["FILE-CODE"]~ for names containing punctuation. Property values are usually text. For arithmetic, use ~Number(.properties.RATE)~.
+
+If a task has no schedule, ~.scheduled.day~ is *Missing*. Write ~.scheduled.day ?? "Unscheduled"~ to display “Unscheduled” in its place. See the [[file:RECORD-FIELDS.org][complete field list]] for types and optional values.
+
+One heading can appear several times. Each appearance is an *occurrence*. For example, Order paper has two dates but only one title. Click either appearance, then press *F7* to see the original record.
 
 * Try the field explorer
 :PROPERTIES:
 :CUSTOM_ID: try-the-field-explorer
 :END:
 
-Run ~npm ci~ once and then ~npm run example -- fields~. Pair Firefox with the launcher. This example uses a synthetic print studio and a fixed date.
+*Find a field.* In the print studio demo, open *Open tasks*. Click *Order paper* and press *F7*. Search for ~CLIENT~ and select ~.properties.CLIENT~. You should see North Gallery. The parent heading supplies that value to the tasks beneath it. Use *Copy path* to paste the field name into a template.
 
-1. In *Open tasks*, select *Order paper* and press *F7*. The same record can occur several times in a view. Fields always opens the underlying record for a result row. When starting from a heading or an empty view, use the file picker and record arrows.
-2. Search for *CLIENT*. Compare ~.properties.CLIENT~ with ~.inheritedProperties.CLIENT~. The North Gallery value comes from the parent heading. Search for *clocked* and compare the number of minutes to the text in ~.properties.RATE~.
-3. Clear the search, select *.title*, then *New field*. Keep the suggested name *hashtags*. The pattern ~#([\w-]+)~ and capture group 1 return ~["print","stock"]~ for the first title. Pick *First only* for a single value or *All matches* for an array. The preview starts with the selected record, then samples up to four more from the same file, wrapping at the end.
-4. Choose *Save field*. Press *F3* and choose *Group*. Select *.hashtags* and *Each item in a list*, then *Replace group*. The same task now appears under print and stock. The untagged task has no group. Press *Ctrl+Z* to undo the group edit.
-5. To keep one row per task, select *Sort*, choose *.hashtags*, choose *First item in a list*, then *Replace sort*. A template edit stays in the draft until you save it with *Ctrl+Shift+Enter*. The workspace field itself was already saved in step 4.
+#+caption: Select a field on the left. On the right, the first sample is the task you clicked.
+[[file:screenshots/fields-inspect.png]]
 
-[[file:screenshots/fields-inspect.png][Inspect a record]] · [[file:screenshots/fields-designer.png][Design a field]] · [[file:screenshots/fields-group.png][Group by hashtag]] · [[file:screenshots/fields-editor.png][Use the editor]]
+*Make a new field.* Here you’ll collect the hashtags in a title without writing a function.
 
-* What a dot means
+1. Clear the search, select ~.title~ and click *＋ New field*.
+2. Set *Field name* to ~hashtags~ and *Read from* to ~.title~. If hashtags already exists, click *Cancel*, then *Close* and skip to “Use the new field”.
+3. Select *Extract pattern*. Use ~#([\w-]+)~ for *Regular expression*, ~1~ for *Capture group* and *All matches* for *Matches*. The pattern finds each hashtag and keeps the word after the hash sign.
+4. Check the preview. The selected task should give ~["print","stock"]~. The other samples let you check how the rule works on a few more titles.
+5. Leave *Available in* set to *Workspace* and choose *Save field*. This saves the field for other views in this workspace. It leaves your Org file alone.
+
+*Use the new field.* In *Open tasks*, press *F3*, select *Group* and choose *Replace with controls*. Choose ~.hashtags~ and *Each item in a list*, then *Replace group*. Look for *Order paper* under print and stock. *File receipts* has no hashtag, so it drops out. To undo the grouping, click *Text view*, click inside the template and press *Ctrl+Z*. The saved field is still available.
+
+Earlier interface screenshots — [[file:screenshots/fields-designer.png][Design a field]] · [[file:screenshots/fields-group.png][Group by hashtag]] · [[file:screenshots/fields-editor.png][Use the editor]]
+
+* Filter the list
 :PROPERTIES:
-:CUSTOM_ID: what-a-dot-means
+:CUSTOM_ID: membership
 :END:
 
-See the [[file:RECORD-FIELDS.org][Org record field reference]] for all built-in fields, their types and nested values.
+Read ~where~ as “show this row only if…”. In the Practice view, replace the whole ~where~ line with any one of these. The second column describes what you should see in the sample file.
 
-A *record* represents one parsed heading. A *field* is a named piece of data on that record. An *occurrence* is one appearance of a record in the view. Selecting a clock, expanding a tag list and displaying a task under two sections can all produce several occurrences of one record. An expansion also supplies a selected value for that occurrence. The Fields dialog shows the record. Use *Evaluate* for the selected occurrence’s expression where available.
+| Filter | Result in the print studio |
+|--------+----------------------------|
+| ~where .isOpen~ | Five entries. The sample file counts EVENT as open. |
+| ~where .todo in ["TASK", "WAITING"]~ | Three TASK entries and one WAITING entry. |
+| ~where .hasTodo && .todo not in ["TASK", "EVENT"]~ | Confirm venue and Submit poster. |
+| ~where "buy" in .tags~ | Order paper. |
+| ~where .title.includes("paper")~ | Order paper. The search is case sensitive. |
+| ~where .deadline.on(today())~ | No entries. The first deadline is tomorrow in this demo. |
 
-| Path                                                    | Value                                                                                                          |
-|---------------------------------------------------------+----------------------------------------------------------------------------------------------------------------|
-| ~.title~, ~.headingLine~, ~.body~                       | Heading text, physical heading line, body text                                                                 |
-| ~.todo~, ~.todoType~                                    | Actual file keyword and its open or done classification (~"todo"~ or ~"done"~). Both may be absent.            |
-| ~.hasTodo~, ~.isOpen~, ~.isDone~                        | Whether a task keyword is present, unfinished or completed                                                     |
-| ~.priority~, ~.effectivePriority~                       | Written priority and the priority with defaults applied                                                        |
-| ~.tags~, ~.localTags~                                   | Effective and locally written Org tag arrays                                                                   |
-| ~.properties.CLIENT~                                    | Effective drawer property, including configured inheritance                                                    |
-| ~.localProperties["FILE-CODE"]~                         | Local property with punctuation in its name                                                                    |
-| ~.inheritedProperties~, ~.propertyEntries~              | Inherited values and individual property entries                                                               |
-| ~.level~, ~.archived~, ~.commented~                     | Number and booleans                                                                                            |
-| ~.outlinePath~                                          | Ancestor titles in order                                                                                       |
-| ~.scheduled.day~, ~.deadline.time~, ~.closed.raw~       | Parts of the first written planning timestamp of that kind                                                     |
-| ~.events[0].kind~                                       | Kind of the first temporal event                                                                               |
-| ~.active~, ~.inactive~                                  | Single timestamps, including inline time ranges, outside planning and clocks                                   |
-| ~.activeRanges~, ~.inactiveRanges~                      | Date pairs with both tokens and their calendar slots                                                           |
-| ~.agendaSlots~                                          | Calendar days including scheduled, deadline and active dates. Try ~group .@agendaSlots.day~.                   |
-| ~.subtreeMinutes~                                       | Known clock minutes on the heading and its descendants                                                         |
-| ~.timestamps~, ~.agendaPoints~                          | Non-clock tokens in file order, or ordinary single active timestamps followed by deadline and scheduled tokens |
-| ~.clocks~, ~.clockedMinutes~, ~.descendantClockMinutes~ | Clock events, valid direct minutes and the sum for descendants                                                 |
-| ~.category~, ~.file.name~, ~.file.stem~                 | Effective category with a file fallback, public basename and stem                                              |
-| ~meta.source~, ~meta.id~                                | Source alias and local record identifier in projection expressions                                             |
+Two ~where~ lines mean both tests must pass. You can also join two tests with ~&&~ for “and” or ~||~ for “or”. Use ~!~ for “no”, as in ~where !.archived~. Use parentheses to keep related tests together.
 
-The explorer combines declared and observed paths. An array path such as ~.events[0].tokens[0].day~ uses the first item as an example. Some event shapes have no time. Missing means absent. It differs from ~null~, an empty string, 0 and an empty array. The preview can show Missing even though another record has that field. Org drawer properties normally contain text. Use ~Number(.properties.RATE)~ for arithmetic.
+~.hasTodo~ requires a task keyword. Without it, excluding a few keywords also keeps plain headings. The ~in~ test checks both the value and its type. The number ~1~ differs from the text ~"1"~.
 
-* Create a view
+* Show the same heading more than once
 :PROPERTIES:
-:CUSTOM_ID: create-a-view
+:CUSTOM_ID: expansion
 :END:
 
-*＋ View* or *F8 → New JavaScript view* starts a draft with the selected source aliases or the [[file:SOURCES.org][From expression]] you enter. Keep the ~.reorg~ extension. A document starting with ~view~ or ~sources~ uses the clause reader. A document starting with ~(view~ uses the Lisp reader. Saving, live preview, parameters, commands and the Org editor use the same workspace. Switching templates keeps the source of each draft intact.
+Think of ~@~ as “one at a time”. In [[file:RECIPES.org::#calendar][the calendar]], ~let slot = .@agendaSlots~ makes one row per date and calls the current date and time ~slot~. Each of those rows still has the original ~.title~.
 
-#+begin_src js
-view "Open tasks" {
-  from org
-  where .todo === "TASK"
-  group .properties.CLIENT ?? "Studio" {
-    sort .effectivePriority, .title
-    format .effectivePriority "  " .title
-  }
-}
-#+end_src
+Suppose a heading has the tags ~work~ and ~urgent~. Use ~group .@tags~ to put it under both. Within each group, ~.@tags~ means the selected tag. Use ~.tags~ for the entire list.
 
-Type a dot, or press *Ctrl+Space*, for fields and functions. With [[file:NATIVE-WORKSPACE.org::#emacs-keys][Emacs keys]] enabled, use *Alt+/* for completion. *Reference* gives examples in this syntax. Use *F3* for the [[file:BUILDER.org::#javascript-builder][structure and properties panels]]. You can change the sources, add filters, nested groups, sort rules and display fields, and replace a clause expression. A replace button changes the entire expression shown above the controls. Use the text editor to retain individual terms of a complex expression. Invalid syntax pauses the clause controls. Edits share CodeMirror history with source changes.
+| Value of ~.tags~ | Rows after ~.@tags~ |
+|------------------+---------------------|
+| ~["work", "urgent"]~ | Two, in list order |
+| ~["work", "work"]~ | Two, even with identical values |
+| ~"work"~ | One |
+| Missing, ~null~ or ~[]~ | None |
 
-* Formatting rows and headings
-:PROPERTIES:
-:CUSTOM_ID: formatting
-:END:
+A single number, true/false value or object also yields one row. A ~null~ inside a list takes up one position. Expanding two lists gives every combination. Two dates and three tags can make six rows for one task.
 
-Use ~format~ for each record and ~heading~ for each group. Without an explicit or inherited format, a JavaScript-style template displays the first string or number among ~.title~, ~.filename~ and ~.name~, falling back to the record ID. An empty title stays empty. Write values side by side to join them. Only quoted spaces appear in the output. For a task named “Order paper”, ~format .todo " | " .title~ gives ~TASK | Order paper~. To show the same values in aligned columns, write ~format .todo:10 bold, .title~.
+Use ~.!~ when the list represents a path. For ~["Work", "Cases", "Acme"]~, ~group .!outlinePath~ nests Acme inside Cases inside Work. See the [[file:../examples/fields/outline.reorg][outline example]].
 
-#+begin_src js
-view "By category" {
-  style finished = {strike: true, tone: "subdued"}
-  from org
-  group .category {
-    heading "Category " key bold
-    format
-      .todo:10 center warning when .effectivePriority === "A",
-      .title finished when .isDone,
-      (.scheduled.time ?? "—"):6 right muted
-  }
-}
-#+end_src
+Both shortcuts start with a top-level field. Use ~expand slot = .events[0].slots~ to name an item in a nested list. Explicit ~expand~ requires an array for non-null values.
 
-The first column always takes ten characters. Priority A adds a warning color. The title uses the remaining space, with completed entries struck through. The last column shows a right-aligned time or a dash.
-
-| Syntax | Effect |
-|--------+--------|
-| ~.file.stem:14 ellipsis~ | Reserve 14 characters and shorten long names with an ellipsis. |
-| ~.title, .category~ | Split the available space equally between two flexible columns. |
-| ~stamp.day " " stamp.time:16 muted~ | Apply the width and style to the whole column, including the separator. |
-| ~duration(.clockedMinutes):10 right~ | Format the result of an expression. Commas inside function calls stay in the expression. |
-| ~.title finished when .isDone~ | Apply a previously declared style when the condition is true. The text remains visible either way. |
-
-Put modifiers after the last value in each column. Use ~:N~ for a positive integer width, ~left~ (default), ~center~ or ~right~ for alignment, and ~wrap~ (default), ~clip~ or ~ellipsis~ for overflow. Finish with ~when~ and a condition to make the style conditional. Use ~where~ to filter out rows.
-
-Built-in styles include ~normal~, ~emphasis~, ~muted~ and ~warning~. You can also use ~bold~, ~italic~, ~underline~, ~strike~ and the theme colors ~blue~, ~red~, ~green~ and ~gray~. Declare custom styles before using them.
-
-Keep dots together for field access, as in ~.file.stem~. A space before a dot starts another value. Parenthesize a calculation or fallback to make its boundaries clear. Missing values contribute empty text, so any quoted separators still appear. Template strings, arrays of ~column(...)~ calls, and inline ~span~ and ~action~ calls still work. The [[file:../examples/language/agenda-script.reorg][agenda]] combines a styled date with two clickable actions in one heading.
-
-* Recursive groups
+* Put one group inside another
 :PROPERTIES:
 :CUSTOM_ID: recursive-groups
 :END:
 
-Write the outline as a tree of ~group~ blocks. Each block receives the records selected by its parent. Siblings process those records independently, in the order you write them.
+Start with ~group .todo~ to put tasks with the same keyword together. Inside that group, add ~group .properties.CLIENT ?? "Studio"~ to break each task state down by client.
+
+#+begin_src js
+view "Status and client" {
+  from org("studio.org")
+  where .todo in ["TASK", "WAITING"]
+  group .todo {
+    sort groups ascending
+    group .properties.CLIENT ?? "Studio" {
+      sort groups ascending
+      sort .title
+    }
+  }
+}
+#+end_src
+
+Look for *TASK → North Gallery → Order paper* and *TASK → Studio → File receipts*. The inner group only sees tasks from the outer group. Indent each level to make that relationship easy to see.
+
+** Give the same tasks two places in the outline
+:PROPERTIES:
+:CUSTOM_ID: independent-groups
+:END:
+
+Groups at the same level start with the same set of entries. They appear one after the other. Here *Today* and the category groups each get to choose their own tasks.
 
 #+begin_src js
 view "Agenda" {
@@ -119,9 +193,9 @@ view "Agenda" {
   format .title
 
   group "Today" {
-    group "Deadlines" { where .deadline.day === today() }
+    group "Deadlines" { where .deadline.on(today()) }
     group "Scheduled" {
-      where .scheduled.day === today()
+      where .scheduled.on(today())
       sort .scheduled.time
     }
   }
@@ -154,26 +228,20 @@ In *F3*, select the view or parent group, then *＋ Group*. Choose a field, *Fix
 
 A final child with no rules can omit its empty braces. For example, ~group .category { group .todo }~ groups by category and then by task state. Give sibling groups explicit braces to show their boundaries. Earlier flat templates with clauses after a bare group, ~section~ and ~branch~ remain supported.
 
-* Filtering by a list
-:PROPERTIES:
-:CUSTOM_ID: membership
-:END:
-
-Use ~in~ or ~not in~ to test membership in a list of values. For example, ~where .todo in ["TASK", "WAITING"]~ accepts either keyword, and ~where "work" in .tags~ tests one tag without expanding the list. These operators compare values with their types. The number ~1~ differs from the string ~"1"~. This differs from JavaScript’s test for property names. Combine conditions with ~&&~, ~||~ and parentheses.
-
-An exclusion like ~.todo not in ["DONE"]~ also admits headings without a TODO keyword. Use ~where .hasTodo && .todo not in ["DONE"]~ to require one. Use ~.title.includes("paper")~ for substring matching.
-
 * Sorting groups and records
 :PROPERTIES:
 :CUSTOM_ID: sorting
 :END:
 
-Use ~sort groups~ to arrange sibling groups and ~sort~ to arrange records within them. These serve the same roles as ~:sort-groups~ and ~:sort-results~ in the [[file:BEHAVIOR.org::#b-independent-branches-scope-and-ordering][original Reorg examples]].
+Use ~sort groups~ to order the headings. Use ~sort~ to order the tasks under each heading. In the [[file:../README.org::#record-fields][By status view]], changing ~sort groups ascending~ to ~sort groups descending~ puts WAITING above TASK. Changing ~sort .title~ to ~sort .title descending~ puts Order paper above Design invitation.
+
+*What is key?* It’s the value that put the rows together. For ~group .todo~, the first group in the original example has ~key~ equal to TASK. You can include that value in the heading with ~heading key " (" count() ")"~ to get *TASK (3)*.
 
 #+begin_src js
-view "By category" {
+view "By client" {
   from org
-  group .category {
+  where .todo in ["TASK", "WAITING"]
+  group .properties.CLIENT ?? "Studio" {
     sort groups key.toLowerCase() descending
     heading "Client " key
     sort .title.toLowerCase()
@@ -182,7 +250,7 @@ view "By category" {
 }
 #+end_src
 
-For a record with ~.category~ equal to ~"Acme"~, the group’s ~key~ is ~"Acme"~. The heading reads “Client Acme”. The example orders categories from Z to A and titles from A to Z, ignoring case for both comparisons. Categories with different capitalization still form separate groups.
+In the sample, *Client Studio* comes before *Client North Gallery*. The example orders clients from Z to A and titles from A to Z. ~toLowerCase()~ ignores capitalization while sorting. The original spelling stays on screen.
 
 With ~group .!outlinePath~, ~key~ is the current path segment. For ~["Work", "Cases", "Acme"]~, the successive keys are ~"Work"~, ~"Cases"~ and ~"Acme"~. Each level orders its own siblings.
 
@@ -190,14 +258,17 @@ With ~group .!outlinePath~, ~key~ is the current path segment. For ~["Work", "Ca
 |--------+--------|
 | ~sort groups ascending~ | Sort groups by their values in ascending order. |
 | ~sort groups descending~ | Reverse the group order by value. ~desc~ is short for ~descending~. |
-| ~sort .deadline.day desc, .title~ | Put later deadlines first, then sort ties by title in ascending order. |
+| ~sort .deadline.day descending, .title~ | Put later deadlines first, then sort ties by title in ascending order. |
 | ~sort groups by ["TASK", "WAITING", "DONE"], key~ | In a ~group .todo~ block, put these states first in the specified order, then sort other states by name. |
 
-For records, ~sort .todo by ["TASK", "WAITING", "DONE"], .title~ uses the same list rule. A named list works in both places. Earlier ~order key~, ~order key desc~ and ~rank(list, value)~ expressions still work.
+For records, ~sort .todo by ["TASK", "WAITING", "DONE"], .title~ uses the same list rule. A named list works in both places.
 
 Each criterion defaults to ascending order. You can spell this out with ~ascending~ or ~asc~. Commas introduce tie-breakers. If all criteria tie, the incoming order is preserved. Null and missing sort values follow concrete values in either direction.
 
 ** Sorting with functions
+:PROPERTIES:
+:CUSTOM_ID: sorting-with-functions
+:END:
 
 To compute one value per group, call a function on ~key~. To compare two values directly, use ~sort groups using functionName~ or ~sort .title using functionName~. Earlier ~using(functionName, expression)~ calls remain valid.
 
@@ -222,6 +293,48 @@ The categories ~"Beta"~, ~"Zoo"~ and ~"Acme"~ appear as ~"Zoo"~, ~"Acme"~, ~"Bet
 
 A comparator must return a finite number. A negative result puts ~a~ first, a positive result puts ~b~ first, and zero passes the tie to the next criterion. A boolean comparison such as ~return a > b~ is invalid. For simple reverse ordering, ~sort .title descending~ gives the same result as the comparator above.
 
+* Formatting rows and headings
+:PROPERTIES:
+:CUSTOM_ID: formatting
+:END:
+
+Use ~format~ for rows and ~heading~ for group labels. For an Org heading the default is its title.
+
+- Write values side by side to join them. Quote spaces and separators. For example, ~format .todo " | " .title~ gives ~TASK | Order paper~.
+- Separate columns with commas. In ~format .todo:10 bold, .title~ the task keyword takes ten characters and the title fills the rest.
+
+If no format is given or inherited, Reorg uses the first string or number among ~.title~, ~.filename~ and ~.name~, then the record ID. An empty title stays empty.
+
+#+begin_src js
+view "By category" {
+  style finished = {strike: true, tone: "subdued"}
+  from org
+  group .category {
+    heading "Category " key bold
+    format
+      .todo:10 center warning when .effectivePriority === "A",
+      .title finished when .isDone,
+      (.scheduled.time ?? "—"):6 right muted
+  }
+}
+#+end_src
+
+The first column always takes ten characters. Priority A adds a warning color. The title uses the remaining space, with completed entries struck through. The last column shows a right-aligned time or a dash.
+
+| Syntax | Effect |
+|--------+--------|
+| ~.file.stem:14 ellipsis~ | Reserve 14 characters and shorten long names with an ellipsis. |
+| ~.title, .category~ | Split the available space equally between two flexible columns. |
+| ~stamp.day " " stamp.time:16 muted~ | Apply the width and style to the whole column, including the separator. |
+| ~duration(.clockedMinutes):10 right~ | Format the result of an expression. Commas inside function calls stay in the expression. |
+| ~.title finished when .isDone~ | Apply a previously declared style when the condition is true. The text remains visible either way. |
+
+Put modifiers after the last value in each column. Use ~:N~ for a positive integer width, ~left~ (default), ~center~ or ~right~ for alignment, and ~wrap~ (default), ~clip~ or ~ellipsis~ for overflow. Finish with ~when~ and a condition to make the style conditional. Use ~where~ to filter out rows.
+
+Built-in styles include ~normal~, ~emphasis~, ~muted~ and ~warning~. You can also use ~bold~, ~italic~, ~underline~, ~strike~ and the theme colors ~blue~, ~red~, ~green~ and ~gray~. Declare custom styles before using them.
+
+Keep dots together for field access, as in ~.file.stem~. A space before a dot starts another value. Parenthesize a calculation or fallback to make its boundaries clear. Missing values contribute empty text, so any quoted separators still appear. Template strings, arrays of ~column(...)~ calls, and inline ~span~ and ~action~ calls still work. The [[file:../examples/language/agenda-script.reorg][agenda]] combines a styled date with two clickable actions in one heading.
+
 * Totals in headings
 :PROPERTIES:
 :CUSTOM_ID: totals
@@ -238,9 +351,21 @@ view "Work by category" {
 }
 #+end_src
 
-In a heading or group sort, ~count()~ and ~count(records)~ count distinct source records. ~count(rows)~ counts appearances. For a heading with two appointments on one day, these counts are one and two respectively. ~sum(.clockedMinutes)~ counts each record once. Use ~sum(rows, amount)~ for per-appearance values or ~sum(objects(clock), clock.minutes)~ to count each bound clock once. Use ~measure minutes = sum(records, .clockedMinutes)~ and ~total.minutes~ for a named total available in child groups.
+In the studio demo the heading reads *Print (8) — 0h 30m*. All eight headings contribute to the count. Only Order paper has logged time.
 
-* Day navigation and input types
+*Am I counting tasks or rows?* A task with two appointments on the same day can have two rows in that day’s group.
+
+| In a heading or group sort | What it counts |
+|---------------------------+----------------|
+| ~count()~ or ~count(records)~ | The task once |
+| ~count(rows)~ | Both appearances |
+| ~sum(.clockedMinutes)~ | Minutes on each task, counted once |
+| ~sum(rows, amount)~ | An amount for every appearance, if you defined ~amount~ earlier |
+| ~sum(objects(clock), clock.minutes)~ | Each clock once after ~expand clock = .clocks~ |
+
+To use the same total in a child group, give it a name with ~measure minutes = sum(records, .clockedMinutes)~. Read it as ~total.minutes~.
+
+* Browse one day at a time
 :PROPERTIES:
 :CUSTOM_ID: day-navigation
 :END:
@@ -259,33 +384,104 @@ view "On this day" {
 }
 #+end_src
 
-Press ~p~ for the previous day, ~n~ for the next day and ~0~ for today. The initial date comes from *Parameters*. The view keeps a separate cursor while you navigate. If you only need a cursor starting today, omit the first two declarations. ~navigate cursor by day~ then creates that date state. To customize the keys, use ~navigate cursor by day { previous "b" next "g" today "0" }~. Navigation defines the commands ~previous~, ~following~ and ~reset~. Use ~action(previous, "Earlier")~ or ~action(following, "Later")~ in a heading to add clickable controls. If a key conflicts with a workspace shortcut, use *F8* to run the command. The [[file:../examples/language/agenda-script.reorg][cases agenda]] demonstrates both.
+In the print studio demo, click *Done* and select the outline. The first day shows Design invitation, Order paper and Review samples. Press ~n~ to see File receipts and Order paper on the 26th. Press ~p~ for the previous day or ~0~ for today.
+
+*How it works.* The starting date comes from *••• → Template parameters*. ~cursor~ is the date you’re currently looking at. ~keepEmpty~ keeps the date heading visible even if there’s nothing on the calendar. To always begin on today’s date, you can omit the ~param~ and ~state~ lines. The ~navigate~ line creates the date automatically.
+
+** Customize the date controls
+:PROPERTIES:
+:CUSTOM_ID: date-controls
+:END:
+
+- To change the shortcuts, replace the navigation line with ~navigate cursor by day { previous "b" next "g" today "0" }~.
+- To add clickable controls, put ~heading key "  " action(previous, "Earlier") "  " action(following, "Later")~ just below ~keepEmpty~.
+- Use *F8* to run a command if its key already has another job. See the [[file:../examples/language/agenda-script.reorg][cases agenda]] for an example with clickable headings.
 
 ~param~ and ~state~ infer types from defaults such as ~today()~, ~true~, ~3~, a quoted string, a list of strings or a previously typed input. A quoted date still has type ~String~. Write ~param start: Date = "2026-12-01"~ to request date validation. Keep explicit types for special constraints such as ~Int~ or when the expression is ambiguous.
 
 ~.activeDays~ includes every covered day of ordinary active ranges. For just the first timed appointment use ~let timed = .agendaPoints.timedOn(cursor)~ followed by ~where timed~. To display every matching appointment, use ~let slot = .@agendaSlots~ and ~where slot.on(cursor)~. See the [[file:RECORD-FIELDS.org::#dates-and-clocks][date fields and methods]] for the coverage of each list.
 
-* Derive additional fields
+* Define your own fields
 :PROPERTIES:
 :CUSTOM_ID: derive-additional-fields
 :END:
 
-The designer offers pattern matching, split, substring, conversion, arithmetic, lookup, expressions and functions. A recipe produces a single expression. Switch to *Expression* to customize it. *Edit field* reopens a recognized recipe or its exact expression. An existing definition keeps its name and scope. To rename one, create the replacement, update references, then remove the old one. Removing a field can make template references Missing.
+A ~field~ gives a name to something you can work out from a heading. It leaves your Org file unchanged. Here’s how to convert minutes to hours in the studio demo.
 
-| Scope                      | Storage and evaluation                                                                             |
-|----------------------------+----------------------------------------------------------------------------------------------------|
-| Workspace                  | All authorized records, across templates                                                           |
-| All sources of one adapter | Only records of that kind, such as Org                                                             |
-| One source                 | Only the selected source alias                                                                     |
-| This template              | A field declaration in the current native draft. Applies to the sources selected by that template. |
+#+begin_src js
+view "Hours" {
+  from org("studio.org")
+  field hours = .clockedMinutes / 60
+  where .hours > 0
+  format .title " — " .hours " hours"
+}
+#+end_src
 
-Workspace definitions also work in JSON and Lisp templates. For a JSON document use ~["get","r","hashtags"]~. For a Lisp template use ~.hashtags~. A local Lisp declaration before ~from~ looks like ~(field rate "Number(.properties.RATE)" "Number" "Hourly rate")~.
+*Order paper* shows 0.5 hours because it has 30 minutes logged. Use ~hours~ without a dot when you name the field. Use ~.hours~ with a dot when you read the result.
 
-Use *F7 → New field* to share a definition between templates. For example, define ~rate~ as ~Number(.properties.RATE)~ and ~fees~ as ~.rate * .clockedMinutes / 60~. Choose a source or adapter to limit the scope of a field.
+** Extract more than one value from text
+:PROPERTIES:
+:CUSTOM_ID: extract-cases
+:END:
 
-Names are unique across the shared list. The first save creates ~fields.json~ in the private template directory. That file supersedes the seed on restart. The server validates the complete proposed list against the retained records, checks the generation and expected revision, then replaces the file under the library lock. A disk conflict requires review and a launcher restart. The save invalidates prior projections and commands. It does not invoke Emacs or modify the source data. Workspace field changes are separate from template undo.
+This next example is for files that contain case numbers. The print studio has none, so try [[file:RECIPES.org::#topics][hashtags]] there instead.
 
-Local declarations can refer to one another in any order.
+Suppose the heading is ~Review CASE-123 and CASE-456~. Put it under both case numbers with this template.
+
+#+begin_src js
+view "By case" {
+  from org
+  field caseNumbers = capture(.title, /CASE-(\d+)/g, 1)
+  group .@caseNumbers {
+    heading "Case " key
+    format .title
+  }
+}
+#+end_src
+
+~capture~ searches the title. ~CASE-~ is the text to look for. ~\d+~ means one or more digits. The parentheses mark the part to keep, ~1~ asks for the first marked part and ~g~ finds all matches. The field ~.caseNumbers~ now contains ~["123", "456"]~. The heading appears under *Case 123* and *Case 456*. A title with no matches yields an empty list.
+
+** Build a list of objects
+:PROPERTIES:
+:CUSTOM_ID: build-a-list-of-objects
+:END:
+
+You can refer to another field by name. Here each case has both a number and a full ID.
+
+#+begin_src js
+view "Case IDs" {
+  from org
+  field caseNumbers: String[] = capture(.title, /CASE-(\d+)/g, 1)
+  field cases: Object[] = .caseNumbers.map(n => ({number: n, id: "CASE-" + n}))
+  group .@cases.number {
+    format .@cases.id "  " .title
+  }
+}
+#+end_src
+
+Use ~.cases[0].id~ for the first case, or ~.@cases.id~ for the case selected by the group. A template can derive fields from data Reorg already reads. Adding support for a new file format requires a source adapter.
+
+** Choose between field and let
+:PROPERTIES:
+:CUSTOM_ID: field-vs-let
+:END:
+
+| Question | ~field~ | ~let~ |
+|---+---------+-------|
+| Example | ~field rate = Number(.properties.RATE)~ | ~let slot = .@agendaSlots~ |
+| Read it as | ~.rate~ | ~slot~ or ~slot.time~ |
+| Calculated for | Each record before expansion | Each row at this point in the view |
+| Available in | The template, including other fields | The rest of the block and its children |
+| Can use | Record data and self-contained helpers | Also selected items, parameters and state |
+
+A rate belongs to the heading. An appointment time can change between appearances of that same heading. Use ~let~ to name the selected appointment, as in the [[file:../examples/fields/calendar.reorg][calendar]].
+
+** More field recipes
+:PROPERTIES:
+:CUSTOM_ID: more-field-recipes
+:END:
+
+Paste any of these lines inside a view after ~from~. For ~firstTopic~, include the ~topics~ line too. Each name must be unique. Two fields cannot depend on each other.
 
 #+begin_src js
 field firstTopic: String = .topics[0]
@@ -295,32 +491,93 @@ field cost: Number = Number(.properties.RATE) * .clockedMinutes / 60
 field initials = .title.split(" ").map(word => word.slice(0, 1)).join("")
 #+end_src
 
-An equivalent block for a pattern is ~field topics { from .title match /#([\w-]+)/g capture 1 type String[] }~. The global flag returns all captures. Without it ~capture~ returns at most one item, still in an array. Select ~[0]~ for the first result. Group 0 includes the whole match. The default hashtag example recognizes ASCII word characters and hyphens. Try ~/#([\p{L}\p{N}_-]+)/gu~ for Unicode letters and numbers.
+The type after the colon is optional. ~String~ means text, ~Number~ means a number and ~String[]~ means a list of text values. A type checks the result. To convert text to a number use ~Number(...)~. Supported types are ~Any~, ~String~, ~Number~, ~Boolean~, ~Date~, ~Time~, ~Object~, ~String[]~, ~Number[]~, ~Boolean[]~, ~Date[]~ and ~Object[]~. Missing leaves a field absent. Null stays null.
 
-Optional types are ~Any~, ~String~, ~Number~, ~Boolean~, ~Date~, ~Time~, ~Object~ and the array types offered in the designer. A type checks the result. Use an explicit conversion to change it. Missing leaves the field absent and null remains null. A conflicting name, type error or dependency cycle raises a diagnostic. Personal settings, recurrence generation and source write-back are outside field evaluation. Use the regular entry editor to change actual Org data.
+Without ~g~, ~capture~ still returns a list with at most one result. Select ~[0]~ for just the first match. Group 0 gives the whole match. For Unicode hashtags try ~/#([\p{L}\p{N}_-]+)/gu~. The equivalent block form for the ASCII pattern is ~field topics { from .title match /#([\w-]+)/g capture 1 type String[] }~.
 
-* Expressions and structure
+** Share a field between views
+:PROPERTIES:
+:CUSTOM_ID: share-a-field-between-views
+:END:
+
+Press *F7 → New field*. Choose a recipe or enter an expression, check the preview and choose where to save it.
+
+| Scope                      | Storage and evaluation                                                                             |
+|----------------------------+----------------------------------------------------------------------------------------------------|
+| Workspace                  | All authorized records, across templates                                                           |
+| All sources of one adapter | Only records of that kind, such as Org                                                             |
+| One source                 | Only the selected source alias                                                                     |
+| This template              | Adds a line to this template. Click Save in the template editor to keep it. |
+
+Workspace definitions also work in JSON templates. For a JSON document use ~["get","r","hashtags"]~.
+
+Use *Edit field* to adjust the recipe or expression. To change its name or scope, create the replacement first and update any references before removing the old definition.
+
+Shared definitions live in ~fields.json~ in the [[file:NATIVE-WORKSPACE.org::#where-templates-live][template library]]. The first save replaces the demo defaults with your saved list. A disk conflict requires review and a restart. Shared fields have their own save action. Template undo applies to local definitions.
+
+* Expression reference
 :PROPERTIES:
 :CUSTOM_ID: expressions-and-structure
 :END:
 
-The reader accepts JavaScript expressions within Reorg clauses. Acorn parses the expression and the translator accepts only the supported syntax. The existing Reorg resolver, budgeted interpreter and projection engine execute the result. There is no browser or Node script execution. No module loader, prototype dispatch, networking, filesystem operations, assignment in expressions, arbitrary loops or mutable globals are available. Imports go through the existing approved Reorg library list. Patterns use RE2JS with size, group and work limits. Lookaround and backreferences are unavailable.
+Reorg evaluates ~where~, ~let~ and ~expand~ in the order you write them. To filter individual appointments, select one first with ~let slot = .@agendaSlots~ and then apply ~where slot.on(today())~. To keep every appointment on a matching heading, filter the heading first.
 
-- *Source selection* supports [[file:SOURCES.org][files and collections]] such as ~from org("projects/*.org")~, ~from org~, ~from all~, ~from ["studio"]~ or an expression returning authorized aliases. Read ~.active~ and ~.agendaSlots~ directly. Import ~use org as org~ for helpers such as ~org["on-date"](.agendaSlots, cursor)~.
-- *Row processing* uses ~where~, ~let stamp = .agendaPoints.find(s => s.day === cursor)~ and ~expand clock = .clocks~ in written order. A field runs before expansion, once per record per derivation. A row calculation can read parameters, state and bindings. Fields run separately and cannot read those bindings. Shared fields are cached with the retained generation, date and definitions. Local fields run for each evaluation.
-- *Expansion* with ~.@tags~ creates an axis once at its first use. An array yields one occurrence per item, including duplicates and null elements. A single string, number, boolean or object yields one occurrence with that value. For example, ~group .@tags~ treats ~"work"~ like ~["work"]~. For an object, use a scalar key such as ~group .@owner.name~. Missing fields, null and empty arrays yield no occurrences. Explicit ~expand~ still requires an array for non-null values. Repeating ~.@tags~ in the same group uses the same item. Independent axes form combinations.
-- *Drill* with ~group .!outlinePath~ recursively groups by successive ancestors. The short forms take top-level identifiers. Use explicit expansion for nested arrays.
-- *Grouping* uses [[#recursive-groups][nested group blocks]]. Use ~heading~ for labels, ~sort groups ascending~ for groups and ~sort .deadline.day desc, .title~ for results.
-- *Totals* include ~measure n = count(rows)~, ~measure tasks = count(records)~ and ~measure mins = sum(objects(clock), clock.minutes)~. Read the results through ~total.n~, ~total.tasks~ or ~total.mins~. Filters, slices and reordering preserve selected object identities. Mapping constructs new selections. Repeated appearances of an original clock can still be counted once.
-- *Functions* include arrows and named declarations, local variables, conditionals and explicit returns. For example, ~function label(r) { if (r.archived) return "Archive"; return r.title }~. Use ~format label(record)~. A local field can call a self-contained helper with arguments. Use ~field~ for reusable record data and ~let~ for values depending on an occurrence or a template input.
-- *Formatting* uses [[#formatting][the same syntax for rows and headings]]. The [[file:../examples/fields/day.reorg][day planner]] demonstrates keyboard actions and date selection. The [[file:../examples/language/agenda-script.reorg][agenda translation]] includes nested groups, styles, clock reporting, archive visibility and source filtering. Use *p*, *n*, *0* and *v* for its four commands.
-- *Missing and dates* follow Reorg conventions. Reading a missing nested field returns Missing. ~undefined~ denotes Missing, ~=== null~ checks explicit null, ~== null~ matches either and ~??~ supplies a fallback. Most operations propagate absence. String interpolation shows absent values as empty. ~Boolean("false")~ is true because the string is nonempty. Compare the property explicitly to parse a textual flag. Arithmetic must be finite. Dates are validated civil ISO strings. Use ~today()~, ~.addDays(1)~ and ~.format("%Y-%m-%d")~.
+Use [[file:ORG-FUNCTIONS.org][Org functions]] for library operations or define your own helper. For example, ~function label(r) { if (r.archived) return "Archive"; return r.title }~ can be called with ~format label(record)~. See [[#sorting-with-functions][sorting with functions]] for another example.
 
-* Boundaries
+| Expression | Meaning |
+|------------+---------|
+| ~.priority === undefined~ | The field is missing |
+| ~.priority === null~ | The value is explicitly null |
+| ~.priority == null~ | Either missing or null |
+| ~.priority ?? "—"~ | Use a fallback for either |
+| ~today().addDays(1)~ | Tomorrow’s date |
+| ~today().format("%Y-%m-%d")~ | Today as a year, month and day |
+
+Most calculations with a missing field also give a missing result. A missing value appears blank in the outline. ~Boolean("false")~ is true because the string is nonempty. Compare the text explicitly. Arithmetic must give finite results.
+
+When counting objects, filters, slices and sorting preserve the original objects. Mapping creates new selections. Use ~measure mins = sum(objects(clock), clock.minutes)~ and ~total.mins~ to count a clock once across repeated appearances.
+
+* Limits and troubleshooting
 :PROPERTIES:
 :CUSTOM_ID: boundaries
 :END:
 
-This is a JavaScript expression subset with Reorg structure. Some methods and coercions differ from a full JavaScript runtime. For example, ~.match()~ returns whole matches or null, and ~.sortBy()~ takes a key function. Diagnostics and Evaluate generally identify the enclosing clause. Completion is advisory and may include names outside the current lexical scope. The JS clause controls cover common edits. Author complex predicates, helper functions, multi-key sorts, measures, styles and command definitions in source. The full [[file:BUILDER.org][Lisp builder]] remains available for Lisp templates. Opening a Lisp template keeps its original syntax. There is no general automatic migration of arbitrary templates.
+Templates use a subset of JavaScript expressions. There is no access to browser or Node.js APIs, the filesystem, networking or arbitrary modules. Libraries must be approved by the host. Patterns use RE2JS and exclude lookaround and backreferences. ~.match()~ returns whole matches or null. ~.sortBy()~ takes a key function.
 
-Shared definitions are limited to 128 fields and 128 KiB of definition text, with 16 KiB per expression. The inspector returns at most five records and 2 MiB of sample JSON. A successful sample only verifies those examples. Shared saves validate the current generation, and later reloads can surface new invalid values. Fix the definition or its input if that happens. A template-local change must pass the normal template evaluation before it can be saved.
+If an expression fails, check the highlighted clause and inspect the field with *F7*. Completion suggestions can include names outside the current scope. Use Source for complex filters, helpers, multi-key sorts, measures, styles and commands. For older views see [[file:LANGUAGE-SPEC.org::#migration][converting a template]].
+
+Local fields run on each evaluation. Shared results are cached until the data, date or definitions change.
+
+*Preview and save can give different results.* Fields shows up to five sample headings. A shared field must also work on the rest of the loaded data. If saving or reloading fails, look for a heading with a missing or unexpected value. A local field must work in its template before you can save it.
+
+Shared definitions are limited to 128 fields and 128 KiB of text, with 16 KiB per expression. The sample display is limited to 2 MiB of JSON.
+
+* Give a field a label and default display
+:PROPERTIES:
+:CUSTOM_ID: field-display
+:END:
+
+Press *F7* and choose *＋ New field*. The optional *Field label* is the name you will see in Builder. *Default display* controls how a direct reference to the field looks in a row.
+
+Try this in the print studio demo. The first column shows elapsed time. The second column shows the original number of minutes.
+
+#+begin_src js
+view "Time worked" {
+  field minutes: Number = .clockedMinutes label "Time worked" display duration
+  from org("studio.org")
+  where .minutes > 0
+  sort .minutes
+  format .minutes:12, String(.minutes):8 right, .title
+}
+#+end_src
+
+The row for Order paper starts with ~0h 30m~ and ~30~. Sorting and ~sum(.minutes)~ use the number. Choose the format that matches your data.
+
+| Display | Input | Example |
+|---------+-------+---------|
+| ~duration~ | Nonnegative whole minutes | 90 becomes 1h 30m |
+| ~decimal~ | A number | 2 becomes 2.00 |
+| ~percent~ | A fraction | 0.15 becomes 15% |
+| ~yesNo~ | A true or false value | true becomes Yes |
+
+Use ~String(.minutes)~ or another expression for a different display in one view. Leaving out ~display~ keeps the usual formatting.

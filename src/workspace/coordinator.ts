@@ -104,7 +104,7 @@ class Generation {
   }
   private dynamic=false
   needsSelection(draft:DraftInput){
-    return this.dynamic || (draft.format==="reorg" && /\b(?:org|json|collection)\s*[(\/]/.test(draft.text))
+    return this.dynamic || (draft.format==="reorg" && /\b(?:org|json|files|collection)\s*[(\/]/.test(draft.text))
   }
   async select(draft:DraftInput){
     const text=draft.format==="reorg"?draft.text:""
@@ -182,7 +182,7 @@ export class Coordinator {
   readonly metrics = {loads:0,projections:0,hits:0,cloneMs:0,projectionMs:0,tableMs:0,encodeMs:0,
     source:undefined as Info["timings"]}
   constructor(private library: Library, private timeout=15_000) {
-    this.state={fieldDefinitions:library.fieldDefinitions,fieldRevision:library.store?.fieldRevision,capture:library.capture,libraries:library.libraries,today:library.today,generation:0,sources:[],warnings:[],templates:library.templates,name:library.name,
+    this.state={roots:library.inputs.selection?.roots,libraryFolder:library.inputs.selection?.roots.length?library.store.dir:undefined,fieldDefinitions:library.fieldDefinitions,fieldRevision:library.store?.fieldRevision,capture:library.capture,libraries:library.libraries,today:library.today,generation:0,sources:[],warnings:[],templates:library.templates,name:library.name,
       functions:Object.entries({...standard,...functions}).map(([name,f])=>({name,description:f.description,
         signature:name+"("+[...f.args,...(f.rest?["..."+f.rest]:[])].join(", ")+") → "+f.returns}))}
   }

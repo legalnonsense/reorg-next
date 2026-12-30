@@ -1,19 +1,22 @@
-(view calendar
-  (from ["studio" "events"])
-  (expand event .events)
-  (where (include event.kind))
-  (expand slot event.slots)
-  (sort slot.time .title)
-  (format (concat (if (missing? slot.time) "  —  " slot.time)
-                  "    " .title "    ·    " .properties.CATEGORY))
-  (branch
-    (group years (year slot.day))
-    (order key)
-    (branch
-      (group months (month slot.day))
-      (order key)
-      (heading (month-name key))
-      (branch
-        (group days (day slot.day))
-        (order key)
-        (heading (concat "Day " (text key)))))))
+view "calendar" {
+  from ["studio", "events"]
+  expand event = .events
+  where include(event.kind)
+  expand slot = event.slots
+  sort slot.time, .title
+  format concat((missing(slot.time) ? "  —  " : slot.time), "    ", .title, "    ·    ", .properties.CATEGORY)
+  group {
+    group year(slot.day) as years
+    sort groups key
+    group {
+      group month(slot.day) as months
+      sort groups key
+      heading monthName(key)
+      group {
+        group day(slot.day) as days
+        sort groups key
+        heading concat("Day ", text(key))
+      }
+    }
+  }
+}

@@ -6,7 +6,7 @@ import { plan, type Plan } from "../plan.js"
 import { Machine, type Watch } from "./interpreter.js"
 import { Resolver, later, reserved, type Native, validate, displayType, shortcut, type Shortcut } from "./resolve.js"
 import { Budget, LanguageError, blame, type Libraries, type RunOptions } from "./runtime.js"
-import { styles, constructors } from "./display.js"
+import { styles } from "./display.js"
 import { catalog, compatible } from "./catalog.js"
 export { ReorgSession } from "./session.js"
 export type { Action, Candidate, View } from "./session.js"
@@ -29,53 +29,6 @@ const arities = new Map(Object.entries({
   section:-1, "keep-empty":0, bind:2, "bind-heading":2,
   "reset-sort":0, format:1, order:-1, sort:-1, branch:-1, drill:-1
 }))
-
-/** Complete a list head without compiling or evaluating a partial document. */
-export function completeHead(doc: Document, cursor: number): (Span & { names: string[] }) | undefined {
-  if (!Number.isInteger(cursor) || cursor < 0 || cursor > doc.text.length ||
-      doc.diagnostics[0]?.code === "LIMIT") return
-  const containers: Sequence[] = []
-  let items = doc.forms
-  for (;;) {
-    const inner = items.find(f => f.from < cursor && (cursor < f.to ||
-      (cursor === f.to && "closed" in f && !f.closed)))
-    if (!inner || !("items" in inner)) break
-    containers.push(inner)
-    items = inner.items
-  }
-  const form = containers.at(-1)
-  if (form?.kind !== "list") return
-  const head = form.items[0]
-  const from = head?.from ?? cursor
-  const to = head?.to ?? cursor
-  if ((head && head.kind !== "symbol") || cursor < from || cursor > to) return
-  for (const t of doc.tokens) {
-    if (t.from >= from) break
-    if (t.from <= form.from || t.kind === "space" || (t.kind === "comment" && t.to < from)) continue
-    return
-  }
-
-  const parent = containers.at(-2)
-  const owner = parent?.items[0]
-  const op = parent?.kind === "list" && owner?.kind === "symbol" ? owner.value : undefined
-  let names: string[]
-  if (!parent) names = ["view"]
-  else if (op === "view" && parent.items[2] === form) names = ["from"]
-  else if (op === "view" || op === "branch" || op === "section") {
-    const earlier = parent.items.slice(0,parent.items.indexOf(form))
-    const afterChild = earlier.some(f => f.kind === "list" && f.items[0]?.kind === "symbol" &&
-      ["branch","section"].includes(f.items[0].value))
-    names = afterChild ? ["branch","section"] : [...arities.keys()].filter(k =>
-      op !== "view" || (k !== "from" && k !== "append"))
-  } else if (op === "measure") names = ["count","sum"]
-  else if ((op === "count" || op === "sum") && parent.items[1] === form) names = ["objects"]
-  else {
-    names = ["if","fn","let","and","or","coalesce",...catalog.keys(),...constructors.keys()]
-    if (op === "sort" || op === "order") names.push("asc","desc")
-  }
-  const prefix = doc.text.slice(from,cursor)
-  return { from, to, names:names.filter(n => n.startsWith(prefix)) }
-}
 
 export type Compilation = {
   document: Document
@@ -132,7 +85,7 @@ function lower(document: Document, options:Libraries): Compilation {
       const expected = max === Infinity ? "at least "+min : min === max ? min : min+" to "+max
       fail(c.args[max] ?? c.form, c.op === "expand" && c.args.length > 2 ? "AXES" : "ARITY",
         c.op+" expects "+expected+" argument(s)", c.op === "expand" ?
-          "Use (expand name collection) once per axis." : "Check the argument count for "+c.op+".")
+          "Use expand name = collection once per axis." : "Check the argument count for "+c.op+".")
     }
   }
   function unknown(op: string, at: Span): never {
@@ -226,7 +179,7 @@ function lower(document: Document, options:Libraries): Compilation {
     else if (basis.kind === "symbol" && basis.value === "records") unit = "record"
     else if (basis.kind === "list" && basis.items.length === 2 &&
       basis.items[0].kind === "symbol" && basis.items[0].value === "objects") unit = ["object",name(basis.items[1])]
-    else return fail(basis,"BASIS","Unknown unit","Use rows, records or (objects alias).")
+    else return fail(basis,"BASIS","Unknown unit","Use rows, records or objects(alias).")
     return op === "count" ? ["count",unit] : ["sum",unit,expr(args[1],[...path,2],scope)]
   }
 
@@ -313,7 +266,7 @@ function lower(document: Document, options:Libraries): Compilation {
       }
       const pairs = args[0]
       if (pairs.kind !== "vector" || !pairs.items.length || pairs.items.length % 2)
-        return fail(pairs,"COMPUTE","Expected field/value pairs","Use (compute [field expression ...]).")
+        return fail(pairs,"COMPUTE","Expected field/value pairs","Use let { field: expression }.")
       // Hoist only this vector. The v1 planner orders dependencies and checks cycles.
       const compute: Record<string,Native> = Object.create(null)
       const names = pairs.items.filter((_,i) => i%2 === 0).map(k => declare(scope,k,"c"))
@@ -382,7 +335,7 @@ function lower(document: Document, options:Libraries): Compilation {
   mark([],root.form)
   if (root.op === "library") unsupported(root.form.items[0],"library")
   if (root.op !== "view" || root.args.length < 2)
-    fail(root.form,"DOCUMENT","Expected a view","Use (view name (from [\"alias\"]) ...).")
+    fail(root.form,"DOCUMENT","Expected a view","Use a view with a from clause.")
   const id = name(root.args[0])
   mark(["id"],root.args[0])
   const resolver=new Resolver(document,{libraries:options.libraries,pins:options.pins})
@@ -513,7 +466,8 @@ export function evaluate(sources:unknown,input:string|Compilation,options:RunOpt
       "CANCELLED","Projection cancelled","Run again when ready.")
   const program=typeof input==="string"?compileReorg(input,options):input
   const {document:doc,resolver}=program
-  const budget=new Budget(options,{doc,span:doc.forms[0]})
+  const defaults=localFields(doc).filter(f=>f.display)
+  const budget=new Budget(defaults.length?{...options,fieldDefinitions:[...options.fieldDefinitions??[],...defaults]}:options,{doc,span:doc.forms[0]})
   return checked(program,()=>{
     try {
       const {maxDepth=64,maxRows=100000}=options

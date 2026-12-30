@@ -21,7 +21,7 @@ input.once("message", ({sources,durable,start,native,editable,fileGroups}: {
   port.postMessage({cloneMs:performance.now()-start})
   const enriched={...sources,...native?.snapshots}
   const states=new Map<string,Map<string|number,string>>()
-  for(const [alias,s] of Object.entries(sources)) if(s.adapter==="org" && editable.size)
+  for(const [alias,s] of Object.entries(sources)) if(s.adapter==="org")
     states.set(alias,new Map(s.records.map(r=>[r.id,String(r.fields.todoType??"none")])))
   let retained:RetainedInputs|undefined
   let cached:{key:string,batch:RetainedInputs}|undefined
@@ -47,10 +47,15 @@ input.once("message", ({sources,durable,start,native,editable,fileGroups}: {
       // Keep the qualified identities in the host, keyed by actual view rows.
       const entries=new Map<string,EntryRef>()
       const picks=new Map<string,{handle:string,alias:string,id:string|number}>()
+      const records=new Map<string,number>()
       const capture:Capture=(leaf,row)=>{
         picks.set(row[0],{handle:row[0],alias:leaf.source,id:leaf.record[2]})
-        if(!editable.size)return
+        // A compact result-local identity links repeated appearances without
+        // publishing source keys or granting any edit privileges.
+        const id=JSON.stringify(leaf.record)
+        if(!records.has(id))records.set(id,records.size)
         const detail=row[4]??={kind:"leaf"}
+        detail.record=records.get(id)
         detail.source=leaf.source
         detail.taskState=states.get(leaf.source)?.get(leaf.record[2])
         if(!editable.has(leaf.source) || leaf.record[0]!=="org" || typeof leaf.record[2]!=="string") return

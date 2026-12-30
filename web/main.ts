@@ -5,4 +5,5 @@ import "./builder.css"
 import "./entry.css"
 import "./daily.css"
 import "./fields.css"
+import "./workspace.css"
 mount(App,{target:document.getElementById("app")!})

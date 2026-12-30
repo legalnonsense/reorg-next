@@ -4,6 +4,27 @@ import {serve} from '../../dist/workspace/server.js'
 import {firefox, ready, active} from './firefox.mjs'
 import {demoLibrary,jsonLibrary} from './fixtures.mjs'
 
+test('Firefox opens a private link directly and accepts a fresh one in the same tab',async t=>{
+  const {lib}=await jsonLibrary(t,2)
+  const app=await serve(lib)
+  t.after(()=>app.close())
+  const page=await firefox(t,app)
+  await ready(page,'Flat')
+  await page.reload()
+  await page.waitForSelector('.gate')
+  assert.equal(await page.$('.gate input'),null)
+  const link=app.openUrl()
+  const follow=()=>page.evaluate(url=>{location.href=url},link)
+  await follow()
+  await ready(page,'Flat')
+  await page.reload()
+  await follow()
+  await page.waitForSelector('.gate [role=alert]')
+  assert.equal(await page.evaluate(()=>location.hash),'')
+  await page.evaluate(url=>{location.href=url},app.openUrl())
+  await ready(page,'Flat')
+})
+
 test('Firefox demo, keyboard selection, search, template picker and reload',async t=>{
   const lib=await demoLibrary(t)
   const app=await serve(lib)
@@ -129,7 +150,7 @@ test('Firefox virtualizes 100,000 rows, restores scroll and keeps stale response
   await page.evaluate(()=>{
     const old=document.querySelector('[role=tree]')
     old.scrollTop=125
-    document.querySelector('button[aria-label="Next template"]').click()
+    old.dispatchEvent(new KeyboardEvent('keydown',{key:']',bubbles:true,cancelable:true}))
   })
   await ready(page,'Upper')
   await key('[')

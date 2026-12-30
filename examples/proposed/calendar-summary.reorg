@@ -1,21 +1,23 @@
-(view visits
-  (from ["notes"])
-  (expand event .events)
-  (where (include event.kind))
-  (expand slot event.slots)
-  (compute [when-day (date slot.day)])
-  (group years (year when-day))
-  (order key)
-  (sort slot.time)
-  (format (concat (coalesce slot.time "—") "  " .title))
-  (branch
-    (group months (month when-day))
-    (order key)
-    (heading (month-name key))
-    (branch
-      (group days (day when-day))
-      (measure visits (count rows))
-      (measure headings (count records))
-      (order key)
-      (heading (line (text key) " · " (text total.visits)
-                     " visits / " (text total.headings) " records")))))
+view "visits" {
+  from ["notes"]
+  expand event = .events
+  where include(event.kind)
+  expand slot = event.slots
+  let whenDay = date(slot.day)
+  group year(whenDay) as years
+  sort groups key
+  sort slot.time
+  format concat(coalesce(slot.time, "—"), "  ", .title)
+  group {
+    group month(whenDay) as months
+    sort groups key
+    heading monthName(key)
+    group {
+      group day(whenDay) as days
+      measure visits = count(rows)
+      measure headings = count(records)
+      sort groups key
+      heading line(text(key), " · ", text(total.visits), " visits / ", text(total.headings), " records")
+    }
+  }
+}

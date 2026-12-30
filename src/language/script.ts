@@ -3,13 +3,9 @@ import {inferredType,inputType} from "./script-inputs.js"
 import { styles } from "./display.js"
 import { displayExpression,readFormat } from "./script-format.js"
 import { JS, parseJS, problem, skipTrivia, word } from "./javascript.js"
-import { readReorg, issue, type Document, type FileSelector, type Form, type Span } from "./reader.js"
+import { readPlan, issue, type Document, type FileSelector, type Form, type Span } from "./reader.js"
 
 export type ScriptClause=Span & {kind:string,value:number,end:number,bare?:boolean,children?:ScriptClause[]}
-export function isScript(text:string) {
-  const start=/^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/.exec(text)![0].length
-  return /^(?:view|sources)\b/.test(text.slice(start))
-}
 const quote=(s:string)=>JSON.stringify(s)
 const symbol=(s:string)=>"v-"+s.replace(/[^a-zA-Z0-9_]+/g,"-").slice(0,80)
 type Chunk={at:ScriptClause,code:string}
@@ -55,7 +51,26 @@ export function scriptDocument(doc:Document) {
   const types=new Map<string,string>()
   const inputs=new Map<string,string>()
   const functions=new Set<string>()
+  // Preserve ranges of nested expressions for diagnostics and the inspector.
+  // Keep each clause separate, including repeated expressions on different rows.
+  const positions=new Map<ScriptClause,Map<string,Span[]>>()
   const defs:Chunk[]=[]
+  const exports:string[]=[]
+  let library=false
+  function externalName(){
+    const value=title()
+    if(!/^[A-Za-z_][A-Za-z0-9_-]*[?!]?$/.test(value))problem(i,"Invalid name")
+    return value
+  }
+  function reference(){
+    const id=name()
+    if(!imports.has(id))return id
+    if(take("."))return id+"/"+name()
+    need("[")
+    const key=externalName()
+    need("]")
+    return id+"/"+key
+  }
   function emit(at:ScriptClause,code:string){
     generated+=code.length
     if(generated>1<<20)problem(at.from,"Compiled template too large")
@@ -67,7 +82,7 @@ export function scriptDocument(doc:Document) {
     const group:FileSelector[]=[]
     do {
       const adapter=name()
-      if(adapter!=="org" && adapter!=="json" && adapter!=="collection")problem(i,"Expected org(...), json(...) or collection(...)")
+      if(adapter!=="org" && adapter!=="json" && adapter!=="files" && adapter!=="collection")problem(i,"Expected org(...), json(...), files(...) or collection(...)")
       need("(")
       do {
         const value=parse()
@@ -96,6 +111,12 @@ export function scriptDocument(doc:Document) {
     let partition=false
     const totals=new Map<string,string>()
     const translator=(at:ScriptClause,aggregate=false):JS=>new JS({
+      locate:(code,n)=>{
+        if(!positions.has(at))positions.set(at,new Map())
+        const entries=positions.get(at)!
+        if(!entries.has(code))entries.set(code,[])
+        entries.get(code)!.push({from:n.start,to:n.end})
+      },
       aggregate:!aggregate?undefined:(op,args,start)=>{
         if(functions.has(op)){
           const js=translator(at)
@@ -152,7 +173,26 @@ export function scriptDocument(doc:Document) {
     while(!header?.at.bare && !take("}")){
       skip()
       if(++clauses>4096)problem(i,"Too many clauses")
-      const from=i,kind=name()
+      const from=i
+      const exported=library && take("export")
+      if(exported && take("{")){
+        do {
+          const local=name()
+          exports.push(take("as")?"(as "+local+" "+externalName()+")":local)
+        }while(take(","))
+        need("}")
+        take(";")
+        continue
+      }
+      skip()
+      const keyword=i,kind=name()
+      if(library && !["function","const","use","style"].includes(kind))problem(from,"Expected a library declaration")
+      if(exported){
+        if(kind==="use")problem(from,"Only local declarations can be exported")
+        const pos=i
+        exports.push(name())
+        i=pos
+      }
       skip()
       const at:ScriptClause={from,kind,value:i,end:i,to:i}
       nodes.push(at)
@@ -168,7 +208,7 @@ export function scriptDocument(doc:Document) {
       function selection(){
         skip()
         const start=i
-        if(take("org") || take("json") || take("collection")){
+        if(take("org") || take("json") || take("files") || take("collection")){
           skip()
           const call=text[i]==="("
           i=start
@@ -179,10 +219,11 @@ export function scriptDocument(doc:Document) {
       switch(kind){
         case "section":case "branch":{
           const label=kind==="section"?displayExpression(parse(),js):""
+          const id=kind==="section" && take("as")?externalName():fresh()
           at.end=i
           need("{")
           const nested=block(depth+1,axes,at.children=[],kind==="section")
-          children.push(emit(at,kind==="branch"?"(branch":"(section "+fresh()+" "+label),...nested,emit(at,")"))
+          children.push(emit(at,kind==="branch"?"(branch":"(section "+id+" "+label),...nested,emit(at,")"))
           break
         }
         case "from":
@@ -225,11 +266,13 @@ export function scriptDocument(doc:Document) {
           break
         }
         case "function":{
-          i=from
+          i=keyword
           const f=parse()
           if(f.type!=="FunctionExpression")problem(from,"Expected a function")
           if(f.id)functions.add(f.id.name)
-          define(js.fn(f,true))
+          if(!f.id)problem(from,"Name the function")
+          const docstring=take("description")?title():undefined
+          define(js.fn(f,true,docstring))
           break
         }
         case "field":{
@@ -258,16 +301,25 @@ export function scriptDocument(doc:Document) {
             expression=text.slice(start,i)
           }
           const description=take("description")?title():""
-          define("(field "+key+" "+quote(expression)+" "+quote(type)+" "+quote(description)+")")
+          const label=take("label")?title():""
+          const display=take("display")?name():""
+          define("(field "+key+" "+quote(expression)+" "+quote(type)+" "+quote(description)+" "+quote(label)+" "+quote(display)+")")
           break
         }
         case "param":case "state":{
           const key=name(),declared=take(":")?name():undefined
-          need("=")
+          const nullable=declared && take("?")
+          if(kind==="param" && declared && !take("=")){
+            types.set(key,declared)
+            inputs.set(key,declared)
+            define("(param "+key+" "+(nullable?"(Nullable "+declared+")":declared)+")")
+            break
+          }
+          if(kind!=="param" || !declared)need("=")
           const n=parse(),type=declared??inputType(n,types)
           types.set(key,type)
           inputs.set(key,type)
-          define("("+kind+" "+key+" "+type+" "+js.expr(n)+")")
+          define("("+kind+" "+key+" "+(nullable?"(Nullable "+type+")":type)+" "+js.expr(n)+")")
           break
         }
         case "navigate":{
@@ -301,6 +353,7 @@ export function scriptDocument(doc:Document) {
         }
         case "command":{
           const id=name(),label=title(),shortcut=take("key")?title():""
+          const guard=take("when")?"(when "+expr()+") ":""
           need("{")
           const changes:string[]=[]
           while(!take("}")){
@@ -308,11 +361,22 @@ export function scriptDocument(doc:Document) {
             changes.push("(set "+key+" "+expr()+")")
             take(";")
           }
-          define("(command "+id+" "+quote(label)+" "+changes.join(" ")+")")
+          define("(command "+id+" "+quote(label)+" "+guard+changes.join(" ")+")")
           if(shortcut)add("(bind "+quote(shortcut)+" "+id+")")
           break
         }
         case "let":case "const":{
+          if(kind==="let" && take("{")){
+            const pairs:string[]=[]
+            do {
+              const key=name()
+              need(":")
+              pairs.push(key,expr())
+            }while(take(","))
+            need("}")
+            add("(compute ["+pairs.join(" ")+"])")
+            break
+          }
           const key=name();need("=")
           const n=parse(),value=js.expr(n)
           if(kind==="const"){
@@ -320,6 +384,21 @@ export function scriptDocument(doc:Document) {
             if(type)types.set(key,type)
             define("(def "+key+" "+value+")")
           }else add("(compute ["+key+" "+value+"])")
+          break
+        }
+        case "bind":case "bindHeading":{
+          const key=title(),cmd=name()
+          add("("+(kind==="bind"?"bind":"bind-heading")+" "+quote(key)+" "+cmd+")")
+          break
+        }
+        case "resetSort":add("(reset-sort)");break
+        case "scope":add("(scope "+externalName()+")");break
+        case "prefer":case "observe":define("("+kind+" "+name()+")");break
+        case "drill":{
+          const id=name(),prefix=name()
+          need("=")
+          const path=expr(),key=take("by")?" "+expr():""
+          add("(drill "+id+" "+prefix+" "+path+key+")")
           break
         }
         case "expand":{
@@ -374,7 +453,7 @@ export function scriptDocument(doc:Document) {
             const implicit=groupSort && /^(?:asc|ascending|desc|descending|using|by)\b/.test(text.slice(i))
             let value=implicit?"key":expr()
             if(take("by"))value="(rank "+expr()+" "+value+")"
-            if(take("using"))value="(using "+name()+" "+value+")"
+            if(take("using"))value="(using "+reference()+" "+value+")"
             if(take("descending")||take("desc")){
               if(value.startsWith("(using "))problem(i,"Choose the direction inside the comparison function")
               value="(desc "+value+")"
@@ -399,7 +478,7 @@ export function scriptDocument(doc:Document) {
       if(take(";") && !text.slice(at.to,i).includes("/"))at.to=i
       skip()
     }
-    if(depth===1 && !nodes.some(n=>n.kind==="format"))
+    if(!library && depth===1 && !nodes.some(n=>n.kind==="format"))
       body.push(emit(root,"(format (js-label record meta.id))"))
     const parts=[...body,...children]
     return section && partition?[emit(nodes[0],"(branch"),...parts,emit(nodes[0],")")]:parts
@@ -407,7 +486,11 @@ export function scriptDocument(doc:Document) {
   try {
     skip()
     root.from=i
-    while(take("sources")){
+    library=take("library")
+    if(library)root.kind="library"
+    if(!library && (text[i]==="(" || text[i]===";"))
+      problem(i,"Lisp templates have been retired. Use node convert-template.mjs old.reorg new.reorg to make a JavaScript-style copy.")
+    while(!library && take("sources")){
       const from=i-7
       skip()
       const at:ScriptClause={kind:"sources",from,value:i,end:i,to:i}
@@ -416,34 +499,40 @@ export function scriptDocument(doc:Document) {
       root.children!.push(at)
       take(";")
     }
-    need("view");skip()
+    if(!library)need("view")
+    skip()
     root.value=i
-    const view=title()
+    const view=library?externalName():title()
     root.end=i
     need("{")
     const body=block(1,new Map(),root.children!)
     root.to=i
     skip()
     if(i!==text.length)problem(i,"Unexpected text after view")
-    if(!source)problem(root.end,"Add from org, from all or from [\"alias\"]")
-    const chunks=[emit(root,"(view "+symbol(view)),...defs,source,...body,emit(root,")")]
+    if(!library && !source)problem(root.end,'Add from org, from all or from ["alias"]')
+    if(library && !exports.length)problem(root.end,"Export at least one library member")
+    const chunks=library
+      ?[emit(root,"(library "+view+" (export "+exports.join(" ")+")"),...defs,emit(root,")")]
+      :[emit(root,"(view "+symbol(view)),...defs,source!,...body,emit(root,")")]
     const offsets:number[]=[]
     let generatedText=""
     for(const chunk of chunks){
       offsets.push(generatedText.length)
       generatedText+=chunk.code+"\n"
     }
-    const parsed=readReorg(generatedText)
+    const parsed=readPlan(generatedText)
     const locate=(p:number)=>{
       let lo=0,hi=offsets.length
       while(hi-lo>1){const mid=(lo+hi)>>1;if(offsets[mid]<=p)lo=mid;else hi=mid}
       return chunks[lo].at
     }
     if(parsed.diagnostics.length)problem(locate(parsed.diagnostics[0].from).from,parsed.diagnostics[0].message)
+    for(const entries of positions.values())for(const spans of entries.values())spans.reverse()
     function map(f:Form){
-      const range=locate(f.from)
-      f.from=range.from;f.to=range.to
+      const at=locate(f.from)
+      const range=positions.get(at)?.get(generatedText.slice(f.from,f.to))?.pop()??at
       if("items" in f)f.items.forEach(map)
+      f.from=range.from;f.to=range.to
     }
     parsed.forms.forEach(map)
     doc.forms=parsed.forms

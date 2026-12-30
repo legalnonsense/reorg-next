@@ -24,11 +24,10 @@ export async function firefox(t,app) {
     if(req.url().startsWith('data:font/woff2;base64,')) return
     if(new URL(req.url()).origin!==app.url) failures.push('External request')
   })
-  await page.goto(app.url)
-  await page.waitForSelector('#code')
-  await page.type('#code',app.pair())
-  await page.evaluate(()=>performance.mark('connect'))
-  await page.keyboard.press('Enter')
+  await page.evaluateOnNewDocument(()=>performance.mark('connect'))
+  await page.goto(app.openUrl())
+  await page.waitForFunction(()=>!location.hash)
+  assert.equal(await page.evaluate(()=>location.href),app.url+'/')
   return page
 }
 export async function ready(page,label) {
@@ -41,3 +40,11 @@ export const active=page=>page.evaluate(()=>{
   const el=document.getElementById(id)
   return [id, el?.getAttribute('aria-label'),el?.getAttribute('aria-expanded')]
 })
+
+export async function switchView(page,offset) {
+  await page.click('.picker')
+  await page.waitForSelector('dialog[open] [role=combobox]')
+  await page.keyboard.press(offset>0?'ArrowDown':'ArrowUp')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('dialog[open]',{hidden:true})
+}

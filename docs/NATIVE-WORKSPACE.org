@@ -1,33 +1,155 @@
-#+title: Editing .reorg templates in Firefox
+#+title: Using Reorg in Firefox
 
-Press *F3* on a native template to open the [[file:BUILDER.org][visual builder]]. Its source pane shares the editor, diagnostics and history described here.
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]]
+
+Start with the [[file:../README.org::#launch-the-firefox-workspace][print studio example]] or [[file:SOURCES.org][open your own folder]]. Keep the terminal running while you work.
+
+| I want to… | Click | Or press |
+|------------+-------+----------|
+| Switch lists | The current view name at the top | ~t~ |
+| See what a task contains | A task, then *Details* | ~v~ |
+| Change a view with menus | *Edit view → Builder* | F3 from the outline |
+| Change a view by typing | *Edit view → Code* | F2 opens the editor |
+| Return to the full outline | *Done* | F2 |
+| Find a command | *••• → Commands* | F8 |
+
+*Edit view changes the template.* To change the actual text of a task, you need permission to write to its file. See [[file:ORG-EDITING.org][Edit an Org entry]].
+
+[[#outline][Browse and search]] · [[#edit-a-template][Edit]] · [[#where-templates-live][Save and reopen]] · [[#try-the-agenda][Cases agenda]] · [[#emacs-keys][Emacs keys]] · [[#inspect-an-expression][Check a calculation]]
+
+* Explore the outline
+:PROPERTIES:
+:CUSTOM_ID: outline
+:END:
+
+*Try a search.* Click a row in *Open tasks*, press ~/~ and type ~paper~. Press Enter to reveal the match even if its group was closed. Press Escape to leave search.
+
+*Find or filter?* Find takes you to the next match. *Filter* temporarily hides other entries. Type part of the title, select a file or choose Open or Completed. Click *Clear* or press Escape to bring the entries back. Both tools work in read-only views.
+
+*Follow a task.* Select a task and click *Details*. Use the arrow keys to move while the panel stays open. Select another appearance in the panel to reveal it, even inside a closed group. The footer counts distinct entries separately from repeated rows. A heading is a row too. Press Escape to close Details.
+
+*Copy a short list.* Shift-click a row, or press Shift+Space to mark it. Mark a few more, then click *Copy marked entries* in the footer. If you marked two appearances of one task, only the first one you marked is copied. Click *Clear marks* to start again. Filtering, reloading or switching views also clears the marks. Marks only affect copying.
+
+Single-letter shortcuts work when the outline has focus. If typing adds a letter to a text box instead, click a row first.
+
+| Key | Action |
+|-----+--------|
+| Up or Down | Move one row |
+| ~v~ | Open or close Details. Enter also opens it for a read-only entry. |
+| ~c~ or ~C~ | Jump to the next or previous appearance of the selected entry |
+| Backslash | Filter the outline temporarily |
+| F7 | Inspect fields or define a new field |
+| Left or Right | Close or open a group. Left also moves to the parent and Right to the first child. |
+| Space | Open or close the selected group |
+| Shift+Left or Shift+Right | Close or open every level in this group |
+| ~-~ or ~+~ | Close or open all groups |
+| ~*~ | Open the groups at the same level as this one |
+| Home or End | Jump to the first or last row |
+| Page Up or Page Down | Move a screen at a time |
+| Enter or Shift+Enter while searching | Find the next or previous match |
+| ~[~ or ~]~ | Visit the previous or next view |
+| ~f~ | See which files are loaded and check warnings |
+| ~r~ | Read saved changes from disk. This clears the history for saved Org edits. |
+| ~d~ | Switch between light and dark colors |
+| Escape | Leave search or cancel a pending request |
+
+If a template assigns its own action to ~v~, ~c~ or ~C~, use the Details button or F8 for the built-in command. Reorg remembers your place in each view while the page is open. Save changes in other editors before pressing ~r~. If a file can’t be read, the previous outline stays visible.
+
+* Edit a template
+:PROPERTIES:
+:CUSTOM_ID: edit-a-template
+:END:
+
+Choose *Edit view → Code* to see the template beside its outline. If you want to experiment, click the view name and choose *Manage → Duplicate template*, give the copy a name and press Enter. Click *Builder* if you prefer [[file:BUILDER.org][menus]].
+
+*Try a small edit.* In a copy of the print studio’s *Open tasks*, change ~"TASK"~ to ~"WAITING"~ in the ~where~ line. The preview should show just *Confirm venue*. Press *Ctrl+Z* to undo.
+
+- Type a dot in the editor to see suggested fields. *Reference* lists examples. Press *F7* to check a field on a specific task.
+- The preview updates as you type. Click *Live* to pause. Press *Ctrl+Enter* for an immediate preview.
+- *Stale preview* means the displayed outline is from an earlier version. Click the error message or press *F4* and check the highlighted text. Missing quotes and closing braces are easy to overlook.
+- A dot beside the name means the draft has unsaved changes. You can switch views and come back. Save or copy drafts before closing or refreshing Firefox.
+
+With [[#emacs-keys][Emacs keys]] enabled, *Ctrl+Space* sets the mark, *Alt+/* completes, *Ctrl+S* searches and *Ctrl+X Ctrl+S* saves. The table shows the default keys.
+
+| In Edit                                          | Action                                                                            |
+|--------------------------------------------------+-----------------------------------------------------------------------------------|
+| Ctrl+Space, arrows, Enter                        | Pick a suggested field or function |
+| Ctrl+F, Ctrl+Z, Ctrl+Shift+Z                     | Search and replace, undo, redo                                                    |
+| Ctrl+Enter                                       | Run a preview |
+| Ctrl+Shift+Enter                                 | Save the template |
+| F4, Shift+F4                                     | Select the next or previous problem                                               |
+| Tab, Shift+Tab                                   | Move between controls, editor, splitter and outline                               |
+| Left / Right on splitter, Shift for larger steps | Resize panes. Home and End move to bounds. Enter maximizes the preview.           |
+| F8                                               | Find commands including Focus outline, Restore equal panes and Template language  |
+| F2                                               | Return to the outline without losing the draft                                           |
+
+Choose *F8 → Focus outline* to browse while the editor stays open. To check what a calculation returned, see [[#inspect-an-expression][Evaluate expression]].
+
+* Where templates live
+:PROPERTIES:
+:CUSTOM_ID: where-templates-live
+:END:
+
+*To save a view*, click *Save view* in the template editor or press *Ctrl+Shift+Enter*. Reorg keeps the template in a folder called the *template library*. The original ~.reorg~ and Org files stay unchanged.
+
+*To reopen it*, start Reorg with the same command, open the new link in Firefox and click the current view name. For example, if you saved By status during ~npm run example -- fields~, run that command again to find it. Starting with your own folder opens a different library.
+
+*To find it on disk*, look for *Managed templates* in the terminal. The directory name usually starts with a dot, so it may be hidden in your file manager.
+
+| How you started Reorg | Library location |
+|-----------------------+------------------|
+| No arguments | ~.reorg-local.templates/~ in the launch directory |
+| A folder | ~.reorg-local.templates/~ inside that folder |
+| A single ~agenda.reorg~ | ~.reorg-agenda.reorg.templates/~ beside the template |
+| An example | A separate directory for that demo |
+
+The first save, rename on disk or deletion creates the library. From then on, the library controls which views appear. A new file copied into the launch folder won’t automatically appear on the menu. Click the view name and choose *Open .reorg file…* to import a file, then save the draft. File paths inside the imported template still start from the folder you launched.
+
+- *To share the text*, click the view name, choose *Manage → Copy draft* and paste it into a plain text file ending in ~.reorg~. Check the filenames in ~from~ before using the copy elsewhere.
+- *If a saved template changed elsewhere*, choose *Save As* to keep both versions. *Revert to disk* discards your draft.
+- *To back up a library*, stop Reorg and copy the whole directory. Its ~index.json~ file connects names to saved templates. A backup of the library does not include your Org files.
+
+The terminal prints a private link. Anyone on this computer with that link can open the workspace, so keep it to yourself. It works once within two minutes. Firefox removes the private part from the address bar when the page opens.
+
+If you refresh Firefox or leave Reorg idle for an hour, press *Enter* in the terminal for a new link. Open it in the same tab to keep any drafts still in that tab. Opening a new link in a second window disconnects the first.
 
 * Try the agenda
 :PROPERTIES:
 :CUSTOM_ID: try-the-agenda
 :END:
 
-Use Node 26, Firefox and Emacs with bundled Org. Install the development tools once with ~npm ci~. Run this command from the checkout.
+After [[file:../README.org::#launch-the-firefox-workspace][setup]], stop any running example. From the Reorg Next folder, run
 
 #+begin_src sh
 npm run example -- native
 #+end_src
 
-Open the printed loopback address in Firefox and paste the terminal pairing code. This [[file:../examples/samples.mjs][demo]] uses synthetic records and fixes the host day to 10 January 2025.
+Open the link in Firefox. This demo uses sample cases and treats 10 January 2025 as today.
 
-The demo starts with *Agenda · modern* in a fresh library. Press *t* to pick an agenda by name.
+1. Click the view name and choose [[file:../examples/language/agenda-script.reorg][Agenda · JavaScript]]. A fresh demo opens on *Agenda · modern*, so check the name first.
+2. On the date heading, click *Later* to see Saturday 11 January. Click *Earlier* to go back. The keyboard equivalents are ~n~ and ~p~. Press ~0~ for today.
+3. On 10 January, find *Send packet* at 12:00 under *Schedule*. Find it again under *Alpha → Tasks*. Both rows point to the same heading. One shows the appointment time and the other shows the task in its case.
+4. Click *••• → Template parameters*, uncheck ~a~ (the file Acme, East.org) and choose *Apply*. The Alpha group disappears. Click *••• → Template parameters* again, then *All in default order* and *Apply* to restore the list. Only files marked ~#+PROPERTY: STATUS active~ contribute entries.
+5. Click the outline and press ~v~ to hide or show the archive.
 
-- [[file:../examples/language/agenda-script.reorg][Agenda · JavaScript]] declares ~sources files = org("../proposed/cases/*.org")~ and reads the collection with ~from files~. Open *Parameters* or *F8 → Template parameters*, check the files to include, reorder them with the arrows and choose *Apply*. Only files with ~#+PROPERTY: STATUS active~ contribute rows. *All in default order* restores the collection. In the outline use *p* and *n* to change days, *0* to return to the pinned day and *v* to toggle archives.
-- [[file:../examples/language/agenda-modern.reorg][Agenda · modern]] uses Lisp. It opens on Friday 10 January with 25 occurrences. Use *n* and *p* or activate *Later* and *Earlier*. Press *a* to toggle archives. *F8 → Return to today* resets the day. The template's *t* conflicts with the template picker. Set the *files* parameter to ~[]~ to try the retained, navigable empty heading.
-- From *Agenda · modern*, press *]* for *Agenda · legacy*. Open *Parameters*, set *date* to ~2025-01-06~ and apply. The view has 36 occurrences. Capital *F* and *B* work on the date heading. Lowercase *f* lists sources. The [[file:LANGUAGE-PRESENTATION.org][compatibility notes]] explain the differences between the two Lisp agendas.
-- Press *t* to try the calendar, deadline, time report, interactive range and catalog examples. The ~npm run example -- studio~ demo also seeds a native Work list and Daybook alongside the existing JSON examples. A previously saved library keeps its own entries.
+** Compare the other agendas
+:PROPERTIES:
+:CUSTOM_ID: compare-agendas
+:END:
 
-* Create, edit and save
+All three use the same template language. They choose dates and display tasks in different ways.
+
+- [[file:../examples/language/agenda-modern.reorg][Agenda · modern]] shows 25 appearances on the starting date. Use ~a~ for archives and *F8 → Return to today* to reset. The ~t~ key opens the view picker.
+- [[file:../examples/proposed/agenda-cases.reorg][Agenda · legacy]] follows the original agenda rules. Open *••• → Template parameters*, set *date* to ~2025-01-06~ and click *Apply*. The view has 36 appearances. Select the date heading and use capital ~F~ and ~B~ to move forward and back. Lowercase ~f~ lists files.
+
+See [[file:LANGUAGE-PRESENTATION.org::#agenda-evidence-and-review][the comparison notes]] for details.
+
+* Create an agenda view
 :PROPERTIES:
 :CUSTOM_ID: create-edit-and-save
 :END:
 
-Choose *＋ View* or *F8 → New JavaScript view*. Name the view and enter ~org~ in *From expression* to use the demo’s loaded Org sources. *F2* switches between the outline and split editor. Replace the draft with this example.
+Stay in the cases demo above. Click the view name and choose *＋ New view*, name it ~Tasks by status~ and enter ~org~ in *From expression* to use the loaded Org files. Press Enter, choose *Code*, then replace the whole draft with this example.
 
 #+begin_src js
 view "Tasks by status" {
@@ -45,46 +167,16 @@ view "Tasks by status" {
 
 On the demo files you should see ~DELEGATED (1)~, ~TASK (5)~ and ~WAITING (2)~. Each heading counts distinct tasks. Press *F3* to [[file:BUILDER.org::#javascript-builder][change the filter or reverse the headings]]. See [[file:SOURCES.org][choosing files]] to select files by path in your own view.
 
-For Lisp, choose *F8 → New Reorg view*, name it and select authorized sources. *Manage → New template* creates JSON. Here is a Lisp view for the same fixture.
+For JSON, choose *Manage → New JSON template*. To migrate an older ~.reorg~ file, follow the [[file:LANGUAGE-SPEC.org::#migration][conversion instructions]].
 
-#+begin_src clojure
-(view tasks
-  (use org as o)
-  (param files Sources (sources "org"))
-  (from files)
-  (where (o/open? record))
-  (group status .todo)
-  (measure n (count records))
-  (heading (line (span emphasis key) "  " (text total.n)))
-  (sort .title)
-  (format (row (cell 14 right ellipsis (o/stem meta.source))
-               (cell (flex 1 12) left wrap .title))))
-#+end_src
+Use *F8 → Go to definition* to find where a name comes from. Imported libraries open read-only. *F4* jumps to a problem. After ~expand event = .events~, type ~event.~ to see observed fields. Suggestions depend on the loaded data. Use *F7* to inspect actual values.
 
-The table uses the default keys. With [[#emacs-keys][Emacs keys]], use *Alt+/* for completion and *Ctrl+S* for search. The library examples below use Lisp.
-
-| In the editor            | Effect                                                                                                                                |
-|--------------------------+---------------------------------------------------------------------------------------------------------------------------------------|
-| Ctrl+Space               | Complete a clause, field, binding, parameter, style, function or exported helper. Try ~.ti~ and ~o/~. Use arrows and Enter to accept. |
-| F8 → Go to definition    | Jump to a local definition or open the pinned library read-only. Escape returns to the caller.                                        |
-| F4 / Shift+F4            | Navigate errors and warnings. Imported errors identify the library line and mark the caller or import when available.                 |
-| Ctrl+F                   | Find and replace source. Use */* in the outline to search full logical rows, including clipped text.                                  |
-| Ctrl+Z / Ctrl+Shift+Z    | Undo / redo in this draft.                                                                                                            |
-| Ctrl+Enter               | Run immediately, including while Live is paused.                                                                                      |
-| Ctrl+Shift+Enter         | Validate this exact draft against the current generation and save it.                                                                 |
-| F8 → Evaluate expression | Examine the expression at the caret or the selected subexpression on the selected occurrence.                                         |
-| F8 → Focus outline       | Operate on the result without leaving split mode.                                                                                     |
-
-For Lisp, the editor uses the [[file:../src/language/reader.ts][native reader]] for syntax, matching delimiter pairs, indentation, folding and syntax diagnostics. [[file:../src/workspace/native-language.ts][Completion]] follows lexical declarations and common selectors through observed paths. After ~(expand event .events)~, try ~event.~, then ~(expand slot event.slots)~ and ~slot.~. Field catalogs have the same bounds as the JSON editor. They can be incomplete, and a suggested field can be Missing. Arbitrary helper return types are not inferred. The signature strip shows argument context and documentation. *Reference* searches the vocabulary and opens authorized modules.
-
-Live runs after 180 ms of inactivity and waits for composition to finish. Later edits cancel older jobs. A bad draft leaves the previous outline marked stale and disables its actions. Drafts, undo, scroll and folds survive template switches in the window. Save or copy drafts before closing. The [[file:../src/workspace/store.ts][managed store]] writes raw UTF-8 under opaque IDs with ~.reorg~ or ~.json~ extensions. An omitted format in an older index means JSON. Comments, whitespace, BOM and unchanged line endings survive native saves. Revert and Save As handle revision conflicts. Original example files remain untouched.
-
-** Emacs keys in the template editor
+* Emacs keys in the template editor
 :PROPERTIES:
 :CUSTOM_ID: emacs-keys
 :END:
 
-Press *F2* and click *Emacs* in the source toolbar. You can also press *F8*, type ~Emacs~ and press *Enter*. Repeat to restore the usual shortcuts. Switching preserves the draft, cursor and undo history. The setting starts off and applies to JavaScript, Lisp and JSON templates. The outline, Org entry editor and form fields keep their own shortcuts. When browser storage is available, Reorg remembers the choice for the same browser origin. A different launcher port counts as a new origin.
+Press *F2* and click *Emacs* in the source toolbar. You can also press *F8*, type ~Emacs~ and press *Enter*. Repeat to restore the usual shortcuts. Switching preserves the draft, cursor and undo history. The setting starts off and applies to JavaScript-style and JSON templates. The outline, Org entry editor and form fields keep their own shortcuts. When browser storage is available, Reorg remembers the choice for the same browser origin. A different launcher port counts as a new origin.
 
 ~C-~ means hold Ctrl and ~M-~ means hold Alt. For ~C-x C-s~, hold Ctrl and press x followed by s. Open *Reference → Emacs keys for templates* for a reminder.
 
@@ -117,25 +209,29 @@ Consecutive kills accumulate. For example, type ~C-a C-k C-k~ to remove a line a
 :CUSTOM_ID: inspect-an-expression
 :END:
 
-In the legacy view on 6 January, search the outline for ~2:00pm~ and select the A1 occurrence. Press F2, find ~(find timed-now? candidates)~ in the editor and use *Evaluate* on that call. The selected token has time ~14:00~. Inspect ~(agenda-key candidates range-days)~ on the same occurrence. The key contains ~2025-01-10~. Formatting and sorting really use different expressions.
+Press F7 to see what’s written on a heading. Use *Evaluate expression* to see the value a rule calculated for one particular row.
 
-[[file:../src/workspace/probe.ts][Probes]] replay the checked program using the same snapshot, parameters and state. They match the row, logical route, enclosing group paths and selection history, including duplicate ordinals. The dialog shows a phase path, type, sampled values and available origin paths. For filtered records choose a source and one-based record number in the dialog and evaluate the filter. A site outside that route can have no value. Short-circuited arms report why they were skipped. A command form previews its proposed parameters, state and occurrence count without applying the transition.
+1. In *Open tasks* in the print studio demo, click *Order paper*. Choose *Edit view → Code*.
+2. Select ~.title~ on the ~format~ line. Press *F8*, type ~Evaluate expression~ and press Enter.
+3. Look for ~Order paper #print #stock~. If you see “No evaluation here”, check that you selected a task that actually uses the line.
 
-The inspector samples up to 20 matching evaluations in execution order, bounds nested values and limits the report to 32 KiB. It does not provide an unrestricted REPL or a complete trace of every callback. The ordinary replay limits apply, with a separate 100,000-event and one-second inspection guard.
+For a more advanced example, open [[#compare-agendas][Agenda · legacy on 6 January]]. Find ~2:00pm~ in the outline. Select that task, press *F2* and evaluate ~find(timedNowQ, candidates)~. The time is ~14:00~. Evaluate ~agendaKey(candidates, rangeDays)~ on the *sort* line. Its value includes ~2025-01-10~. This task uses different dates for display and sorting.
 
-* Host and renderer
+The [[file:../src/workspace/probe.ts][inspector]] can also show why a condition was skipped or preview a command without applying it. For an entry hidden by a filter, choose its file and record number in the dialog. Results are samples of up to 20 evaluations. The inspector stops after one second or 100,000 events and limits each report to 32 KiB.
+
+* For developers · how the workspace runs
 :PROPERTIES:
 :CUSTOM_ID: host-and-renderer
 :END:
 
 - Launch a ~.reorg~ template or folder. The launcher pins ~org~, ~studio-tools~ and any library registered with ~--library NAME=FILE~. Restart to approve changed library contents. Use ~--today YYYY-MM-DD~ to pin a date. Otherwise Reorg uses the local day.
-- *Parameters* accepts plain or JSON-quoted strings, ISO dates, HH:MM times, JSON booleans and numbers, JSON arrays for Strings and explicit Sources inputs, a checklist for named source collections, and ~null~ for explicitly nullable inputs. Clear a field for its default. Applying parameters initializes state. Compatible edits and switches retain state in memory. Saving a template does not persist session state.
+- *••• → Template parameters* accepts plain or JSON-quoted strings, ISO dates, HH:MM times, JSON booleans and numbers, JSON arrays for Strings and explicit Sources inputs, a checklist for named source collections, and ~null~ for explicitly nullable inputs. Clear a field for its default. Applying parameters initializes state. Compatible edits and switches retain state in memory. Saving a template does not persist session state.
 - The host uses isolated Emacs to read Org files at launch, on demand or on reload, and for [[file:ORG-EDITING.org][Org entry operations]]. Browsing and projecting a retained batch reuse its parsed data. The [[file:../src/workspace/project.ts][worker]] validates and indexes the immutable native batch once on demand per projection worker. Standalone projection still charges for ingesting caller data. Each worker evaluation gets fresh runtime accounting for traversal, expressions and newly constructed values. The existing 15-second watchdog, 768 MiB worker old-generation limit, cancellation flag and 16 MiB packed output limit remain. A worker timeout can reconnect to the retained batch.
 - [[file:../src/workspace/native.ts][Commands]] use scoped menus, checked against the exact successful job, row index and restoration key on replay. The worker resolves the target. The browser cannot supply a replacement record or executable code. Guards, writes and the candidate projection must succeed before the new outline appears. Old actions expire on replacement or a generation change. A probe never publishes a new view.
 - [[file:../web/Rich.svelte][Rich rows]] use the portable [[file:LANGUAGE-PRESENTATION.org][presentation model]]. A single logical string supplies the accessible name and search text. CSS grid positions columns using the actual font. Fixed and minimum widths use character units. Flexible tracks divide surplus space by weight. Layout can differ from headless grapheme counts. Inline actions also appear in F8. Reserved and conflicting chords stay menu-only.
 - Plain lists keep the constant-height path. Mixed lists use [[file:../src/workspace/heights.ts][prefix heights]] and batched measurements of the mounted rows. The active path stays mounted. Resizing remeasures the window without running the template. [[file:../src/workspace/sites.ts][Restoration keys]] use logical ancestry and local sibling identity. Ambiguous repeated sites get separate revision-specific keys. An ambiguous edit can fall back to an ancestor, neighbor or first row. There is no persistent visual site map.
 
-* Verification and measurements
+* For developers · tests and measurements
 :PROPERTIES:
 :CUSTOM_ID: verification-and-measurements
 :END:
@@ -155,7 +251,7 @@ npm run bench:workspace -- --mixed
 
 The [[file:../test/workspace/native.test.mjs][worker tests]] cover replay, deadlines, cancellation, pins, ambiguity, exact saves and source selection. [[file:../test/workspace/native-browser.test.mjs][Firefox tests]] cover authoring, imported errors, scope, date changes and a 100,000-record mixed outline. The latter checks End, folded search, active ancestry, mounted row count, pane resizing and a larger root font. Tests use temporary profiles and synthetic data. Keyboard focus and ARIA attributes were checked in Firefox. A physical screen reader and actual browser zoom were not tested.
 
-[[file:../test/workspace/benchmark.mjs][Benchmark]] on Ryzen 7 3700X, Node 26.15.0, Firefox 162.0.1, Emacs 29.4.50 and Org 9.6.15. The plain view expands events and slots and sorts by day. The mixed view gives every other result a styled title and second line. Times are milliseconds. Cold includes pairing completion, Org reading, snapshot transfer, validation, projection, packing and two animation frames. The uncached switch reverses sort on the same batch. Warm projection is worker time within that switch, including compilation. Bytes are the decoded outline payload.
+[[file:../test/workspace/benchmark.mjs][Benchmark]] on Ryzen 7 3700X, Node 26.15.0, Firefox 162.0.1, Emacs 29.4.50 and Org 9.6.15. The plain view expands events and slots and sorts by day. The mixed view gives every other result a styled title and second line. Times are milliseconds. Cold includes session setup, Org reading, snapshot transfer, validation, projection, packing and two animation frames. The uncached switch reverses sort on the same batch. Warm projection is worker time within that switch, including compilation. Bytes are the decoded outline payload.
 
 | Rows  | Headings | Cold   | Initial projection with indexing | Initial packing | Uncached switch | Warm projection | Bytes     |
 |-------+----------+--------+----------------------------------+-----------------+-----------------+-----------------+-----------|

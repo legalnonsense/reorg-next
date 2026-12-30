@@ -126,14 +126,20 @@ export function orgLibraryInputs(batch:Awaited<ReturnType<typeof readOrg>>, name
       check(Number.isSafeInteger(n),"Clock total overflow")
       minutes.set(parent,n)
     }
+    // Heading origins are ordered byte offsets. One forward pass gives
+    // read-only and editable entries the same one-based source locations.
+    const original=batch.original(s.key,s.revision)
+    let offset=0,sourceLine=1
     const records=s.records.map(r=>{
+      const start=r.origins?.find(o=>!o.path.length)?.spans?.[0]?.[0]
+      if(start!==undefined)while(offset<start)if(original[offset++]===10)sourceLine++
       const f=r.fields,events=f.events as Fields[],file=descriptors[alias]
       const stem=file.name.replace(/\.[^.]+$/,"")
       const clocks:Fields[]=[],timestamps:Fields[]=[],agendaPoints:Fields[]=[]
       const active:Fields[]=[],inactive:Fields[]=[],activeRanges:Fields[]=[],inactiveRanges:Fields[]=[],agendaSlots:Fields[]=[]
       const activeDays=new Set<string>()
       const descendantClockMinutes=minutes.get(r.id)??0
-      const fields:Fields={...f,descendantClockMinutes,active,inactive,activeRanges,inactiveRanges,agendaSlots,
+      const fields:Fields={...f,...(start===undefined?{}:{sourceLine}),descendantClockMinutes,active,inactive,activeRanges,inactiveRanges,agendaSlots,
         hasTodo:f.todo!==undefined,isOpen:f.todoType==="todo",isDone:f.todoType==="done",
         category:(f.properties as Fields).CATEGORY??file.properties.CATEGORY??stem,
         file:{...f.file as Fields,name:file.name,stem},clocks,timestamps,agendaPoints}

@@ -28,6 +28,7 @@ export class Machine {
   readonly params:Fields=Object.create(null)
   readonly state:Fields=Object.create(null)
   private readonly globals:Frames=[[]]
+  private readonly displays=new Map<string,Map<string,string>>()
   private readonly info=new Map<string,Fields>()
   private serial=0
   private globalSerial=0
@@ -46,6 +47,11 @@ export class Machine {
       const info=own({name,adapter,properties:supplied?.properties??{}},{path:["sources",alias]},
         this.locations,"descriptor:"+alias,"copy",b) as Fields
       this.info.set(alias,info)
+      for(const field of b.options.fieldDefinitions??[]){
+        if(!field.display || field.source && field.source!==alias || field.adapter && field.adapter!==adapter)continue
+        if(!this.displays.has(alias))this.displays.set(alias,new Map())
+        this.displays.get(alias)!.set(field.name,field.display)
+      }
     }
     for (const [isState,values] of fieldsOnly?[]:[[true,state],[false,params]] as const) {
       const known=new Set(resolver.definitions.filter(d=>d.param && d.state===isState).map(d=>d.slot.name))
@@ -276,6 +282,23 @@ export class Machine {
         const fn=yield this.evaluate(args[0],frames)
         const values:Data[]=[]
         for (let i=1;i<args.length;i++) values.push(yield this.evaluate(args[i],frames))
+        // Only a direct display of a record field gets its default. Expressions,
+        // aggregate inputs, group keys and explicit conversions keep raw values.
+        if(args[0].op==="builtin" && args[0].name==="js-display" && args[1]?.op==="context" &&
+            args[1].name && this.ctx?.row && values[0]!==null && values[0]!==Missing){
+          const style=this.displays.get(this.ctx.row.input.source)?.get(args[1].name)
+          if(style){
+            const value=values[0]
+            let formatted:string
+            if(style==="yesNo" && typeof value==="boolean") formatted=value?"Yes":"No"
+            else if(style==="duration" && typeof value==="number" && Number.isSafeInteger(value) && value>=0)
+              formatted=Math.floor(value/60)+"h "+String(value%60).padStart(2,"0")+"m"
+            else if(style==="decimal" && typeof value==="number") formatted=value.toFixed(2)
+            else if(style==="percent" && typeof value==="number" && Number.isFinite(value*100)) formatted=Number((value*100).toFixed(2))+"%"
+            else return blame(c.at,"TYPE","Check the display style for ."+args[1].name)
+            return checked(b,formatted)
+          }
+        }
         return yield this.invoke(fn,values,c.at)
       }
     }
@@ -298,6 +321,8 @@ export class Machine {
       return result
     }
     const op=code.name!
+    if(op==="js-axis" && (args[0]===Missing || args[0]===null || Array.isArray(args[0]) && !args[0].length))
+      b.options.emptyExpansion?.(String(args[1]),this.ctx?.row?.input.fields.title)
     if (!inspected.has(op)) {
       if (args.includes(Missing)) return Missing
       if (args.includes(null)) return null

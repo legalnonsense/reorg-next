@@ -1,3 +1,4 @@
+import {runs} from "../presentation.js"
 import type { Heights } from "./heights.js"
 import type { Table, Row } from "./protocol.js"
 
@@ -20,6 +21,30 @@ export class Outline {
   selected=-1
   restoredTop=0
   restored=false
+
+  readonly appearances=new Map<number,number[]>()
+  entryRows=0
+  related(i:number){
+    const id=this.rows[i]?.[4]?.record
+    return id===undefined?[]:this.appearances.get(id)??[]
+  }
+  markedEntries(rows:Iterable<number>){
+    const first=new Map<number,string>()
+    for(const i of rows){
+      const row=this.rows[i],id=row?.[4]?.record
+      if(id!==undefined && !first.has(id))first.set(id,row[3])
+    }
+    return [...first.values()]
+  }
+  location(i:number) {
+    const path:string[]=[]
+    for(let p=this.parent(i);p>=0;p=this.parent(p)){
+      const row=this.rows[p],display=row[4]?.display
+      const label=display?[...runs(display)].filter(run=>!run.command).map(run=>run.text).join(""):row[3]
+      if(label.trim())path.unshift(label.trim())
+    }
+    return path.join(" › ") || "Top level"
+  }
 
   private included?:Uint8Array
   get filtered(){return !!this.included}
@@ -45,6 +70,13 @@ export class Outline {
     for(let i=0;i<n;i++){
       const [key,parent]=this.rows[i]
       if(this.included && !this.included[i]) continue
+      const record=this.rows[i][4]?.record
+      if(record!==undefined){
+        this.entryRows++
+        const indices=this.appearances.get(record)
+        if(indices)indices.push(i)
+        else this.appearances.set(record,[i])
+      }
       keys.set(key,i)
       this.position[i]=++this.count[parent+1]
       this.depth[i]=parent<0 ? 1 : this.depth[parent]+1

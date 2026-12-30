@@ -1,7 +1,11 @@
-(view deep
-  (defn deep-kind [prefix kind]
-    (if (>= (length prefix) 2) (upper kind) missing))
-  (from ["routes"])
-  (drill trail prefix .path)
-  (format (text meta.id))
-  (branch (group kind (deep-kind prefix .kind))))
+view "deep" {
+  function deepKind(prefix, kind) {
+    return ((length(prefix) >= 2) ? upper(kind) : undefined)
+  }
+  from ["routes"]
+  drill trail prefix = .path
+  format text(meta.id)
+  group {
+    group deepKind(prefix, .kind) as kind
+  }
+}

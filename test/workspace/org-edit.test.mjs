@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {writeFileSync,readFileSync,linkSync,symlinkSync,renameSync,chmodSync,statSync,readdirSync,unlinkSync} from 'node:fs'
 import {join} from 'node:path'
-import {directory,result} from './fixtures.mjs'
+import {directory,invitation,result} from './fixtures.mjs'
 import {openLibrary} from '../../dist/workspace/config.js'
 import {Coordinator} from '../../dist/workspace/coordinator.js'
 import {fields,renderFields,verifyFields} from '../../dist/workspace/entry-fields.js'
@@ -22,8 +22,8 @@ async function fixture(t,a=prefix+task+other,b=target){
   put('a.org',a)
   put('b.org',b)
   put('ro.org','* Same 🌲\n')
-  put('tree.reorg','(view test (from ["a" "b" "ro"]) (format .title))')
-  put('slots.reorg','(view slots (use org as o) (from ["a"]) (expand slot (o/agenda-slots record)) (group date slot.day) (format slot.day))')
+  put('tree.reorg','view test { from ["a","b","ro"] format .title }')
+  put('slots.reorg','view slots { from ["a"] let slot = .@agendaSlots group slot.day as date format slot.day }')
   put('flat.json',JSON.stringify(template({format:r('title')},['a','b'])))
   const options={name:'Test',org:{a:{file:'a.org',editable:true,settings:{inheritProperties:true}},
     b:{file:'b.org',editable:true},ro:'ro.org'},templates:['tree.reorg','slots.reorg','flat.json'].map(file=>({name:file,file}))}
@@ -297,7 +297,7 @@ test('title insertion preserves native tokens on untitled headings',async t=>{
   }
 })
 
-test('paired endpoint rejects client paths, projected fields and arbitrary references',async t=>{
+test('authenticated endpoint rejects client paths, projected fields and arbitrary references',async t=>{
   const {lib,read}=await fixture(t)
   const {serve}=await import('../../dist/workspace/server.js')
   const app=await serve(lib)
@@ -305,7 +305,7 @@ test('paired endpoint rejects client paths, projected fields and arbitrary refer
   const headers={'Content-Type':'application/json',Origin:app.url,'X-Reorg':'1'}
   const post=(action,data)=>fetch(app.url+'/api/'+action,{method:'POST',headers,body:JSON.stringify(data)})
   assert.equal((await post('org/save',{})).status,401)
-  const session=await (await post('pair',{code:app.pair()})).json()
+  const session=await (await post('session',invitation(app))).json()
   headers.Authorization='Bearer '+session.token
   await result(app.coordinator,-1,1)
   const context={generation:1,alias:'a'}

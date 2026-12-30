@@ -7,24 +7,26 @@ export type InputSpec = {choices?:string[],name:string, type:string, nullable:bo
 export type Configuration = {params?:Fields, state?:Fields, schema?:string, defaults?:Fields}
 export type Target = {base:string, row:number, key:string}
 export type Interaction = Target & ({command:string} | {cursor:number, end:number, sample?:{alias:string,index:number}})
-export type Detail = {kind:"heading"|"leaf", display?:Presentation, menu?:number,editable?:boolean,source?:string,taskState?:string}
+export type Detail = {kind:"heading"|"leaf", display?:Presentation, menu?:number,editable?:boolean,source?:string,taskState?:string,record?:number}
 export type Row = [key:string,parent:number,end:number,text:string,detail?:Detail]
 export type Native = {
   // Normalized source offsets address only this successful draft. Hidden
   // groups remain part of the logical ancestry even when rows are promoted.
+  empty?:Record<string,{count:number,example?:string}>
   owners:number[]
   counts:Record<number,{row:number,records:number,occurrences:number,objects:[string,number][]}>
   config:Configuration, inputs:InputSpec[], values:Fields, menus:Action[][], root:number, issues:Issue[], rich:boolean
 }
 export type Table = { rows: Row[], occurrences: number, warnings: string[], diagnostics?:Diagnostic[], native?:Native, probe?:string }
-export type SourceInfo = { selectedByPath?:boolean, filename?:string,openKeywords?:string[],externalCompletion?:boolean,alias: string, adapter: string, editable?:boolean, revision: string, count: number, fields:string[][] }
+export type SourceInfo = { selectedByPath?:boolean, filename?:string,keywords?:string[],openKeywords?:string[],externalCompletion?:boolean,alias: string, adapter: string, editable?:boolean, revision: string, count: number, fields:string[][] }
 export type Saved = { id:string, name:string, text:string, revision:string, format?:Format }
 export type DraftInput = { id:string, text:string, version:number, format?:Format, config?:Configuration }
 export type Mutation = {
   action:"save"|"rename"|"delete"|"revert", id:string, revision:string, name:string,
   job?:string, version?:number
 }
-export type FieldSpec=import("../language/fields.js").FieldSpec
+type FieldSpec=import("../language/fields.js").FieldSpec
+export type { FieldSpec }
 export type FieldRequest={
   generation:number,revision:string,mode:"inspect"|"preview"|"save",defs?:FieldSpec[],alias?:string,
   index?:number,target?:Target,template?:string
@@ -36,7 +38,9 @@ export type Language = {
   sources:SourceInfo[], functions:{name:string, signature:string, description:string}[]
   libraries?:Record<string,Library>, today?:string
 }
+export type FolderReport={folders:string[],paths:string[],editable:string[]}
 export type State = Language & {
+  roots?:string[], libraryFolder?:string
   capture?:import("../org/entry-model.js").CaptureSettings
   orgReceipt?:{request:string,result:import("../org/entry-model.js").OrgResult}
   history?:import("../org/entry-model.js").EntryHistory

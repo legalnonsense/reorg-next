@@ -1,7 +1,8 @@
+import {compilePlan,projectPlan} from './plan.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {compileReorg,projectReorg,ReorgSession,runs,plainText,layout,LanguageError} from '../../dist/language/index.js'
+import {projectReorg,ReorgSession,runs,plainText,layout,LanguageError} from '../../dist/language/index.js'
 import {read} from '../org/support.mjs'
 import {snapshot,record,lines,leaves} from '../helpers.mjs'
 
@@ -11,14 +12,16 @@ const example=f=>readText('language/'+f+'.reorg')
 const json=f=>JSON.parse(readText(f+'.json'))
 const data={s:snapshot([record(1,{title:'One'})])}
 const view=(body,defs='')=>'(view v '+defs+' (from ["s"]) '+body+')'
-const run=(body,defs='',opts={})=>projectReorg(data,view(body,defs),opts).tree
+const run=(body,defs='',opts={})=>projectPlan(data,view(body,defs),opts).tree
 const format=(expr,defs,opts)=>leaves(run('(format '+expr+')',defs,opts))[0]
 const tools={libraries:{'studio-tools':{text:proposed('studio-tools'),revision:'1'}}}
 const fails=(code,fn)=>assert.throws(fn,e=>e instanceof LanguageError && e.diagnostic.code===code)
 
 test('nested named styles, conditional override, literal markup, exported reusable formatter',()=>{
-  const theme='(library theme (export outer wrap) (style outer :tone warning :background accent :weight bold '+
-    ':scale 1.25 :italic true :underline true :strike true :border true) (defn wrap [x] (span outer "[" x "]")))'
+  const theme=`library theme {
+    export style outer = {tone:"warning", background:"accent", weight:"bold", scale:1.25, italic:true, underline:true, strike:true, border:true}
+    export function wrap(x) { return span(outer, "[", x, "]") }
+  }`
   const defs='(use theme as t) (style inner :tone danger :weight normal :scale 0.75 :strike false :border false)'
   const leaf=format('(t/wrap (span (if (= .title "One") inner muted) "<script>"))',defs,
     {libraries:{theme:{text:theme,revision:'1'}}})
@@ -78,7 +81,7 @@ for (const [body,defs,code] of [
   ['(section s "x" (scope t))','','PARTITION'],
   ['(section s "x" (group t 1))','','PARTITION'],
   ['(drill d items []) (keep-empty)','','PARTITION']
-]) test('invalid display '+body+defs,()=>fails(code,()=>compileReorg(view(body,defs))))
+]) test('invalid display '+body+defs,()=>fails(code,()=>compilePlan(view(body,defs))))
 
 test('presentation is opaque, bounded and cannot smuggle actions in hidden headings or forged JSON',()=>{
   fails('TYPE',()=>format('(span {"tone" "danger"} "bad")'))
@@ -105,7 +108,7 @@ test('sections retain zero totals, hidden levels promote, ancestor pruning and i
   assert.deepEqual([empty.kind,empty.show,empty.depth,empty.children.length],['section',true,2,0])
   assert.deepEqual(leaves(tree).map(l=>l.presentation.kind),['span','line'])
   assert.deepEqual(run('(where false) (group absent 1) (keep-empty)'),[])
-  const appended=projectReorg(data,'(view v (from []) (section s "Added" (branch (append ["s"]) (format .title))))')
+  const appended=projectReorg(data,'view v { from [] group "Added" { group { append ["s"] format .title } } }')
   assert.deepEqual(lines(appended.tree),[['Added','One']])
   fails('LIMIT',()=>run('(section s "Empty" (where false) (keep-empty))','',{limits:{output:0}}))
 })
@@ -196,10 +199,10 @@ test('built-in styles cannot leak mutations across projections or mask row bindi
 
 test('all display branches are checked and a width may switch from fixed to flexible',()=>{
   for (const expr of ['(if false 1 "ok")','(line (if true "ok" 1))','(lines (if true "ok" muted))'])
-    fails('TYPE',()=>compileReorg(view('(format '+expr+')')))
+    fails('TYPE',()=>compilePlan(view('(format '+expr+')')))
   const leaf=format('(row (cell (if true (flex 1 1) 3) left wrap "OK"))')
   assert.deepEqual(layout(leaf.presentation,4),['OK  '])
-  fails('BINDING',()=>compileReorg(view('(where false) (group g 1) (heading (action inc "go")) (hide)',
+  fails('BINDING',()=>compilePlan(view('(where false) (group g 1) (heading (action inc "go")) (hide)',
     '(state a Int 0) (command inc "x" (set a 1))')))
 })
 

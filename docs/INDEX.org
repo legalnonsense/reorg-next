@@ -1,0 +1,105 @@
+#+title: Reorg Next help
+
+*New to Reorg?* [[file:../README.org::#launch-the-firefox-workspace][Open the sample tasks]]. Then either [[file:BUILDER.org][change a view with menus]] or [[file:RECIPES.org][paste a ready-made template]]. Both routes use the same sample file.
+
+* Find an answer
+:PROPERTIES:
+:CUSTOM_ID: find-an-answer
+:END:
+
+| I want to… | Go to |
+|------------+-------|
+| Jump between copies of a task or filter read-only files | [[file:NATIVE-WORKSPACE.org::#outline][Browse the outline]] |
+| List files by folder | [[file:SOURCES.org::#browser][File browser]] |
+| Format a custom field automatically | [[file:FIELDS.org::#field-display][Field labels and display]] |
+| Get past an error or an empty screen | [[#troubleshooting][Troubleshooting]] |
+| Read my files without changing them | [[file:SOURCES.org][Open a folder]] · [[file:SOURCES.org::#collections][Pick files from a list]] · [[file:SOURCES.org::#external][Use a separate folder]] |
+| Search, switch views or use the keyboard | [[file:NATIVE-WORKSPACE.org][Firefox controls]] · [[file:NATIVE-WORKSPACE.org::#emacs-keys][Emacs keys]] |
+| Save my work and open it again | [[file:NATIVE-WORKSPACE.org::#where-templates-live][Saved templates]] |
+| Show only certain tasks | [[file:FIELDS.org::#membership][Filters]] · [[file:BUILDER.org][Change a filter using menus]] |
+| Organize and label a list | [[file:FIELDS.org::#recursive-groups][Groups]] · [[file:FIELDS.org::#sorting][Sorting]] · [[file:FIELDS.org::#formatting][Columns and colors]] · [[file:FIELDS.org::#totals][Totals]] |
+| Understand a dot or a symbol | [[file:LANGUAGE-SPEC.org::#reading-a-view][Symbol guide]] · [[file:FIELDS.org::#what-a-dot-means][Dot notation]] · [[file:FIELDS.org::#expansion][One row per item]] · [[file:RECORD-FIELDS.org][All Org fields]] |
+| Get a new value from a heading | [[file:FIELDS.org::#try-the-field-explorer][Use Fields]] · [[file:FIELDS.org::#derive-additional-fields][Write a calculation]] · [[file:FIELDS.org::#share-a-field-between-views][Share a field]] |
+| Make a calendar | [[file:RECIPES.org::#calendar][Copy the calendar]] · [[file:RECORD-FIELDS.org::#dates-and-clocks][Dates, ranges and repeats]] · [[file:FIELDS.org::#day-navigation][Previous and next day]] |
+| Try the cases agenda | [[file:NATIVE-WORKSPACE.org::#try-the-agenda][Choose files and browse by day]] |
+| Change an Org file | [[file:DAILY.org][Capture and reschedule tasks]] · [[file:ORG-EDITING.org][Edit entries]] · [[file:ORG-EDITING.org::#conflicts-and-recovery][Recover a draft]] |
+| Open a template written in the old Lisp syntax | [[file:LANGUAGE-SPEC.org::#migration][Make a converted copy]] |
+
+* Something didn’t work
+:PROPERTIES:
+:CUSTOM_ID: troubleshooting
+:END:
+
+** I can’t start the demo
+:PROPERTIES:
+:CUSTOM_ID: setup-help
+:END:
+
+Run these checks in the terminal where you want to start Reorg. Each line is a separate command.
+
+#+begin_src sh
+node --version
+npm --version
+emacs --version
+ls package.json
+#+end_src
+
+- *Command not found* means the terminal can’t find that program. Check that Node.js 26, npm and Emacs are installed. Open a fresh terminal after installing them.
+- *No such file or directory* for ~package.json~ means you need the project folder. If you see a folder called ~reorg-next~ inside your download, open that folder and look for ~package.json~. Open a terminal there, run ~npm ci~ once, then ~npm run example -- fields~.
+- *Could not start Reorg* with a filename such as ~agenda.reorg~ means you should check the path first. Use [[file:SOURCES.org::#blank][a blank view]] if you haven’t created the file yet.
+- *Could not open the workspace* or *Open Reorg from the terminal* means you need a fresh link. Press *Enter* in the terminal running Reorg. Copy the whole new link, including the part after ~#~, into the same Firefox tab. Each link works once within two minutes.
+
+** I connected, but the list looks wrong
+:PROPERTIES:
+:CUSTOM_ID: preview-help
+:END:
+
+| What you see | First thing to try |
+|--------------+--------------------|
+| An empty Untitled view | Click *Create a view*, check the folder and click *Preview view*. |
+| No matching files | Check spelling and the launch folder. Try ~org("**/*.org")~ to include subfolders. See [[file:SOURCES.org::#external][folder permissions]] for other locations. |
+| Files loaded, no tasks | In a copy of the template, remove the ~where~ line. Click a task, press *F7* and look for ~.todo~. Your file may use different keywords. |
+| A field is blank | Look it up with *F7*. For a missing date try ~format (.deadline.day ?? "No deadline") "  " .title~. |
+| A task appears twice | Look at the dates or group names. [[file:FIELDS.org::#expansion][One task can appear in several places]]. |
+| Stale preview | The outline still shows an earlier result. Press *F4* for the first problem. Undo your last edit or correct it, then press *Ctrl+Enter*. |
+| My Org changes haven’t appeared | Save the file in the other editor. In Reorg click the outline and press *r*. Reloading clears the history for saved Org changes. |
+| Typing a shortcut inserts a letter | Click a row in the outline first. Press *F8* to search commands by name. |
+| I can’t edit an entry | Files open read-only. [[file:DAILY.org::#try-it-on-a-disposable-workspace][Practice on a temporary copy]] before enabling writes. |
+
+* Try another example
+:PROPERTIES:
+:CUSTOM_ID: try-another-example
+:END:
+
+Save your draft first. Stop the previous example with *Ctrl+C* in its terminal. Run one command below in the Reorg Next folder, then open the new link in Firefox. Click the view name at the top to switch views.
+
+| Command | What you can try |
+|---------+------------------|
+| ~npm run example -- fields~ | [[file:../examples/fields/tasks.reorg][Open tasks]], [[file:../examples/fields/topics.reorg][By hashtag]], [[file:../examples/fields/day.reorg][Day planner]] and [[file:../examples/fields/outline.reorg][Outline]] in the print studio |
+| ~npm run example -- builder~ | [[file:BUILDER.org::#seven-views-from-a-blank-list][Seven examples]] including a calendar and a clock report |
+| ~npm run example -- native~ | [[file:../examples/language/agenda-script.reorg][Agenda · JavaScript]] and two variations on the cases agenda |
+| ~npm run daily~ | [[file:DAILY.org::#try-it-on-a-disposable-workspace][A fresh set of files you can edit]] on Linux |
+| ~npm run example -- studio~ | [[file:../examples/workspace/briefing.json][Calculated values]] and a [[file:../examples/workspace/tag-index.json][tag index]] in JSON |
+| ~npm run example -- catalog~ | A [[file:../examples/catalog.json][small catalog]] that runs without Emacs |
+
+* Technical reference
+:PROPERTIES:
+:CUSTOM_ID: technical-reference
+:END:
+
+For a particular rule or function, start with the [[file:LANGUAGE-SPEC.org][template quick reference]] or [[file:ORG-FUNCTIONS.org][Org function list]]. The guides below are for people writing libraries or working on Reorg itself.
+
+- [[file:LANGUAGE-RUNTIME.org::#write-a-library][Share a function between templates]] · [[file:LANGUAGE-RUNTIME.org][Run a view outside Firefox]] · [[file:LANGUAGE-PRESENTATION.org][Display and interactive commands]]
+- [[file:API.org][Node.js API, command-line demos and tests]] · [[file:ORG-ADAPTER.org][How Reorg reads Org files]]
+- [[file:TEMPLATE-SEMANTICS.org][How the engine evaluates templates]] · [[file:LANGUAGE-CAPABILITIES.org][Agenda behavior and compatibility]]
+
+* Design and project history
+:PROPERTIES:
+:CUSTOM_ID: design-and-project-history
+:END:
+
+These documents record decisions and tests at specific stages of development. Use the guides above for current commands.
+
+- [[file:REORG-AUDIT.org][Original Reorg audit]] · [[file:BEHAVIOR.org][Original behavior examples]] · [[file:../FIRST-RUN.org][Original assignment]]
+- [[file:ARCHITECTURE.org][Engine design]] · [[file:LANGUAGE-DESIGN.org][Language design]] · [[file:WORKSPACE.org][Workspace design]]
+- [[file:ORG-EDITING-REVIEW.org][Org editing review]] · [[file:DAILY-REVIEW.org][Daily dashboard review]]

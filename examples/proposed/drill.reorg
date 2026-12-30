@@ -1,5 +1,8 @@
-(view routes
-  (from ["routes"])
-  (drill trail prefix .path)
-  (format (text meta.id))
-  (branch (group kind .kind)))
+view "routes" {
+  from ["routes"]
+  drill trail prefix = .path
+  format text(meta.id)
+  group {
+    group .kind as kind
+  }
+}

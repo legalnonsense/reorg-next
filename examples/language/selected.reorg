@@ -1,10 +1,19 @@
-(view selected
-  (use org as o)
-  (from ["notes"])
-  (compute [slots (o/agenda-slots record) earliest (o/earliest slots)])
-  (where (not (missing? earliest)))
-  (branch (scope first-date) (format earliest.day))
-  (branch (scope all-dates)
-    (expand selected slots)
-    (sort selected.day selected.time)
-    (format (concat selected.day " " (coalesce selected.time "—")))))
+view "selected" {
+  use "org" as o
+  from ["notes"]
+  let {
+    slots: o["agenda-slots"](record),
+    earliest: o.earliest(slots)
+  }
+  where !missing(earliest)
+  group {
+    scope "first-date"
+    format earliest.day
+  }
+  group {
+    scope "all-dates"
+    expand selected = slots
+    sort selected.day, selected.time
+    format concat(selected.day, " ", coalesce(selected.time, "—"))
+  }
+}

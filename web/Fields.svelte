@@ -21,6 +21,7 @@
   let expression=$state(""),lookup=$state('{"A": "High", "B": "Normal", "C": "Low"}'),deleting=$state(false)
   const doc=$derived(readReorg(template??""))
   const locals=$derived(safeLocal(doc))
+  let label=$state(""),display=$state("")
   const defs=$derived(workspace.fieldDefinitions??[])
   const current=$derived(workspace.sources.find(s=>s.alias===report?.alias))
   const keys=$derived(paths(workspace,doc,report?.alias))
@@ -135,6 +136,8 @@
       else if(map){recipe="Lookup";source=map[1];lookup=map[2]}
       if(!keys.includes(source) || expr!==expression)recipe="Expression"
     }
+    label=edit?selected!.label??"":""
+    display=edit?selected!.display??"":""
     description=edit?selected!.description??"":""
     form=true;problem="";deleting=false
     void tick().then(()=>dialog.querySelector<HTMLInputElement>("[name=field-name]")?.select())
@@ -142,7 +145,7 @@
   function candidate(remove=false){
     let field:FieldSpec|undefined
     if(!remove){
-      field={name,expr:expr.trim(),type,description,...(scope==="source"?{source:report!.alias}:scope==="adapter"?{adapter:current!.adapter}:{})}
+      field={name,expr:expr.trim(),type,description,...(label.trim()?{label:label.trim()}:{}),...(display?{display}:{}),...(scope==="source"?{source:report!.alias}:scope==="adapter"?{adapter:current!.adapter}:{})}
       checkedFields([field])
       if(parseJS(field.expr).next!==field.expr.length)throw Error("Expected a single expression")
       if(current?.fields.some(p=>p[0]===name))throw Error("."+name+" already exists on this source")
@@ -253,6 +256,12 @@
             <label>Amount<input type="number" step="any" bind:value={amount}/></label></div>
         {:else if recipe==="Lookup"}<label>Key to value map<textarea rows="4" bind:value={lookup}></textarea></label>
         {:else}<label>JavaScript expression<textarea rows="5" bind:value={expression}></textarea></label>{/if}
+        <label>Field label<input placeholder="Friendly name in Builder" bind:value={label}/></label>
+        <label>Default display<select bind:value={display}>
+          <option value="">As stored</option><option value="duration">Minutes as hours and minutes</option>
+          <option value="decimal">Two decimal places</option><option value="percent">Fraction as percent</option>
+          <option value="yesNo">Yes or No</option>
+        </select></label>
         <label>Description<input placeholder="What does this field mean?" bind:value={description}/></label>
       </div>
       <div class="field-sample">

@@ -1,0 +1,177 @@
+#+title: Reorg Next API and command-line examples
+
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]]
+
+Use these examples to run a template from Node.js or build an application with Reorg. For writing a view in Firefox, start with the [[file:FIELDS.org][template guide]].
+
+- [[#headless-library][Build and run the JSON demos]]
+- [[#native-reorg-templates][Compile and run .reorg templates]]
+- [[#read-only-org-adapter][Read Org files and locate source text]]
+- [[#public-api][Project JSON records and add functions]]
+- [[#workspace-tests][Run the Firefox tests]]
+
+* Run the JSON examples without Firefox
+:PROPERTIES:
+:CUSTOM_ID: headless-library
+:END:
+
+Use Node.js 26 and npm. TypeScript and the Node type declarations are development dependencies. The JSON engine has no runtime dependencies. Native templates use Acorn for parsing JavaScript expressions and RE2JS for bounded pattern matching.
+
+#+begin_src sh
+npm ci
+npm test
+npm run typecheck
+npm run demo -- examples/items.json examples/catalog.json
+npm run demo -- examples/notes.json examples/clocks.json
+#+end_src
+
+~npm test~ builds and runs the core suite without Emacs. ~npm run typecheck~ checks both the platform-neutral engine and Node adapter without emitting files. After ~npm run build~ you can also run ~./demo.mjs sources.json template.json~. It prints the outline on stdout and diagnostics on stderr. Exit codes are 0 for success, 1 for input or projection errors and 2 for incorrect usage.
+
+The [[file:../examples/clocks.json][clock example]] shows two clocks under two tags. The four displayed occurrences total 180 minutes. The two distinct clocks total 90.
+
+* Run .reorg templates in a terminal
+:PROPERTIES:
+:CUSTOM_ID: native-reorg-templates
+:END:
+
+The ~.reorg~ extension uses [[file:FIELDS.org][JavaScript-style views]] with [[file:LANGUAGE-PRESENTATION.org][structured presentation and interactive commands]]. The [[file:NATIVE-WORKSPACE.org][Firefox workspace]] also supports JSON v1. After [[file:../README.org::#launch-the-firefox-workspace][setup]], run one command at a time from the Reorg Next folder. The first prints a catalog grouped by label. The last two run tests and measure performance.
+
+#+begin_src sh
+npm run demo:language -- examples/items.json examples/proposed/catalog.reorg
+npm run demo:language -- examples/proposed/data.json examples/proposed/drill.reorg
+npm run demo:language -- --studio examples/proposed/agenda.reorg
+npm run demo:language -- examples/notes.json examples/language/selected.reorg
+npm run demo:language -- --cases examples/proposed/agenda-cases.reorg
+npm run demo:language -- --cases examples/language/agenda-modern.reorg
+npm run demo:language -- --cases examples/language/agenda-script.reorg
+npm run demo:language -- --studio examples/proposed/work-list.reorg
+npm run test:language
+npm run bench:language
+#+end_src
+
+The JSON demos and benchmark need no Emacs. ~--studio~ and ~--cases~ load the bundled synthetic Org fixtures through the isolated batch adapter. The language tests also use that adapter. The CLI allowlists the bundled [[file:../libraries/org.reorg][Org]] and [[file:../examples/proposed/studio-tools.reorg][studio-tools]] libraries, reads inputs only, prints a plain outline and writes diagnostics to stderr. The host resolves file selectors. The interpreter only sees the supplied data.
+
+After ~npm run build~, save this as ~catalog.mjs~ beside ~package.json~ and run ~node catalog.mjs~. The example reads [[file:../examples/items.json][sample data]] and prints one line for each label and item.
+
+#+begin_src js
+import { readReorg, printReorg, compileReorg, projectReorg } from './dist/language/index.js'
+import snapshots from './examples/items.json' with { type: 'json' }
+
+const source = 'view catalog { from ["items"] expand label = .labels sort label, .title format label "/" .title }'
+const document = readReorg(source)
+const original = printReorg(document)
+const program = compileReorg(document)
+const result = projectReorg(snapshots, program)
+for (const row of result.tree[0].children) console.log(row.text)
+#+end_src
+
+- ~readReorg~ returns the source text, a ~script~ tree with half-open UTF-16 offsets for successfully parsed clauses, line starts and diagnostics. ~printReorg~ reproduces the original text including BOM, comments and line endings. Treat the document and compiled result as immutable.
+- ~document.script.kind~ distinguishes a view from a library. The generated forms are private implementation details.
+- ~compileReorg(textOrDocument, {libraries, pins})~ resolves imports and checks the view without reading records. Its result has a node and step site map and ~locate(path)~. The internal template now contains references to native instructions. Pass the whole compilation to ~projectReorg~.
+- ~projectReorg(snapshots, textOrCompilation, options)~ returns the engine tree and source-located warnings. Options include ~params~, ~state~, ~descriptors~, a pinned ~today~, ~limits~, ~maxDepth~, ~maxRows~ and ~cancelled~. A failure throws ~LanguageError~ with a diagnostic, source range and available module, call and record context.
+- See [[file:LANGUAGE-RUNTIME.org][programmable views]] for runnable examples, library signatures, Org selectors, runtime boundaries, tests and benchmark results.
+- Use [[file:LANGUAGE-PRESENTATION.org::#state-and-explicit-activation][ReorgSession]] for atomic commands, or ~plainText~, ~runs~ and ~layout~ for headless display. Generated branches remain deferred.
+
+* Read-only Org adapter
+:PROPERTIES:
+:CUSTOM_ID: read-only-org-adapter
+:END:
+
+Install Emacs with bundled Org and native JSON support. Run these commands from the checkout. Set ~EMACS~ to an absolute executable path to test another build. The compatibility test is also part of the integration suite.
+
+#+begin_src sh
+npm run test:backend
+npm run test:org
+npm run demo:org -- examples/org/flat.json notes=examples/org/dates.org
+npm run demo:org -- --settings=examples/org/workflow.json examples/org/flat.json notes=examples/org/workflow.org
+npm run demo:org -- examples/org/reviews.json examples/org/list.json a=examples/org/a.org b=examples/org/b.org
+npm run bench:org
+#+end_src
+
+Pass one or more JSON templates and explicit ~alias=path~ arguments. The last demo projects two different views of the same two files using one isolated batch process. The date demo supplies the named ~include@1~ predicate for scheduled, deadline, active and range events. [[file:../examples/org/workflow.json][Workflow settings]] define three TODO sequences and CATEGORY inheritance.
+
+#+begin_src js
+import { readOrg } from "./dist/org/index.js"
+import { project } from "./dist/index.js"
+
+const batch = await readOrg({ notes: {
+  file: "examples/org/dates.org", settings: { inheritProperties: ["CATEGORY"] }
+} })
+const view = { version: 1, id: "titles", from: ["notes"],
+  root: { id: "all", format: ["get", "r", "title"] } }
+const leaf = project(batch.snapshots, view).tree[0].children[0]
+const target = batch.lookup(leaf.record, leaf.revision, ["events", 6, "tokens", 0, "time"])
+if (target.status === "ok") console.log(target.slices[0].toString()) // 17:00
+#+end_src
+
+~readOrg~ accepts paths or per-alias objects with ~file~, optional stable ~key~ and ~settings~. Reuse the frozen ~snapshots~ directly with ~project~. Inspect ~warnings~, ~backend~, ~timings~ and ~metadata[sourceKey]~ separately. Lookup accepts a field path or selected object ID and returns copies of the original byte slices. Catch ~OrgError~ and inspect ~diagnostic~ on failure. The adapter also exports ~describe~. Options include ~emacs~, an AbortSignal named ~signal~, ~maxInputBytes~, ~maxReplyBytes~, ~timeoutMs~ and ~maxSlots~. See the [[file:ORG-ADAPTER.org][Org contract, limitations and measurements]].
+
+For the [[file:RECORD-FIELDS.org][additional fields available in .reorg views]], pass the batch through [[file:LANGUAGE-RUNTIME.org::#run-against-a-retained-batch][orgLibraryInputs]] and use its snapshots and descriptors with ~projectReorg~.
+
+* Public API
+:PROPERTIES:
+:CUSTOM_ID: public-api
+:END:
+
+Import the built ES module from ~dist/index.js~. Types include ~Snapshot~, ~Template~, ~Expression~, ~Options~ and ~Projection~.
+
+#+begin_src js
+import { project } from "./dist/index.js"
+
+const sources = {
+  notes: {
+    adapter: "memory", key: "inbox", revision: "1",
+    records: [{ id: "A", fields: { tags: ["red", "blue"] } }]
+  }
+}
+const template = {
+  version: 1, id: "tags", from: ["notes"],
+  root: {
+    id: "list",
+    steps: [{ id: "pick", expand: ["get", "r", "tags"], as: "tag" }],
+    sort: [[["get", "b", "tag"], "asc"]],
+    format: ["get", "b", "tag"]
+  }
+}
+const { tree } = project(sources, template)
+console.log(tree[0].children.map(leaf => leaf.text)) // ["blue", "red"]
+#+end_src
+
+- ~parseDocument(text)~ parses JSON and rejects duplicate keys. Use it for both inputs before projecting text. Edit the draft as data and serialize with ~JSON.stringify~. Validation of template semantics happens at projection time.
+- ~project(sources, template, options?)~ returns ~{ tree, warnings }~ synchronously. Failures throw ~ProjectionError~ with a structured ~diagnostic~ containing a code, path and available node, step, record and binding positions. No partial output is returned.
+- Map logical source names to ordered snapshots. Supply a nonempty string or safe integer ID per record, unique within its source. Use a revision-local locator if a durable ID is unavailable. Keep the original snapshots for lookup by qualified record key and revision. Optional ~origins~ on a record address nested fields by path and may carry an object ID, half-open byte spans, a JSON locator and a derived flag. See [[file:../examples/notes.json][notes.json]].
+- A source can recur across separate ~from~ and ~append~ lists. Selected aliases for the same adapter and source key must agree on revision, ordered records and origins or projection fails with ~SNAPSHOT_CONFLICT~. Duplicate resolutions within a single list remain invalid.
+- Walk the ordered tree recursively. ~scope~ is unheaded. Print a ~group~ heading only when ~show~ is true. Hidden and empty scopes retain summaries. Leaf ~depth~ starts at 1. Leaves carry text, opaque identity, record reference, route, groups, computed fields, current bindings and ordered ~history~. Array order links each binding to its predecessor. Missing computed values are omitted, explicit nulls retained. Treat results as read-only.
+- Options include ~params~, ~functions~, ~maxDepth~ (64 combined node and drill levels), ~maxRows~ (100,000 seeds and expansion outputs) and a synchronous ~cancelled~ predicate. Cancellation is cooperative. For stack safety, input value copying also guards against cycles and nesting beyond 512 containers.
+
+** Named functions
+:PROPERTIES:
+:CUSTOM_ID: named-functions
+:END:
+
+Built-ins are ~concat@1~, ~upper@1~, ~text@1~, ~equal@1~, ~missing@1~, ~isNull@1~, ~multiply@1~ and ~divide@1~. Supply trusted synchronous pure functions through ~options.functions~. For example, use this entry with ~["call","rank@1",["get","r","state"]]~.
+
+#+begin_src js
+const functions = {
+  "rank@1": {
+    description: "Wait first", args: ["string"], returns: "number",
+    run: state => state === "Wait" ? 0 : 1
+  }
+}
+#+end_src
+
+Functions receive only evaluated arguments. Null and the exported ~Missing~ sentinel propagate unless ~inspectNullish~ is enabled. Direct field references retain provenance. Function-created collections have derived identity and no automatic source target. Saving a collection such as ~history~ or ~route~ before expansion preserves its element identities across the resulting rows. The demo uses only built-ins.
+
+* Scope
+:PROPERTIES:
+:CUSTOM_ID: scope
+:END:
+
+The [[file:TEMPLATE-SEMANTICS.org][semantics]] and [[file:ARCHITECTURE.org][architecture]] define the projection contract. Tests use synthetic data. Projections show stored dates only. Org may advance a repeater during explicit completion. The local workspace owns the UI, template library and authorized file edits. There is no background sync or legacy code execution.
+
+* Firefox tests
+:PROPERTIES:
+:CUSTOM_ID: workspace-tests
+:END:
+
+Run ~npm run test:workspace~ for outline, host and real headless Firefox tests. Run ~npm run bench:workspace~ for synthetic Firefox timings. Both require loopback access. Set ~FIREFOX~ to the browser executable if it is outside ~/usr/bin/firefox~. See [[file:WORKSPACE.org::#milestone-3c-implementation][workspace implementation and limitations]].

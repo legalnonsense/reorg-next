@@ -1,13 +1,14 @@
 import { Missing, type Fields, type Json } from "../model.js"
 import { RetainedInputs } from "../data.js"
 import { JS, parseJS, word } from "./javascript.js"
-import { readReorg,type Document,type Form,type Span,type Sequence } from "./reader.js"
+import { readPlan,type Document,type Form,type Span,type Sequence } from "./reader.js"
 import { Resolver } from "./resolve.js"
 import { Machine } from "./interpreter.js"
 import { Budget, blame, type RunOptions } from "./runtime.js"
 import { civil } from "./civil.js"
 
-export type FieldSpec={name:string,expr:string,type?:string,description?:string,source?:string,adapter?:string}
+export const fieldDisplays=["duration","decimal","percent","yesNo"]
+export type FieldSpec={name:string,expr:string,type?:string,description?:string,source?:string,adapter?:string,label?:string,display?:string}
 export function applies(d:FieldSpec,source:{alias:string,adapter:string}){
   return (!d.source || d.source===source.alias) && (!d.adapter || d.adapter===source.adapter)
 }
@@ -18,19 +19,20 @@ export function localFields(doc:Document) {
   return root.items.flatMap(f=>{
     if(f.kind!=="list" || f.items[0]?.kind!=="symbol" || f.items[0].value!=="field")return []
     const [,id,...parts]=f.items
-    if(id?.kind!=="symbol" || !parts.length || parts.length>3 || parts.some(p=>p.kind!=="literal"||typeof p.value!=="string"))
-      blame({doc,span:f},"FIELD",'Use (field name "expression" "String" "Description") before from')
-    const [expr,type,description]=parts.map(p=>"value" in p?String(p.value):"")
-    return [{name:id.value,expr,type:type??"Any",description:description??"",span:f}]
+    if(id?.kind!=="symbol" || !parts.length || parts.length>5 || parts.some(p=>p.kind!=="literal"||typeof p.value!=="string"))
+      blame({doc,span:f},"FIELD",'Use field name = expression before from')
+    const [expr,type,description,label,display]=parts.map(p=>"value" in p?String(p.value):"")
+    return [{name:id.value,expr,type:type??"Any",description:description??"",...(label?{label}:{}),...(display?{display}:{}),span:f}]
   })
 }
 export function checkedFields(data:unknown):FieldSpec[] {
   if(!Array.isArray(data)||data.length>128||JSON.stringify(data).length>131072)throw Error("At most 128 fields and 128 KiB of definitions")
   const names=new Set<string>()
   for(const f of data){
-    if(!f || typeof f!=="object" || Object.keys(f).some(k=>!["name","type","expr","description","source","adapter"].includes(k) || typeof f[k]!=="string") ||
+    if(!f || typeof f!=="object" || Object.keys(f).some(k=>!["name","type","expr","description","source","adapter","display","label"].includes(k) || typeof f[k]!=="string") ||
        f.source==="" || f.adapter==="" || f.source && f.adapter || typeof f.name!=="string" || !f.expr || f.expr.length>16384 || f.name.length>80 || !fieldTypes.includes(f.type??"Any"))
       throw Error("Expected a name, a supported type and a field expression")
+    if(f.display!==undefined && !fieldDisplays.includes(f.display))throw Error("Choose duration, decimal, percent or yesNo as the display")
     word(f.name,0)
     if(names.has(f.name))throw Error("Duplicate field ."+f.name)
     names.add(f.name)
@@ -52,7 +54,7 @@ export function prepareFields(defs:Spec[],doc:Document,namespace:string) {
       const {ast,next}=parseJS(def.expr)
       if(next!==def.expr.length)throw Error("Expected a single expression")
       const code=new JS({fields}).expr(ast)
-      const parsed=readReorg("(defn __reField"+i+" [__reInput] "+code+")")
+      const parsed=readPlan("(defn __reField"+i+" [__reInput] "+code+")")
       if(parsed.diagnostics.length)throw Error(parsed.diagnostics[0].message)
       function locate(form:Form){
         const {from,to}=at(def).span
@@ -134,6 +136,6 @@ function validate(b:Budget,d:FieldSpec,value:Json){
   }else single(type,value)
 }
 export function workspaceFields(batch:RetainedInputs,definitions:FieldSpec[],options:RunOptions={}){
-  const doc=readReorg("(view workspace (from []))")
+  const doc=readPlan("(view workspace (from []))")
   return prepareFields(definitions,doc,"workspace:")?.(batch,new Budget(options,{doc,span:doc.forms[0]}))??batch
 }

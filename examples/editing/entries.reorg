@@ -1,3 +1,4 @@
-(view entries
-  (from ["studio" "events"])
-  (format .title))
+view "entries" {
+  from ["studio", "events"]
+  format .title
+}

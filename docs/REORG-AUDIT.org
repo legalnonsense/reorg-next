@@ -1,5 +1,7 @@
 #+title: Reorg template engine audit
 
+*Review of the original Reorg* · [[file:LANGUAGE-SPEC.org][Current template syntax]] · [[file:INDEX.org][All guides]]
+
 *Preserve the ability to ask several questions of the same record at once.* Each branch can select, expand, order and present it differently. The critical distinction is between the source record, a particular appearance in a branch, and the values selected along that path. A tree of grouped record IDs alone loses information even before editing begins. See [[file:BEHAVIOR.org][the synthetic cases]].
 
 *Evidence.* Read-only ~../reorg-reference~ at ~003e39f479f2d143ce9969aefe8bbd43b3de52ae~, clean tracked files. Throughout both documents *R* means ~reorg.el~, *O* ~reorg-org.el~, *T* ~reorg-test.el~ and *D* ~README.org~ at that commit. Numbers are inclusive lines. Code observations and derived examples assume the relevant fields reach the engine. D describes intent. Selected functions were tested in isolation as described below. Recommendations are proposals.

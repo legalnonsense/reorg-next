@@ -1,12 +1,11 @@
-(view deadlines
-  (use org as o)
-  (param date Date "2025-01-07")
-  (style late :tone danger :weight bold)
-  (style future :tone success)
-  (from (filter o/active-source? (sources "org")))
-  (compute [due (o/deadline record)])
-  (where (and (o/open? record) (not (o/archived? record)) (not (missing? due))))
-  (sort due.day .title)
-  (format (line (span (if (< due.day date) late (if (= due.day date) warning future))
-                      (if (< due.day date) "Overdue" (if (= due.day date) "Due today" "Upcoming")))
-                " · " due.day " · " .title)))
+view "deadlines" {
+  use "org" as o
+  param date: Date = "2025-01-07"
+  style late = {tone: "danger", weight: "bold"}
+  style future = {tone: "success"}
+  from filter(o["active-source?"], sources("org"))
+  let due = o.deadline(record)
+  where (o["open?"](record) && !o["archived?"](record) && !missing(due))
+  sort due.day, .title
+  format line(span(((due.day < date) ? late : ((due.day === date) ? warning : future)), ((due.day < date) ? "Overdue" : ((due.day === date) ? "Due today" : "Upcoming"))), " · ", due.day, " · ", .title)
+}

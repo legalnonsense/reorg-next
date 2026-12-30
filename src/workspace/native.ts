@@ -62,9 +62,19 @@ export function nativeTable(draft:DraftInput,batch:RetainedInputs,durable:Set<st
       options.state=config.state
   }
   function render(opts:RunOptions,interaction?:Interaction):Table {
-    const {inputs:inputRows,result,params,state}=evaluate(batch,program,opts)
+    const empty:NonNullable<Native["empty"]>=Object.create(null)
+    let samples=0
+    const {inputs:inputRows,result,params,state}=evaluate(batch,program,{...opts,
+      emptyExpansion(field,title){
+        if(!empty[field] && samples<50){
+          samples++
+          empty[field]={count:0,example:typeof title==="string"?title.slice(0,120):undefined}
+        }
+        if(empty[field])empty[field].count++
+      }
+    })
     projected?.()
-    const controls:Native={owners:[],counts:{},inputs,config:{params:opts.params??{},state,defaults:params,schema:signature},
+    const controls:Native={empty,owners:[],counts:{},inputs,config:{params:opts.params??{},state,defaults:params,schema:signature},
       values:params,rich:false,menus:[],root:0,issues:result.warnings}
     const hasCommands=resolver.commands.size>0
     const machine=setup(program,sources,{...opts,state})

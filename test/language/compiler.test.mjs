@@ -1,7 +1,8 @@
+import {compilePlan,projectPlan} from './plan.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { compileReorg, projectReorg, LanguageError } from '../../dist/language/index.js'
+import {compileReorg,LanguageError} from '../../dist/language/index.js'
 import { snapshot, record, lines, leaves, freeze } from '../helpers.mjs'
 
 const doc = body => '(view q (from ["main"]) '+body+')'
@@ -66,29 +67,29 @@ for(const [body,code,token] of [
   ['(bind "x" run)','COMMAND','run']
 ]) test('compile '+code+' '+body,()=>{
   const text=doc(body)
-  error(()=>compileReorg(text),code,text,token)
+  error(()=>compilePlan(text),code,text,token)
 })
 
 test('a library must be imported by a view to execute',()=>{
   const text=readFileSync('examples/proposed/studio-tools.reorg','utf8')
-  error(()=>compileReorg(text),'UNSUPPORTED',text,'library')
+  error(()=>compileReorg(text),'UNSUPPORTED')
 })
 
 test('alias checks run without rows, including against physical identities',()=>{
   const src={a:snapshot([]),b:snapshot([])}
   const text='(view q (from ["a" "b"]))'
-  error(()=>projectReorg(src,text),'SOURCE',text,'"b"')
-  error(()=>projectReorg({a:src.a},text),'SOURCE',text,'"b"')
-  error(()=>compileReorg(text.replace('"b"','"a"')),'SOURCE',text.replace('"b"','"a"'),'"a"')
+  error(()=>projectPlan(src,text),'SOURCE',text,'"b"')
+  error(()=>projectPlan({a:src.a},text),'SOURCE',text,'"b"')
+  error(()=>compilePlan(text.replace('"b"','"a"')),'SOURCE',text.replace('"b"','"a"'),'"a"')
   const appended='(view q (from ["a"]) (branch (append ["b"])))'
-  assert.deepEqual(lines(projectReorg(src,appended).tree),[])
-  error(()=>projectReorg({...src,b:{...src.b,revision:'other'}},appended),'SNAPSHOT_CONFLICT',appended,'"b"')
+  assert.deepEqual(lines(projectPlan(src,appended).tree),[])
+  error(()=>projectPlan({...src,b:{...src.b,revision:'other'}},appended),'SNAPSHOT_CONFLICT',appended,'"b"')
 })
 
 test('source sites distinguish declarations, controls and the first use of a repeated alias',()=>{
   const text = doc('(expand tag .tags) (group tags tag) (hide) (reset-sort) '+
     '(branch (append ["main"]) (drill trail prefix .path))')
-  const program = compileReorg(text)
+  const program = compilePlan(text)
   function at(...path) {
     const {from,to} = program.locate(path)
     return text.slice(from,to)
@@ -99,14 +100,14 @@ test('source sites distinguish declarations, controls and the first use of a rep
   assert.equal(at('root','group','show'),'(hide)')
   assert.equal(at('root','resetSort'),'(reset-sort)')
   assert.equal(at('root','children',0,'drill','as'),'prefix')
-  assert.throws(()=>projectReorg({main:{...snapshot([]),revision:''}},program),e=>
+  assert.throws(()=>projectPlan({main:{...snapshot([]),revision:''}},program),e=>
     e.diagnostic.code==='NAME' && e.diagnostic.from===text.indexOf('"main"'))
 })
 
 test('runtime diagnostics include record, selected index and inherited expression location',()=>{
   const text='\ufeff(view v (from ["main"])\r\n (expand x .a)\r\n (format (concat "🦊" (text (/ 1 x))))\n (branch))'
   const src={main:snapshot([record('fail',{a:[1,0]})])}
-  assert.throws(()=>projectReorg(src,text),e=>{
+  assert.throws(()=>projectPlan(src,text),e=>{
     const d=e.diagnostic
     assert.equal(d.line,3)
     assert.equal(d.column,text.split('\r\n')[2].indexOf('(/')+1)
@@ -116,7 +117,7 @@ test('runtime diagnostics include record, selected index and inherited expressio
     return true
   })
   const expand=doc('(expand x .a)')
-  error(()=>projectReorg({main:snapshot([record('x',{a:'oops'})])},expand),'COLLECTION',expand,'.a')
+  error(()=>projectPlan({main:snapshot([record('x',{a:'oops'})])},expand),'COLLECTION',expand,'.a')
 })
 
 test('independent siblings, route history, drill prefix, summaries and lexical inheritance',()=>{
@@ -125,12 +126,12 @@ test('independent siblings, route history, drill prefix, summaries and lexical i
     '(format (concat key (text total.n) (text history.0.index))) '+
     '(branch (drill trail prefix .p (upper segment)) (heading (concat g.key key))) '+
     '(branch (drill trail prefix .p (upper segment)) (hide) (format (concat prefix.1 trail.path.0)))')
-  const p=compileReorg(t)
-  const view=projectReorg(src,p)
+  const p=compilePlan(t)
+  const view=projectPlan(src,p)
   assert.deepEqual(lines(view.tree),[['a',['aX',['aY','a20','a21']],'yX','yX']])
   assert.equal(new Set(leaves(view.tree).map(r=>r.id)).size,4)
   assert.equal(p.sites.size,4)
-  assert.deepEqual(view,projectReorg(src,t))
+  assert.deepEqual(view,projectPlan(src,t))
 })
 
 test('ordered computations, constant collections, null groups, own data, lazy if and text',()=>{
@@ -138,20 +139,20 @@ test('ordered computations, constant collections, null groups, own data, lazy if
   const t=doc('(compute [result (* rate 2) rate 5]) (expand x [{"n" "a"} {"n" "b"}]) '+
     '(where (!= x.n "b")) (group g .foo) (heading (if (null? key) "none" (text (/ 1 0)))) '+
     '(format (concat (upper x.n) (text result) (if (missing? record.constructor) "!" "")))')
-  assert.deepEqual(lines(projectReorg(src,t).tree),[['none','A10!']])
+  assert.deepEqual(lines(projectPlan(src,t).tree),[['none','A10!']])
 })
 
 test('depth, row limits, cancellation and unreachable segments',()=>{
   const src={main:snapshot([record('r',{path:['a',null,'b']})])}
   const text=doc('(drill g path .path)')
-  const [w]=projectReorg(src,text).warnings
+  const [w]=projectPlan(src,text).warnings
   assert.equal(w.code,'UNREACHABLE')
   assert.equal(text.slice(w.from,w.to),'(drill g path .path)')
-  error(()=>projectReorg(src,text,{maxDepth:1}),'DEPTH_LIMIT')
-  error(()=>projectReorg(src,text,{cancelled:()=>true}),'CANCELLED')
-  error(()=>projectReorg(src,doc('(expand v .path)'),{maxRows:3}),'ROW_LIMIT')
-  error(()=>compileReorg(doc('(branch '.repeat(64)+')'.repeat(64))),'LIMIT')
-  error(()=>compileReorg(doc('(branch)'.repeat(4096))),'LIMIT')
+  error(()=>projectPlan(src,text,{maxDepth:1}),'DEPTH_LIMIT')
+  error(()=>projectPlan(src,text,{cancelled:()=>true}),'CANCELLED')
+  error(()=>projectPlan(src,doc('(expand v .path)'),{maxRows:3}),'ROW_LIMIT')
+  error(()=>compilePlan(doc('(branch '.repeat(64)+')'.repeat(64))),'LIMIT')
+  error(()=>compilePlan(doc('(branch)'.repeat(4096))),'LIMIT')
 })
 
 test('JSON source path remains unchanged while the second alias is underlined in a branch',()=>{
@@ -159,7 +160,7 @@ test('JSON source path remains unchanged while the second alias is underlined in
   const text = doc(body)
   const both = snapshot([],'other')
   const src = {main:snapshot([]),a:both,b:both}
-  assert.throws(()=>projectReorg(src,text),e=>{
+  assert.throws(()=>projectPlan(src,text),e=>{
     const d=e.diagnostic
     assert.deepEqual(d.engine.path,['root','children',0,'append'])
     assert.equal(d.from,text.indexOf('"b"'))
@@ -171,8 +172,8 @@ test('JSON source path remains unchanged while the second alias is underlined in
 test('a named site survives trivia, independent sibling insertion, sort and label changes',()=>{
   const input=freeze({main:snapshot([record('r',{values:['z','x','z']})])})
   const row='(branch (expand value .values) (group values value) (format value))'
-  const before=projectReorg(input,doc(row))
-  const after=projectReorg(input,doc('(branch (group other "Other")) '+
+  const before=projectPlan(input,doc(row))
+  const after=projectPlan(input,doc('(branch (group other "Other")) '+
     row.replace('(format value)','(order key) (format (upper value))')))
   const original=leaves(before.tree)
   const changed=leaves(after.tree).filter(l=>l.bindings.value)
@@ -187,8 +188,8 @@ test('same names on independent branches retain distinct source sites and histor
   const first='(branch (expand t .tags) (group g t) (format g.key))'
   const second=first.replace('g.key','(upper g.key)')
   const text=doc(first+' '+second)
-  const c=compileReorg(text)
-  const rows=leaves(projectReorg(src,c).tree)
+  const c=compilePlan(text)
+  const rows=leaves(projectPlan(src,c).tree)
   assert.deepEqual(rows.map(l=>l.text),['x','x','X','X'])
   assert.equal(new Set(rows.map(l=>l.id)).size,4)
   assert.equal(new Set(rows.map(l=>l.history[0].objectKey)).size,2)

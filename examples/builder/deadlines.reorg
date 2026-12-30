@@ -1,7 +1,6 @@
-(view view-overdue
-  (use org as o)
-  (from ["studio" "events"])
-  (compute [deadline (o/deadline record)])
-  (where (and (< deadline.day (today)) (o/open? record)))
-  (format .title)
-  (sort deadline.day))
+view "view-overdue" {
+  from ["studio", "events"]
+  where .isOpen && .deadline.before(today())
+  sort .deadline.day
+  format .title
+}

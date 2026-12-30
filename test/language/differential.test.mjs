@@ -39,21 +39,22 @@ function compare(name, inputs, original, expectedLeaves, expectedItems) {
   const actual=projectReorg(inputs,compiled)
   const legacy=project(inputs,original,{functions})
   const paired=structuredClone(original)
+  paired.id=compiled.template.id
   const names=new Map()
   align(compiled.template.root,paired.root,names)
   remap(paired,names)
   if (name==='tag-index') paired.root.drill.as='path'
   if (name==='briefing') {
     const next=paired.root.children[1], compute=next.steps[1].compute
-    compute['line-text']=compute.line
+    compute['lineText']=compute.line
     delete compute.line
-    next.sort[0][0][2]='line-text'
-    next.format[2]='line-text'
+    next.sort[0][0][2]='lineText'
+    next.format[2]='lineText'
   }
   assert.deepEqual(actual,project(inputs,paired,{functions}))
   assert.deepEqual(lines(actual.tree),lines(legacy.tree))
   assert.deepEqual(projectReorg(inputs,compiled),actual)
-  assert.deepEqual(projectReorg(inputs,'; remark\r\n'+text.replaceAll('\n','\r\n\t')),actual)
+  assert.deepEqual(projectReorg(inputs,'// remark\r\n'+text.replaceAll('\n','\r\n\t')),actual)
   assert.equal(JSON.stringify([inputs,original]),before)
   const ids=new Set()
   let displayed=0
@@ -127,7 +128,7 @@ test('axes, terminal drill, immutable original objects and distinct clock totals
   assert.deepEqual(c.tree[0].children.map(x=>x.summary.elapsed),[90,90])
   for (const [input,name,result] of [[data,'axes',a],[data,'drill',d],[notes,'clocks',c]]) {
     assert.deepEqual(projectReorg(input,source(name)),result)
-    assert.deepEqual(projectReorg(input,source(name).replace('  ','\n ;comment\n')),result)
+    assert.deepEqual(projectReorg(input,source(name).replace('  ','\n //comment\n')),result)
   }
 })
 
@@ -136,8 +137,8 @@ test('CLI renders a view and rejects unsupported code before loading any input',
   const out={log:s=>lines.push(s),error:s=>errors.push(s)}
   assert.equal(await main(['examples/items.json','examples/proposed/catalog.reorg'],out),0)
   assert.deepEqual(lines,['• x/Map','• y/Atlas','• y/Map'])
-  assert.equal(await main(['missing.json','examples/proposed/generated.reorg'],out),1)
-  assert.match(errors[0],/generated.reorg:4:4 UNSUPPORTED/)
+  assert.equal(await main(['missing.json','examples/proposed/studio-tools.reorg'],out),1)
+  assert.match(errors[0],/studio-tools.reorg:1:1 UNSUPPORTED/)
   assert.equal(await main([],out),2)
 })
 
@@ -153,14 +154,12 @@ test('CLI worker times out and rejects oversized packed outlines without losing 
 
 test('previously deferred function forms and the parameterized tag example execute',()=>{
   const rows={s:snapshot([record('a',{x:'b'}),record('b',{x:'a'})])}
-  const t='(view t (from ["s"]) (where (and true ((fn [x] x) true))) (group g .x) '+
-    '(order ((fn [x] x) key)) (sort ((fn [x] x) .x)))'
+  const t='view t { from ["s"] where true && ((x) => x)(true) group .x as g sort groups ((x) => x)(key) sort ((x) => x)(.x) format meta.id }'
   assert.deepEqual(lines(projectReorg(rows,t).tree),[['a','b'],['b','a']])
   const data={studio:snapshot([record(1,{title:'A',outlinePath:[]})]),events:snapshot([],'empty')}
   const opts={params:{separator:' / '}}
   assert.deepEqual(lines(projectReorg(data,source('tag-index'),opts).tree),['A / tags #0   untagged'])
   const libraries={'studio-tools':{text:source('studio-tools'),revision:'1'}}
   for(const name of ['work-list','selected-dates','date-navigation']) compileReorg(source(name),{libraries})
-  assert.throws(()=>compileReorg(source('generated'),{libraries}),
-    e=>e.diagnostic.code==='UNSUPPORTED' && e.diagnostic.message.includes('defbranch'))
+  compileReorg(source('generated'),{libraries})
 })

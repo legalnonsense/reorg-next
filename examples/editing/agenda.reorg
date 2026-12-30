@@ -1,8 +1,9 @@
-(view view-chronological
-  (use org as o)
-  (from ["studio" "events"])
-  (expand slot (o/agenda-slots record))
-  (format (row (cell 6 right wrap slot.time) (cell (flex 1 8) left ellipsis .title)))
-  (group date slot.day)
-  (order key)
-  (sort slot.time .title))
+view "view-chronological" {
+  from ["studio", "events"]
+  let slot = .@agendaSlots
+  group slot.day {
+    sort groups ascending
+    sort slot.time, .title
+    format slot.time:6 wrap, .title ellipsis
+  }
+}

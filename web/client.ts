@@ -21,10 +21,14 @@ export class Client {
     this.last=Date.now()
     return res.json()
   }
-  async pair(code:string) {
-    const session=await this.post<Session>("pair",{code:code.trim()})
+  async open(invite:string) {
+    this.token=""
+    const session=await this.post<Session>("session",{invite})
     this.token=session.token
     this.idleMs=session.idleMs
+  }
+  folder(folder:string,recursive:boolean,listing:boolean){
+    return this.post<import("../src/workspace/protocol.js").FolderReport>("folder",{folder,recursive,listing})
   }
   state() { return this.post<State>("state",{}) }
   fields(data:import("../src/workspace/protocol.js").FieldRequest){

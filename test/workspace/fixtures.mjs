@@ -5,6 +5,11 @@ import {join} from 'node:path'
 import {openLibrary} from '../../dist/workspace/config.js'
 import {template, r, b, expand} from '../helpers.mjs'
 
+export function invitation(app) {
+  const link=new URL(app.openUrl())
+  return {invite:new URLSearchParams(link.hash.slice(1)).get('open')}
+}
+
 export function directory(t) {
   const dir=mkdtempSync(join(tmpdir(),'reorg-synthetic-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))

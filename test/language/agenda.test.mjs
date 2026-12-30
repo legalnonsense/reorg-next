@@ -78,14 +78,14 @@ test('complete legacy and modern agenda on one retained Org generation',async t=
         want[1][1][2][1]=change.alphaArchive
         assert.ok(section(other,'archive')[3].text.startsWith(' '.repeat(20)+'Scheduled only'))
         assert.ok(section(other,'archive')[0].text.endsWith(change.clockSuffix.A7))
-        assert.deepEqual(outline(run({'scheduled-field':true})),want)
-        assert.deepEqual(section(run({'scheduled-field':true}),'archive').map(l=>l.text).slice(0,3),
+        assert.deepEqual(outline(run({'scheduledField':true})),want)
+        assert.deepEqual(section(run({'scheduledField':true}),'archive').map(l=>l.text).slice(0,3),
           section(tree,'archive').map(l=>l.text).slice(0,3))
       }
       assert.deepEqual(outline(other),want)
       assert.equal(leaves(other).length,change.leaves)
     }
-    const clock=run({'clock-field':true})
+    const clock=run({'clockField':true})
     assert.deepEqual(outline(clock),expected.tree)
     assert.deepEqual(leaves(clock).map(l=>l.text),rows.map(l=>l.text+
       (l.route.at(-1)==='archive' && id(l)==='A7'?'0:45':'')))
@@ -116,7 +116,7 @@ test('complete legacy and modern agenda on one retained Org generation',async t=
     assert.deepEqual(outline(just('A11')),[['Monday, Jan.  6, 2025',[]],['Alpha',[['—TASKS—',['A11']]]]])
     assert.deepEqual(outline(just('A8')),[['Alpha',[['—ARCHIVE—',['A8']]]]])
     assert.deepEqual(outline(just('A12')),[['Alpha',[]]])
-    assert.deepEqual(outline(just('A12',{'scheduled-field':true})),[['Alpha',[['—ARCHIVE—',['A12']]]]])
+    assert.deepEqual(outline(just('A12',{'scheduledField':true})),[['Alpha',[['—ARCHIVE—',['A12']]]]])
     assert.deepEqual(outline(just('A6'))[0][1],[['--DEADLINES--',['A6']]])
   })
   await t.test('JavaScript agenda matches modern hierarchy, order, records and date navigation',()=>{
@@ -163,9 +163,15 @@ test('complete legacy and modern agenda on one retained Org generation',async t=
     assert.deepEqual(session.press('p').tree,empty.tree)
   })
   await t.test('agenda points retain physical tokens through selection and repeated expansion',()=>{
-    const text=`(view points (use org as o) (from ["a"]) (where (= .orgId "A1"))
-      (expand point (o/agenda-points record)) (expand copy [1 2])
-      (measure tokens (count (objects point))) (measure copies (count rows)))`
+    const text=`view points {
+      use org as o
+      from ["a"]
+      where .orgId === "A1"
+      expand point = o["agenda-points"](record)
+      expand copy = [1,2]
+      measure tokens = count(objects(point))
+      measure copies = count(rows)
+    }`
     const [root]=projectReorg(snapshots,text,{libraries}).tree
     const events=snapshots.a.records[0].fields.events
     assert.deepEqual(root.summary,{tokens:5,copies:10})

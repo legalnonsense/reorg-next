@@ -1,14 +1,16 @@
-(view category
-  (from ["studio" "events"])
-  (where (not (missing? .todo)))
-  (group category .properties.CATEGORY)
-  (measure n (count rows))
-  (order key)
-  (heading (concat key "   ·   " (text total.n)))
-  (sort .title)
-  (format .title)
-  (branch
-    (group status .todo)
-    (measure n (count rows))
-    (order key)
-    (heading (concat key "   ·   " (text total.n)))))
+view "category" {
+  from ["studio", "events"]
+  where !missing(.todo)
+  group .properties.CATEGORY as category
+  measure n = count(rows)
+  sort groups key
+  heading concat(key, "   ·   ", text(total.n))
+  sort .title
+  format .title
+  group {
+    group .todo as status
+    measure n = count(rows)
+    sort groups key
+    heading concat(key, "   ·   ", text(total.n))
+  }
+}

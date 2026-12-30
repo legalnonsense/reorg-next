@@ -1,81 +1,154 @@
-(library org
-  (export planning scheduled deadline closed active inactive ranges slots agenda-slots agenda-points
-          on-day? on-date timed-on first-on earliest raw clocks clock-minutes
-          local-minutes subtree-minutes done? open? todo? archived? property local-property
-          category tags local-tags tagged? source filename stem active-source?)
-
-  (defn planning-tokens [r role]
-    (let [e (find (fn [event] (= event.kind role)) r.events)] e.tokens))
-  (defn planning [r role]
-    "First written planning token for the specified role, in file order."
-    (first (planning-tokens r role)))
-  (defn scheduled [r] "First SCHEDULED token." (planning r "scheduled"))
-  (defn deadline [r] "First DEADLINE token." (planning r "deadline"))
-  (defn closed [r] "First CLOSED token." (planning r "closed"))
-
-  (defn ordinary? [e active pair]
-    (and (!= e.context.place "planning")
-         (not (in? e.kind ["clock" "diary" "scheduled" "deadline" "closed"]))
-         (= e.tokens.0.active active) (= (= e.form "pair") pair)))
-  (defn singles [r active]
-    (flat-map (fn [e] (take 1 e.tokens))
-              (filter (fn [e] (ordinary? e active false)) r.events)))
-  (defn active [r] "Ordinary active single tokens in physical order." (singles r true))
-  (defn inactive [r] "Ordinary inactive singles, including state history." (singles r false))
-  (defn ranges [r active]
-    "Ordinary pair events of the indicated activity, with both endpoints."
-    (filter (fn [e] (ordinary? e active true)) r.events))
-  (defn slots [events]
-    "Flatten stored calendar slots, preserving generated days and endpoint origins."
-    (flat-map (fn [e] e.slots) events))
-  (defn agenda-slots [r]
-    "Scheduled, deadline, active and range slots. No recurrence synthesis."
-    (slots (filter (fn [e] (in? e.kind ["scheduled" "deadline" "active" "range"])) r.events)))
-  (defn agenda-points [r]
-    "Ordinary active singles, then deadline and scheduled tokens. Excludes pairs."
-    (let [one (fn [role] (take 1 (coalesce (planning-tokens r role) [])))]
-      (join-lists (active r) (one "deadline") (one "scheduled"))))
-  (defn on-day? [stamp day] "Test one token or slot against a civil date." (= stamp.day (date day)))
-  (defn on-date [stamps day]
-    "All matching tokens or slots in input order."
-    (filter (fn [s] (on-day? s day)) stamps))
-  (defn first-on [stamps day]
-    "First matching stamp, with no preference for timed stamps."
-    (find (fn [s] (on-day? s day)) stamps))
-  (defn timed-on [stamps day]
-    "First matching timed stamp, including midnight."
-    (find (fn [s] (and (on-day? s day) (not (missing? s.time)))) stamps))
-  (defn earliest [stamps]
-    "Earliest valid day, breaking ties by input order."
-    (first (sort-by (fn [s] s.day) (filter (fn [s] (not (missing? s.day))) stamps))))
-  (defn raw [token]
-    "Written date and cookies without delimiters."
-    (if (missing? token) missing (slice token.raw 1 (- (length token.raw) 1))))
-
-  (defn clocks [r] "Direct clock events, including open clocks." (filter (fn [e] (= e.kind "clock")) r.events))
-  (defn clock-minutes [e] "Adapter minutes, null for unusable clocks." (if (= e.kind "clock") e.minutes missing))
-  (defn local-minutes [r]
-    "Sum valid direct clocks once, excluding children."
-    (fold (fn [n e] (+ n (coalesce (clock-minutes e) 0))) 0 (clocks r)))
-  (defn subtree-minutes [r]
-    "Local plus all descendants. Requires orgLibraryInputs enrichment."
-    (+ (local-minutes r) r.descendantClockMinutes))
-
-  (defn todo? [r] "Does a TODO keyword exist?" (not (missing? r.todo)))
-  (defn done? [r] "Terminal keyword under the file workflow." (= r.todoType "done"))
-  (defn open? [r] "Unfinished keyword under the file workflow." (= r.todoType "todo"))
-  (defn archived? [r] "Archive flag, including ancestor status." r.archived)
-  (defn property [r name] "Effective property by uppercase key." (at r.properties name))
-  (defn local-property [r name] "Direct property by uppercase key." (at r.localProperties name))
-  (defn tags [r] "Effective tags." r.tags)
-  (defn local-tags [r] "Direct tags." r.localTags)
-  (defn tagged? [r tag] "Test effective tags." (in? tag (tags r)))
-  (defn source [alias] "Authorized descriptor, including for a file without headings." (source-info alias))
-  (defn filename [alias] "Host-supplied public name." (let [s (source alias)] s.name))
-  (defn stem [alias] "Name without its last extension." (sans-extension (filename alias)))
-  (defn category [r alias]
-    "Effective heading category, then file category, then public stem."
-    (let [s (source alias)] (coalesce (property r "CATEGORY") s.properties.CATEGORY (stem alias))))
-  (defn active-source? [alias]
-    "Exact lowercase active STATUS on an Org source."
-    (let [s (source alias)] (and (= s.adapter "org") (= s.properties.STATUS "active")))))
+library "org" {
+  export {
+    planning,
+    scheduled,
+    deadline,
+    closed,
+    active,
+    inactive,
+    ranges,
+    slots,
+    agendaSlots as "agenda-slots",
+    agendaPoints as "agenda-points",
+    onDayQ as "on-day?",
+    onDate as "on-date",
+    timedOn as "timed-on",
+    firstOn as "first-on",
+    earliest,
+    raw,
+    clocks,
+    clockMinutes as "clock-minutes",
+    localMinutes as "local-minutes",
+    subtreeMinutes as "subtree-minutes",
+    doneQ as "done?",
+    openQ as "open?",
+    todoQ as "todo?",
+    archivedQ as "archived?",
+    property,
+    localProperty as "local-property",
+    category,
+    tags,
+    localTags as "local-tags",
+    taggedQ as "tagged?",
+    source,
+    filename,
+    stem,
+    activeSourceQ as "active-source?"
+  }
+  function planningTokens(r, role) {
+    const e = find((event) => (event.kind === role), r.events)
+    return e.tokens
+  }
+  function planning(r, role) {
+    return first(planningTokens(r, role))
+  } description "First written planning token for the specified role, in file order."
+  function scheduled(r) {
+    return planning(r, "scheduled")
+  } description "First SCHEDULED token."
+  function deadline(r) {
+    return planning(r, "deadline")
+  } description "First DEADLINE token."
+  function closed(r) {
+    return planning(r, "closed")
+  } description "First CLOSED token."
+  function ordinaryQ(e, active, pair) {
+    return ((e.context.place !== "planning") && !(e.kind in ["clock", "diary", "scheduled", "deadline", "closed"]) && (e.tokens[0].active === active) && ((e.form === "pair") === pair))
+  }
+  function singles(r, active) {
+    return flatMap((e) => take(1, e.tokens), filter((e) => ordinaryQ(e, active, false), r.events))
+  }
+  function active(r) {
+    return singles(r, true)
+  } description "Ordinary active single tokens in physical order."
+  function inactive(r) {
+    return singles(r, false)
+  } description "Ordinary inactive singles, including state history."
+  function ranges(r, active) {
+    return filter((e) => ordinaryQ(e, active, true), r.events)
+  } description "Ordinary pair events of the indicated activity, with both endpoints."
+  function slots(events) {
+    return flatMap((e) => e.slots, events)
+  } description "Flatten stored calendar slots, preserving generated days and endpoint origins."
+  function agendaSlots(r) {
+    return slots(filter((e) => (e.kind in ["scheduled", "deadline", "active", "range"]), r.events))
+  } description "Scheduled, deadline, active and range slots. No recurrence synthesis."
+  function agendaPoints(r) {
+    const one = (role) => take(1, coalesce(planningTokens(r, role), []))
+    return joinLists(active(r), one("deadline"), one("scheduled"))
+  } description "Ordinary active singles, then deadline and scheduled tokens. Excludes pairs."
+  function onDayQ(stamp, day) {
+    return (stamp.day === date(day))
+  } description "Test one token or slot against a civil date."
+  function onDate(stamps, day) {
+    return filter((s) => onDayQ(s, day), stamps)
+  } description "All matching tokens or slots in input order."
+  function firstOn(stamps, day) {
+    return find((s) => onDayQ(s, day), stamps)
+  } description "First matching stamp, with no preference for timed stamps."
+  function timedOn(stamps, day) {
+    return find((s) => (onDayQ(s, day) && !missing(s.time)), stamps)
+  } description "First matching timed stamp, including midnight."
+  function earliest(stamps) {
+    return first(sortBy((s) => s.day, filter((s) => !missing(s.day), stamps)))
+  } description "Earliest valid day, breaking ties by input order."
+  function raw(token) {
+    return (missing(token) ? undefined : slice(token.raw, 1, (length(token.raw) - 1)))
+  } description "Written date and cookies without delimiters."
+  function clocks(r) {
+    return filter((e) => (e.kind === "clock"), r.events)
+  } description "Direct clock events, including open clocks."
+  function clockMinutes(e) {
+    return ((e.kind === "clock") ? e.minutes : undefined)
+  } description "Adapter minutes, null for unusable clocks."
+  function localMinutes(r) {
+    return fold((n, e) => (n + coalesce(clockMinutes(e), 0)), 0, clocks(r))
+  } description "Sum valid direct clocks once, excluding children."
+  function subtreeMinutes(r) {
+    return (localMinutes(r) + r.descendantClockMinutes)
+  } description "Local plus all descendants. Requires orgLibraryInputs enrichment."
+  function todoQ(r) {
+    return !missing(r.todo)
+  } description "Does a TODO keyword exist?"
+  function doneQ(r) {
+    return (r.todoType === "done")
+  } description "Terminal keyword under the file workflow."
+  function openQ(r) {
+    return (r.todoType === "todo")
+  } description "Unfinished keyword under the file workflow."
+  function archivedQ(r) {
+    return r.archived
+  } description "Archive flag, including ancestor status."
+  function property(r, name) {
+    return r.properties[name]
+  } description "Effective property by uppercase key."
+  function localProperty(r, name) {
+    return r.localProperties[name]
+  } description "Direct property by uppercase key."
+  function tags(r) {
+    return r.tags
+  } description "Effective tags."
+  function localTags(r) {
+    return r.localTags
+  } description "Direct tags."
+  function taggedQ(r, tag) {
+    return (tag in tags(r))
+  } description "Test effective tags."
+  function source(alias) {
+    return sourceInfo(alias)
+  } description "Authorized descriptor, including for a file without headings."
+  function filename(alias) {
+    const s = source(alias)
+    return s.name
+  } description "Host-supplied public name."
+  function stem(alias) {
+    return sansExtension(filename(alias))
+  } description "Name without its last extension."
+  function category(r, alias) {
+    const s = source(alias)
+    return coalesce(property(r, "CATEGORY"), s.properties.CATEGORY, stem(alias))
+  } description "Effective heading category, then file category, then public stem."
+  function activeSourceQ(alias) {
+    const s = source(alias)
+    return ((s.adapter === "org") && (s.properties.STATUS === "active"))
+  } description "Exact lowercase active STATUS on an Org source."
+}

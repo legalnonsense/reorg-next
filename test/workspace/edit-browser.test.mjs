@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {firefox,ready,active} from './firefox.mjs'
+import {firefox,ready,active,switchView} from './firefox.mjs'
 import {serve} from '../../dist/workspace/server.js'
 import {library} from '../../dist/workspace/config.js'
 import {template} from '../helpers.mjs'
@@ -64,9 +64,9 @@ test('Firefox JSON editing, syntax recovery, warnings, problems and switching',a
   await page.waitForFunction(()=>document.querySelector('.cm-line')?.textContent.endsWith('t/rfdi+'))
   assert.equal(metrics.loads,1)
   assert.equal(metrics.projections,count)
-  await page.click('[aria-label="Next template"]')
+  await switchView(page,1)
   await preview('TASK 0')
-  await page.click('[aria-label="Previous template"]')
+  await switchView(page,-1)
   await wait('.stale')
   assert.equal((await active(page))[1],'My draft')
   assert.equal(await json(),'{"version":t/rfdi+')
@@ -161,7 +161,7 @@ test('Firefox library management, conflicts and explicit discard',async t=>{
   assert.match(lib.templates.at(-1).text,/Rescued draft/)
   await manage('Rename template','Rescue copy')
   assert.equal(lib.templates.at(-1).name,'Rescue copy')
-  await page.click('[aria-label="Next template"]')
+  await switchView(page,1)
   await preview('Rescued draft')
   await click('Manage')
   await click('Revert to disk','dialog .choices button')
@@ -177,7 +177,7 @@ test('Firefox library management, conflicts and explicit discard',async t=>{
   await preview('Rescued draft')
   await manage('Delete template')
   assert.equal(lib.templates.length,6)
-  await manage('New template','Blank')
+  await manage('New JSON template','Blank')
   await preview('0')
   await chord('Control','Shift','Enter')
   await saved()
@@ -217,9 +217,9 @@ test('Firefox supersedes delayed results, including A to B to A, cancel and edit
   await replace(rowText('Late'))
   await run()
   await held(page)
-  await page.click('[aria-label="Next template"]')
+  await switchView(page,1)
   await preview('TASK 0')
-  await page.click('[aria-label="Previous template"]')
+  await switchView(page,-1)
   await replace(rowText('Current'))
   await run()
   await preview('Current')
@@ -239,6 +239,7 @@ test('Firefox supersedes delayed results, including A to B to A, cancel and edit
 
   write(6)
   await hold(page,'/api/reload')
+  await page.click('[aria-label="More options"]')
   await page.click('[aria-label="Reload sources"]')
   await held(page)
   await replace(rowText('After reload'))
@@ -260,10 +261,10 @@ test('Firefox save acknowledgements follow their draft even after new edits and 
   await click('Manage')
   assert.ok(await page.$eval('dialog .choices',el=>[...el.children].find(b=>b.textContent==='Revert to disk').disabled))
   await page.keyboard.press('Escape')
-  await page.click('[aria-label="Next template"]')
+  await switchView(page,1)
   await preview('TASK 0')
   await release(page)
-  await page.click('[aria-label="Previous template"]')
+  await switchView(page,-1)
   await preview('Later')
   assert.equal(lib.templates[0].text,rowText('First'))
   assert.match(await page.$eval('.picker',el=>el.textContent),/•/)

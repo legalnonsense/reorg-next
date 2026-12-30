@@ -7,8 +7,8 @@
   import type {Action} from "../src/language/session.js"
   import { shortcut } from "./commands.js"
 
-  let {model, label, bookmark, dispatch, status,bound,activate,enabled,pick,highlight}:{
-    model:Outline, label:string, bookmark?:Bookmark, dispatch:(action:Command)=>void,
+  let {model, marks, mark, label, bookmark, dispatch, status,bound,activate,enabled,pick,highlight,following=false,empty="This view has no entries."}:{
+    marks:Set<number>,mark:(i:number)=>void,following?:boolean,empty?:string,model:Outline, label:string, bookmark?:Bookmark, dispatch:(action:Command)=>void,
     status:(position:number,total:number)=>void
     pick?:(row:number)=>void,highlight?:{from:number,to:number}
     bound:(event:KeyboardEvent)=>void,activate:(action:Action)=>void,enabled:boolean
@@ -177,12 +177,17 @@
     model.selected=i
     pick?.(i)
     const command=target.closest<HTMLElement>("[data-action]")?.dataset.action
+    if(!command && event.shiftKey && model.rows[i][4]?.record!==undefined){
+      update()
+      mark(i)
+      return
+    }
     if(!command && model.branch(i) && (target.closest(".marker") || event.detail===2)){
       model.fold(!model.folded(i),event.shiftKey?"subtree":"one")
       reset()
     }
     update()
-    if(!command && event.detail===2 && model.rows[i][4]?.editable) dispatch("editEntry")
+    if(!command && event.detail===2 && model.rows[i][4]?.kind==="leaf") dispatch(model.rows[i][4]?.editable?"editEntry":"details")
     if(command){
       const action=model.table.native?.menus[model.rows[i][4]?.menu??-1]?.find(a=>a.command===command && a.scope==="inline")
       if(action) activate(action)
@@ -199,13 +204,13 @@
   <div role="treeitem" id={"row-"+i} aria-level={model.depth[i]}
     aria-posinset={model.position[i]} aria-setsize={model.count[parent+1]}
     aria-selected={frame.selected===i} aria-expanded={branch ? !model.folded(node.index) : undefined}
-    aria-label={row[3] || (heading?"Empty heading":"Empty occurrence")}>
-    <div class={["row",{branch,heading,mixed,linked:linked(i),chosen:frame.selected===i}]} data-row={i} {@attach measure}
+    aria-label={(marks.has(i)?"Marked for copying. ":"")+(row[3] || (heading?"Empty heading":"Empty entry"))}>
+    <div class={["row",{branch,heading,mixed,related:following && i!==frame.selected && row[4]?.record!==undefined && row[4].record===model.rows[frame.selected]?.[4]?.record,linked:linked(i),chosen:frame.selected===i}]} data-row={i} {@attach measure}
       style:top={y(node.index,frame.version)+"px"} style:padding-left={12+(model.depth[i]-1)*18+"px"}
       title={row[3]}>
       <span class="marker" aria-hidden="true">
         {#if branch}<svg width="12" height="12" viewBox="0 0 12 12"><path fill="currentColor" d={model.folded(node.index)?"M4 2l6 4-6 4z":"M2 4h8l-4 6z"}/></svg>
-        {:else}<span class="dot"></span>{/if}
+        {:else if marks.has(i)}<strong>✓</strong>{:else}<span class="dot"></span>{/if}
       </span>
       <span class="row-text">{#if row[4]?.display}
         <Rich value={row[4].display} menu={model.table.native?.menus[row[4]?.menu??-1]??[]} {enabled}/>
@@ -223,5 +228,5 @@
   <div class="canvas" style:height={frame.length+"px"}>
     {#each frame.nodes as node (node.index)}{@render item(node)}{/each}
   </div>
-  {#if !frame.length}<p class="blank">No occurrences in this view.</p>{/if}
+  {#if !frame.length}<p class="blank">{model.filtered?"No entries match these filters.":empty}</p>{/if}
 </div>

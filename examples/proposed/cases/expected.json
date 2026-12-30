@@ -67,8 +67,8 @@
     "Jan  6, 2025        Cancelled today                                   "
   ],
   "variants": [
-    {"params":{"hide-archives":true},"omit":"—ARCHIVE—","leaves":30},
-    {"params":{"scheduled-field":true,"clock-field":true},
+    {"params":{"hideArchives":true},"omit":"—ARCHIVE—","leaves":30},
+    {"params":{"scheduledField":true,"clockField":true},
      "due":["A1","A2","A6","B1"],"alphaArchive":["A7","A9","A8","A12"],
      "clockSuffix":{"A7":"0:45"},"leaves":38},
     {"key":"B","replaceFirst":["Sunday, Jan.  5, 2025",[

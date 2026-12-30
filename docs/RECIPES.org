@@ -1,0 +1,159 @@
+#+title: Templates you can copy and change
+
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]] · [[file:FIELDS.org][What the lines mean]]
+
+Each example is a complete view. The results below use [[file:../examples/fields/studio.org][the print studio file]]. In that demo, “today” is always 25 December 2026.
+
+1. [[file:../README.org::#launch-the-firefox-workspace][Start the print studio demo]]. Click the view name and choose *＋ New view*, type a name, leave *studio* checked and press Enter.
+2. Choose *Code*, click in the template text, press *Ctrl+A* and paste one whole example. Wait for the preview.
+3. Try the suggested change. *Ctrl+Z* undoes it. Click *Save view* to keep the view. To keep two examples, create a new view for the second one.
+
+*Using your own files?* [[file:SOURCES.org][Open your folder]] and replace ~from org("studio.org")~ with ~from org("*.org")~. Other lines may depend on the keywords or properties in the example. Each recipe explains what to change.
+
+[[#tasks][Tasks]] · [[#clients][Clients]] · [[#due][Deadlines]] · [[#calendar][Calendar]] · [[#topics][Hashtags]] · [[#time][Time report]]
+
+* See unfinished work
+:PROPERTIES:
+:CUSTOM_ID: tasks
+:END:
+
+#+begin_src js
+view "Unfinished" {
+  from org("studio.org")
+  where .isOpen
+  sort .title
+  format .todo "  " .title
+}
+#+end_src
+
+You should see five entries, starting with *Confirm venue*. Why is *Review samples* here? The first line of the sample file lists EVENT as an open task state. FINISHED is a completed state, so *Submit poster* stays hidden.
+
+*Try it.* Replace ~where .isOpen~ with ~where .todo === "TASK"~. Only the three TASK entries remain. For a different file, use the exact keyword shown in *Fields → .todo*.
+
+* Put each task under its client
+:PROPERTIES:
+:CUSTOM_ID: clients
+:END:
+
+#+begin_src js
+view "Clients" {
+  from org("studio.org")
+  where .todo in ["TASK", "WAITING"]
+  group .properties.CLIENT ?? "No client" {
+    sort groups ascending
+    heading key " (" count() ")"
+    sort .title
+  }
+}
+#+end_src
+
+#+begin_example
+No client (1)
+  File receipts
+North Gallery (3)
+  Confirm venue #logistics
+  Design invitation #art #print
+  Order paper #print #stock
+#+end_example
+
+~??~ supplies a label when the property is missing. ~key~ is the current client name. ~count()~ counts the tasks in that group.
+
+*Try it.* Replace ~.properties.CLIENT ?? "No client"~ with ~.todo~ to count by task state. The demo reads CLIENT from parent headings. To get that behavior in your own folder, add ~--inherit CLIENT~ to the [[file:SOURCES.org::#options][launch command]].
+
+* Find the next deadline
+:PROPERTIES:
+:CUSTOM_ID: due
+:END:
+
+#+begin_src js
+view "Due dates" {
+  from org("studio.org")
+  where .isOpen
+  where .deadline.day
+  sort .deadline.day
+  format .deadline.day "  " .title
+}
+#+end_src
+
+#+begin_example
+2026-12-26  Order paper #print #stock
+2026-12-28  Confirm venue #logistics
+#+end_example
+
+The first filter keeps unfinished work. The second keeps only entries with a deadline. *Design invitation* has a scheduled date, so it stays off this list.
+
+*Try it.* Change all three uses of ~.deadline.day~ to ~.scheduled.day~. This answers “When did I plan to work on it?” instead of “When is it due?”
+
+* Put appointments on a calendar
+:PROPERTIES:
+:CUSTOM_ID: calendar
+:END:
+
+#+begin_src js
+view "Calendar" {
+  from org("studio.org")
+  let slot = .@agendaSlots
+  group slot.day {
+    sort groups ascending
+    sort slot.time, .title
+    format (slot.time ?? "All day") "  " .title
+  }
+}
+#+end_src
+
+#+begin_example
+2026-12-25
+  09:15  Design invitation #art #print
+  10:30  Order paper #print #stock
+  14:00  Review samples #print
+2026-12-26
+  All day  File receipts
+  All day  Order paper #print #stock
+2026-12-28
+  All day  Confirm venue #logistics
+#+end_example
+
+*Order paper* appears on two days because it’s scheduled for the 25th and due on the 26th. ~.@agendaSlots~ takes the dates one at a time. ~let slot~ gives the current one a short name so you can read its day and time together. A [[file:RECORD-FIELDS.org::#dates-and-clocks][date range]] gets a row on each day it covers.
+
+*Try it.* Insert ~where slot.on(today())~ immediately after the ~let~ line. Only the three appointments for the 25th remain. To browse a day at a time, try [[file:FIELDS.org::#day-navigation][day navigation]].
+
+* Find tasks by hashtag
+:PROPERTIES:
+:CUSTOM_ID: topics
+:END:
+
+#+begin_src js
+view "Topics" {
+  from org("studio.org")
+  field topics = capture(.title, /#([\w-]+)/g, 1)
+  where .isOpen
+  group .@topics {
+    sort groups ascending
+    sort .title
+  }
+}
+#+end_src
+
+Look for *Order paper* under both *print* and *stock*. *File receipts* has no hashtag, so it doesn’t appear. You can copy the ~field~ line as written. It collects the words following each ~#~ in the title. [[file:FIELDS.org::#try-the-field-explorer][Build this field with menus]] to preview the values.
+
+*Try it.* To use regular Org tags like ~:buy:~, remove the ~field~ line and change ~group .@topics~ to ~group .@tags~. *Order paper* now appears under *buy*.
+
+* Add up time spent on work
+:PROPERTIES:
+:CUSTOM_ID: time
+:END:
+
+#+begin_src js
+view "Time by file" {
+  from org("studio.org")
+  where .clockedMinutes > 0
+  group .file.stem {
+    heading key " — " duration(sum(.clockedMinutes))
+    format duration(.clockedMinutes) "  " .title
+  }
+}
+#+end_src
+
+Look for *Order paper* and a total of 30 minutes under *studio*. ~.file.stem~ is the filename without its extension. ~sum~ adds up minutes from completed clock entries. ~duration~ displays the result in hours and minutes.
+
+*Try it.* Replace ~.file.stem~ with ~.properties.CLIENT ?? "No client"~ to total time by client. See [[file:FIELDS.org::#totals][how totals work]] if a task appears more than once.

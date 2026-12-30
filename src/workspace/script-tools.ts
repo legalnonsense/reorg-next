@@ -1,5 +1,5 @@
 import { applies,localFields } from "../language/fields.js"
-import { readReorg,type Document } from "../language/reader.js"
+import { readReorg,type Document,type Form } from "../language/reader.js"
 import type { Language,FieldSpec } from "./protocol.js"
 import type {ScriptClause} from "../language/script.js"
 import type { Edit } from "./drafts.js"
@@ -31,9 +31,9 @@ export function fieldPatch(text:string,old:string,field?:FieldSpec):Edit {
   const source=root.items.find(f=>f.kind==="list" && f.items[0]?.kind==="symbol" && f.items[0].value==="from")
   if(!source)throw Error("Add a source first")
   const q=JSON.stringify
-  const clause=!field?"":doc.script?
-    "field "+field.name+": "+(field.type??"Any")+" = "+field.expr+(field.description?" description "+q(field.description):""):
-    "(field "+field.name+" "+q(field.expr)+" "+q(field.type??"Any")+" "+q(field.description??"")+")"
+  const clause=!field?"":
+    "field "+field.name+": "+(field.type??"Any")+" = "+field.expr+(field.description?" description "+q(field.description):"")+
+      (field.label?" label "+q(field.label):"")+(field.display?" display "+field.display:"")
   const from=existing?.span.from??source.from
   return {from,to:existing?.span.to??from,insert:clause+(existing?"":"\n  ")}
 }
@@ -68,7 +68,9 @@ const operations=[
   'Date(iso)','today()','duration(minutes)','daysBetween(day, other)','column(text, options)',
   'formatDate(day, pattern)','missing(value)','sourceInfo(alias)','sources(adapter)','Math.round(number)',
   'where condition','field name = expression','group expression { }','sort key, next','format .todo:10 bold, .title',
-  'heading key bold','order key','keepEmpty','navigate cursor by day','count(records)','sum(.clockedMinutes)','expand item = array','let name = expression','measure name = count(records)'
+   'from org','from files("**/*")','heading key bold' ,'sort groups ascending','bindHeading "n" next','resetSort','scope "Tasks"',
+  'command back "Back" when page > 1 { page = page - 1 }','use tools as tools',
+  'library tools { export function twice(x) { return x * 2 } }' ,'keepEmpty','navigate cursor by day','count(records)','sum(.clockedMinutes)','expand item = array','let name = expression','measure name = count(records)'
 ]
 const methods=['map(item => value)','filter(item => condition)','find(item => condition)','some(item => condition)',
   'every(item => condition)','reduce((total, item) => value, initial)','includes(value)','join(separator)','split(separator)',
@@ -93,6 +95,30 @@ export const scriptReference=[
   ...operations,...methods.map(m=>"value."+m)
 ]
 type Help={label:string,insert?:string,detail:string,info:string,definition?:number,args?:string[],module?:string}
+const modules=new WeakMap<object,Help[]>()
+function libraryHints(lib:{text:string}){
+  const cached=modules.get(lib)
+  if(cached)return cached
+  const result:Help[]=[]
+  const items=(f?:Form)=>f && "items" in f?f.items:[]
+  const name=(f?:Form)=>f?.kind==="symbol"?f.value:""
+  const root=items(readReorg(lib.text).forms[0])
+  if(name(root[0])==="library"){
+    const defs=new Map(root.slice(3).map(f=>[name(items(f)[1]),f]))
+    for(const spec of items(root[2]).slice(1)){
+      const [,local,alias]=items(spec)
+      const label=name(alias??spec),f=defs.get(name(local??spec))
+      if(!f)continue
+      const [op,,params,description,body]=items(f)
+      const args=name(op)==="defn"?items(params).map(name):undefined
+      const detail=label+(args?"("+args.join(", ")+")":"")
+      const info=body&&description?.kind==="literal"?String(description.value):detail
+      result.push({label,definition:f.from,args,detail,info})
+    }
+  }
+  modules.set(lib,result)
+  return result
+}
 export function scriptHints(text:string,pos:number,language:Language,doc=readReorg(text)){
   const before=text.slice(0,pos)
   const prefix=before.match(/[\w.@!]+$/)?.[0]??"",from=pos-prefix.length,to=pos+(text.slice(pos).match(/^\w*/)?.[0].length??0)
@@ -104,14 +130,33 @@ export function scriptHints(text:string,pos:number,language:Language,doc=readReo
     const name=kind==="field"?"."+id:kind==="measure"?"total."+id:id
     add(name,kind==="function"?id+args:kind,kind,match.index)
   }
+  for(const m of text.matchAll(/\buse\s+["']?([\w-]+)["']?\s+as\s+(\w+)/g)){
+    const [,module,alias]=m,lib=language.libraries?.[module]
+    if(!lib || !Object.hasOwn(language.libraries!,module))continue
+    for(const h of libraryHints(lib)){
+      const label=alias+(/^\w+$/.test(h.label)?"."+h.label:"["+JSON.stringify(h.label)+"]")
+      hints.set(label,{...h,label,module})
+    }
+  }
   const marker=/^\.[@!]/.test(prefix)?prefix[1]:""
-  for(const path of paths(language,doc)){
+  const fields=paths(language,doc)
+  for(const path of fields){
     const d=defs.get(path)
     // Expansion replaces the first array index with the bound item.
     const item=marker==="@"?path.replace(/^(\.\w+)\[0\](?=\.)/,"$1"):path
     if(marker && (!item.startsWith(".") || item.includes("[")))continue
     const label=marker?"."+marker+item.slice(1):item
     add(label,d?.type??"field",d?.description||"Record field. Press F7 to inspect sample values.",hints.get(path)?.definition)
+  }
+  // Infer common selected paths even in an incomplete expression.
+  const selected=new Map<string,string>()
+  for(const m of before.matchAll(/\b(expand|let)\s+(\w+)\s*=\s*([\w.@]+)/g)){
+    const [,kind,key,expr]=m
+    const path=expr.replace(/^\w+/,k=>selected.get(k)??k).replace(".@",".")
+    selected.set(key,path+(kind==="expand"||expr.startsWith(".@")?"[0]":""))
+  }
+  for(const [key,path] of selected){
+    for(const field of fields)if(field.startsWith(path+"."))add(key+field.slice(path.length),"selected field")
   }
   const base=prefix.slice(0,prefix.lastIndexOf(".")+1)
   for(const signature of operations){
@@ -143,7 +188,7 @@ export function scriptHints(text:string,pos:number,language:Language,doc=readReo
     catalog.set(id,{label:id,detail:signature,info:signature})
     if(base.length>1)add(base+id,signature)
   }
-  const open=before.match(/(\w+)\(([^()]*)$/)
+  const open=before.match(/(\w+(?:\.\w+|\["[\w?!-]+"\])?)\(([^()]*)$/)
   return {from,to,options:[...hints.values()],signature:open?catalog.get(open[1]):undefined,
     argument:open?open[2].split(",").length-1:0,definition:hints.get(text.slice(from,to))}
 }

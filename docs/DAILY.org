@@ -1,26 +1,60 @@
 #+title: Daily work in Firefox
 
-* Try it on a disposable workspace
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]]
+
+In Daily you can add a task, move it to tomorrow and mark it done. The demo creates a fresh set of temporary Org files. You can practice every step without touching your own tasks.
+
+*One task can appear in two places.* The date section shows what’s happening that day. Inbox shows entries from the inbox file. Editing the task in either place updates both rows.
+
+[[#work-from-the-keyboard][Keyboard commands]] · [[#connect-your-files][Connect your files]] · [[#customize-the-dashboard][Change the view]] · [[#org-behavior][How Org handles changes]]
+
+* Try Daily on a temporary copy
 :PROPERTIES:
 :CUSTOM_ID: try-it-on-a-disposable-workspace
 :END:
 
-Use Linux, Firefox, Node.js 26, npm, Emacs with bundled Org and native JSON, and Python 3.8+ at ~/usr/bin/python3~. File edits require a local filesystem with atomic rename exchange. From the checkout, run ~npm ci~ once, then run
+Start with the [[file:../README.org::#launch-the-firefox-workspace][usual setup]]. Editing also requires Linux, Python 3.8 or later at ~/usr/bin/python3~ and a [[file:ORG-EDITING.org::#write-boundary][supported local filesystem]]. Stop any running demo, then run this command in the Reorg Next folder.
 
 #+begin_src sh
 npm run daily
 #+end_src
 
-Open the printed loopback URL in Firefox, enter the separate pairing code and keep the terminal open. Press Enter in the terminal for a fresh code or Ctrl+C to stop. The launcher copies the [[file:../examples/daily][synthetic example]] into a new temporary directory and shifts the dates to the machine's local day. *Every launch makes a new copy.* To resume the same work, use the printed command with its edit and capture options while that directory exists. The original example is pinned to 25 December 2026 for tests and screenshots.
+Open the private link in Firefox. Keep the terminal open. Press *Enter* there for a fresh link or *Ctrl+C* to stop.
 
-#+caption: Daily in Firefox with three source files
+*To keep practicing with the same tasks*, copy the command after *Temporary demo. Reopen with* in the terminal. Use it again while the temporary folder exists. Running ~npm run daily~ again creates a new copy of the [[file:../examples/daily][example files]] with dates adjusted to today. The screenshots use 25 December 2026 and show the earlier toolbar. In the current version, click the view name to switch views. Open *•••* for more commands.
+
+#+caption: Daily shows your chosen day, overdue work, upcoming deadlines and inbox.
 [[file:screenshots/daily-dashboard.png]]
 
-1. Press *q*, type “Prepare print samples” and press *Enter*. The scheduled entry appears in today's list and Inbox. Both occurrences address one new heading in the temporary ~inbox.org~.
-2. Select either row and press *s*, choose *Tomorrow* and *Apply*. It stays in Inbox. Press *n* to see tomorrow's agenda.
-3. Press *backslash*, type “print samples”, filter by file or status and press *Enter* to focus the first matching entry. Press *!* to set priority A. Both appearances update.
-4. Right-click the task or press *a*. Choose *Complete task*, review the terminal state, then choose *Complete with Org*. Press *Escape* to clear the filter. Find the completed entry in *All entries*. Try *Undo save* and *Redo save*.
-5. Capture a note, then press *m* on it. Choose *studio*, *Last child of* and *Winter edition*. After refiling, press *Enter* on the moved note in All entries to inspect its inherited AREA.
+** Add a task
+:PROPERTIES:
+:CUSTOM_ID: capture
+:END:
+
+1. Click a row in the outline and press ~q~. Reorg calls this *Quick capture*.
+2. Leave *Task* selected. Type ~Prepare print samples~. Check the destination below the title. Click *File and scheduling* to see the keyword, date and time, or press Enter to accept the defaults.
+3. Look under today’s date and in Inbox. You should find the same task in both places. Reorg wrote one heading to the temporary ~inbox.org~.
+
+** Move it to tomorrow
+:PROPERTIES:
+:CUSTOM_ID: schedule
+:END:
+
+1. Select either appearance of *Prepare print samples*. Press ~s~.
+2. Click *Tomorrow*, then *Apply*. The task leaves today’s list and stays in Inbox.
+3. Press ~n~ to see tomorrow. The task should appear twice again. Press ~p~ to go back or ~0~ for today.
+
+** Finish it and try undo
+:PROPERTIES:
+:CUSTOM_ID: complete
+:END:
+
+1. Right-click *Prepare print samples* in Inbox and choose *Complete task*. Check that *Complete as* says DONE.
+2. Click *Complete with Org*. The task disappears from Daily because that view hides finished work.
+3. Switch to *All entries*. Press ~/~ and search for ~Prepare print samples~. The task is there, marked DONE.
+4. Press Escape to close search. Click *Undo* to reopen the task. This changes the temporary file on disk. You can use *Redo* to mark it done again.
+
+*Other things to try.* On an open task, press ~!~, choose priority A and click *Apply*. To see tasks for just one file, press the backslash key and pick a file. Press Escape to clear the filter.
 
 [[file:screenshots/daily-capture.png][Quick capture]] · [[file:screenshots/daily-actions.png][Actions]] · [[file:screenshots/daily-schedule.png][Reschedule]] · [[file:screenshots/daily-filter.png][Filter]] · [[file:screenshots/daily-complete.png][Complete]] · [[file:screenshots/daily-mobile.png][Small screen]]
 
@@ -35,63 +69,89 @@ Focus the outline for single-key shortcuts. F8 searches the available commands. 
 |------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------|
 | *q*                                | Capture a task. Use Shift+Tab to reach the type buttons for an event or a note.                                                                          |
 | *a* or right-click                 | Show actions for the selected writable entry with its file alias and line.                                                                               |
-| *x*                                | Pick a terminal state from this entry's sequence and confirm completion.                                                                                 |
+| *x*                                | Choose a completed state, such as DONE, and confirm.                                                                                 |
 | *s*                                | Move a written date or add a schedule or deadline. Select the exact timestamp when there are several.                                                    |
 | *j*                                | Defer by one day from the later of today and the selected date. Choose +1 week or enter another day if needed.                                           |
-| *!*                                | Set a priority or remove the cookie with Default.                                                                                                        |
-| *m*                                | Refile the entire subtree. Choose end of file, before, after subtree or last child. Check the descendant count.                                          |
+| *!*                                | Set a priority or remove it with Default.                                                                                                        |
+| *m*                                | Move the task with all its child headings. Check the count before confirming.                                          |
 | *Ctrl+S* or *Ctrl+Enter*, *Escape* | Submit a quick form, or back out. Cancelling capture discards its draft.                                                                                 |
 | *Enter*, *i*                       | Edit the underlying entry or create one in the [[file:ORG-EDITING.org][full editor]].                                                                    |
-| *Ctrl+Z*, *Ctrl+Shift+Z*           | Undo or redo a saved Org change from the Work outline. The builder has its own template history.                                                         |
+| *Ctrl+Z*, *Ctrl+Shift+Z*           | Undo or redo a saved Org change from the outline. The builder has its own template history.                                                         |
 | *p*, *n*, *0*                      | Previous day, next day and today in Daily, even on empty days.                                                                                           |
 | *t*, *[*, *]*                      | Find a template by name or switch to the previous or next one. The tab bar shows up to eight views.                                                      |
 | */*                                | Find text and reveal matches inside folded branches. Enter and Shift+Enter step through matches.                                                         |
-| *Backslash*, *Escape*              | Filter displayed rows by text, file and Org state, then restore the full projection. Switching templates clears filters.                                 |
+| *Backslash*, *Escape*              | Filter displayed rows by text, file and Org state, then restore the whole list. Switching templates clears filters.                                 |
 | *f*, *r*                           | List sources and warnings or reload from disk. After midnight reload and press *0* to return to the new local day. Reload clears saved Org undo history. |
-| *F3*, *F2*                         | Customize a native view in the builder or text editor.                                                                                                   |
+| *F3*, *F2*                         | Change a view using menus or the text editor.                                                                                                   |
 
-Use *All entries* to find a heading across all three files, including closed tasks and undated notes. Filtering matches the displayed text of occurrences and retains their ancestors. It leaves template summaries unchanged. Search and filtering reuse the current projection. Heading summaries and computed display fields have no task actions.
+*Can’t find a task?* Open *All entries*. It includes completed tasks and undated notes from all three files. Search includes closed groups. A temporary filter keeps the headings above matching rows, and totals still describe the whole view. Select a task to use *Actions*. A group or a total can represent several tasks.
 
 * Connect your files
 :PROPERTIES:
 :CUSTOM_ID: connect-your-files
 :END:
 
-Start with copies and keep backups. Copy the three [[file:../examples/daily/][daily templates]] to a trusted directory alongside your Org files. The aliases below match the supplied templates. Relative paths resolve from that directory.
+*Start with copies and keep backups.* If you just want to edit one task list, see [[file:ORG-EDITING.org::#edit-one][enable edits for one file]]. The following setup is for the three Daily views.
+
+1. Create a folder called ~day~ in your home directory. Copy [[file:../examples/daily/daily.reorg][daily.reorg]], [[file:../examples/daily/all.reorg][all.reorg]] and [[file:../examples/daily/inbox.reorg][inbox.reorg]] into it.
+2. Put copies of your Org files there. The command assumes files named ~inbox.org~, ~work.org~ and ~events.org~. The events file must recognize EVENT as a task keyword for this example.
+3. Stop the demo. Run the whole command below in the Reorg Next folder. The backslashes continue the same command on the next line.
 
 #+begin_src sh
-npm run workspace -- /path/to/day \
+npm run workspace -- "$HOME/day" \
   --edit inbox=inbox.org --edit studio=work.org --edit events=events.org \
   --inherit AREA --external-completion events \
   --capture task=inbox --capture note=inbox --capture event=events:EVENT
 #+end_src
 
-Select *daily* with ~t~. Restart to change permissions. No other files become writable. For a single inbox, keep only that alias, set all destinations to it and change the source lists in Daily and All entries to ~(from ["inbox"])~. Use the file's own keyword spelling. Omit the event keyword for unclassified appointments.
+Open the link in Firefox and choose *daily*. Check the filenames printed beside *Editable Org file* in the terminal before making a change. Run the same command next time to grant the same permissions.
 
-- Each capture type can specify an editable alias, optionally with a keyword and parent ID as in ~--capture task=inbox:TODO:winter-edition~ to append as the last child of a heading with that existing Org ID. A missing parent fails the capture. Without a parent, capture appends a top-level heading. Changing the destination file drops the configured parent for that capture.
-- Without a configured destination, capture prefers an authorized file named ~inbox.org~, then the first writable file. You can change it on the form. A task defaults to the first open keyword and today's schedule. Clear the date and time for an unscheduled task. Events use an active timestamp with an optional time. Notes are plain headings. Use *i* for body text and other fields.
-- Org file declarations determine the available states. If your sequences live only in your init file, add a line like ~#+TODO: TASK NEXT WAIT | DONE CANCELLED~ to the Org file. The word DEADLINE in a headline can be a keyword independently of a planning date. The example assumes EVENT is an open state in the event file.
-- Use ~--external-completion ALIAS~ for each file requiring personal completion hooks or workflow rules. This blocks direct completion at the provider as well as in Firefox. Personal settings are never loaded or automatically detected.
+| Part of the command | What it does |
+|---------------------+--------------|
+| ~--edit studio=work.org~ | Lets Reorg edit ~work.org~ and calls it ~studio~ to match the templates. |
+| ~--inherit AREA~ | Passes the AREA property from a parent to its children. |
+| ~--external-completion events~ | Leaves event completion to Emacs. Use this for files that depend on personal completion settings. |
+| ~--capture task=inbox~ | Sends new tasks to ~inbox.org~. The next option sends notes there too. |
+| ~--capture event=events:EVENT~ | Sends new appointments to ~events.org~ with the keyword EVENT. Omit ~:EVENT~ for appointments without a keyword. |
+
+** Choose where new entries go
+:PROPERTIES:
+:CUSTOM_ID: destinations
+:END:
+
+- *Task* starts with an open keyword and today’s date. Clear the date and time to leave it unscheduled. *Event* takes a date and an optional time. *Note* creates a plain heading. Press ~i~ instead if you want to add body text or properties.
+- Without a destination, Reorg prefers an editable ~inbox.org~ and otherwise uses the first writable file. Check the *File* box before saving.
+- For a single inbox, keep only ~--edit inbox=inbox.org~, set each capture destination to ~inbox~ and change the source lists in Daily and All entries to ~from ["inbox"]~.
+- To file new tasks under a parent, use ~--capture task=inbox:TODO:winter-edition~. The inbox needs a heading with the Org ID ~winter-edition~. Reorg adds the task as its last child. A missing parent stops the save. Changing the destination file on the form removes the parent choice.
+- Reorg reads task states from the file. If your keywords exist only in your personal Emacs settings, put a line such as ~#+TODO: TASK NEXT WAIT | DONE CANCELLED~ in the Org file. The vertical bar separates open states from completed states.
 
 * Customize the dashboard
 :PROPERTIES:
 :CUSTOM_ID: customize-the-dashboard
 :END:
 
-[[file:../examples/daily/daily.reorg][Daily]] is a standard Reorg template. Press *F3* to select a section in the tree or preview, reorder it, edit its filter, columns or sorting, and save. Use *Parameters* to change the deadline horizon, initially seven days. Saved templates live in the [[file:../README.org::#where-templates-live][managed library]]. Capture destinations and file permissions come from the launch command.
+[[file:../examples/daily/daily.reorg][Daily]] is a standard Reorg template. Press *F3* to edit a filter, display or sort rule. Switch to *Code* to reorder sections in Source. Use *••• → Template parameters* to change the deadline horizon, initially seven days. Saved templates live in the [[file:NATIVE-WORKSPACE.org::#where-templates-live][managed library]]. Capture destinations and file permissions come from the launch command.
 
-Daily excludes commented, archived and terminal entries. The first section lists the chosen day's stored agenda slots. Overdue shows open tasks scheduled or due before that day. Upcoming deadlines covers the following days through the horizon, inclusive. Inbox shows remaining records from the inbox alias regardless of date. Sections can overlap. The separate *Inbox* view excludes terminal records. No future repeat instances are synthesized.
+*Why is a task here?* Daily skips commented, archived and completed entries. An open task may qualify for several sections.
 
-#+caption: Daily open in the visual builder
-[[file:screenshots/daily-builder.png]]
+| Section | What appears |
+|---------+--------------|
+| The chosen day | Appointments, schedules, deadlines and dates covered by ranges. |
+| Overdue | Open tasks scheduled or due before the chosen day. |
+| Upcoming deadlines | Tasks due after that day through the end of the selected period. |
+| Inbox | Entries from the inbox file, including undated ones. |
 
-* Org behavior
+The separate Inbox view hides completed entries. Reorg shows dates written in the files. It won’t fill the calendar with future copies of repeating tasks.
+
+See the [[file:BUILDER.org][visual builder guide]] for a walkthrough.
+
+* What happens to repeaters and other dates
 :PROPERTIES:
 :CUSTOM_ID: org-behavior
 :END:
 
-*Completion runs in isolated Emacs.* Review the state and the hook warning before applying. Org's ~org-todo~ handles repeaters, including advancing multiple dates, reopening a task and logging a repeat. A nonrepeating schedule can disappear when another date repeats. Org uses the actual local clock for logging and relative repeaters, even when browsing another day. The reader permits file startup settings for logging during task actions. Interactive notes, ambiguous sequences and changes to another record, including a parent progress counter, require Emacs. Use Emacs for personal hooks, dependencies and custom logging policies.
+*A completed task can reopen.* When you click *Complete with Org*, Reorg asks Emacs to run Org’s completion command. A weekly repeater such as ~+1w~ can advance the date and put the task back in an open state. Org can advance multiple dates and log the repeat. A nonrepeating schedule can disappear when another date repeats. Org uses the actual local clock for logging and relative repeaters, even when browsing another day. File settings can request logging. Reorg starts Emacs without your personal configuration. Complete the task in your own Emacs if it needs an interactive note, custom actions, dependency checks or a change to another heading such as a parent’s progress counter.
 
 Scheduling uses ~org-schedule~ and ~org-deadline~. Org may move the changed field first on the planning line. Ordinary active timestamps in the title or body use ~org-timestamp-change~. The date controls keep written times, single-stamp time ranges and cookies. Use the full editor or Emacs for paired date ranges, unsupported stamps and complex metadata. The priority picker supports letters and single digits. Refile uses the workspace's structural move and can change inherited values. It cannot run personal refile hooks.
 
-A successful write refreshes the current view and invalidates older projections. On a conflict, review the file, choose *Reload sources* and reselect the entry. For a refused capture, *q* restores the in-memory draft after that reload. Check the file before retrying an uncertain save. Closing the page loses unsaved fields. There is no file watcher or access to unsaved Emacs buffers. Use one writer and read the [[file:ORG-EDITING.org::#write-boundary][write boundary]] and [[file:DAILY-REVIEW.org][data-loss review]] before enabling your own files.
+After a save, Reorg refreshes the current view. On a conflict, review the file, choose *Reload sources* and reselect the entry. For a refused capture, *q* restores the in-memory draft after that reload. Check the file before retrying an uncertain save. Closing the page loses unsaved fields. There is no file watcher or access to unsaved Emacs buffers. Use one writer and read the [[file:ORG-EDITING.org::#write-boundary][write boundary]] and [[file:DAILY-REVIEW.org][data-loss review]] before enabling your own files.

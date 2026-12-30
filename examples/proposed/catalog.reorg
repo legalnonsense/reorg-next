@@ -1,5 +1,6 @@
-(view catalog
-  (from ["items"])
-  (expand label .labels)
-  (sort label .title)
-  (format (concat label "/" .title)))
+view "catalog" {
+  from ["items"]
+  expand label = .labels
+  sort label, .title
+  format concat(label, "/", .title)
+}

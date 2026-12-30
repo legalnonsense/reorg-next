@@ -67,7 +67,7 @@ test('Fields • JSON projection and completion use workspace definitions, origi
   const table=JSON.parse(new TextDecoder().decode(await result(host,0,1)))
   assert.deepEqual(table.rows.map(r=>r[3]),['TASK 0','TASK 1'])
   assert.deepEqual(readFileSync(data),before)
-  for(const text of ['view Test { field local = .header from all format .h','(view t (from ["main"]) (format .h))']){
+  for(const text of ['view Test { field local = .header from all format .h','view t { from ["main"] format .h }']){
     const h=nativeHints(text,text.indexOf('format .h')+9,host.state)
     assert.ok(h.options.some(x=>x.label==='.header'))
   }
@@ -118,7 +118,8 @@ test('Firefox • explore, preview, save, group visually and undo a JavaScript v
   await key('Escape')
   await key('F3')
   await wait('.script-list button')
-  await page.click('.script-list button:nth-child(4)')
+  await page.click('.script-list [data-clause=group]')
+  await button('Replace with controls')
   await page.select('.properties select','.hashtags')
   await page.select('.properties label:nth-of-type(2) select','each')
   await button('Replace group')

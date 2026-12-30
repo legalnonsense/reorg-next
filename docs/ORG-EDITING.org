@@ -1,13 +1,27 @@
-#+title: Edit Org entries from Firefox
+#+title: Edit a task in an Org file
 
-Milestone 5 adds an entry editor to the [[file:WORKSPACE.org][local workspace]]. It works with native Reorg views, JSON projections and the [[file:BUILDER.org][visual builder]]. Each workspace file stays read-only until you grant editing with ~--edit~.
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]]
+
+Org files open read-only by default. To change a file in Firefox, give it a short name and permission to write with ~--edit~ when you start Reorg. Try the exercise below first.
+
+| What you want to change | Where to work | What gets saved |
+|-------------------------+---------------+-----------------|
+| The order of tasks or which ones appear | *Edit view* → *Save view* | A template in the [[file:NATIVE-WORKSPACE.org::#where-templates-live][local library]] |
+| The words, date or tags on a task | Select the task → *Edit entry* → *Save entry* | The actual Org file |
+| A task’s completion status | Select the task → *Actions* → *Complete task* | The Org file, including any [[file:DAILY.org::#org-behavior][repeater changes]] |
+
+*Undo* reverses a saved Org change. *Ctrl+Z* inside an editor undoes typing in the current draft.
+
+[[#try-a-temporary-workspace][Try a copy]] · [[#use-your-own-workspace][Your own files]] · [[#commands-and-edit-scope][Commands]] · [[#write-boundary][Write requirements]] · [[#conflicts-and-recovery][Recovery]]
 
 * Try a temporary workspace
 :PROPERTIES:
 :CUSTOM_ID: try-a-temporary-workspace
 :END:
 
-Use Linux, Node 26, npm, Firefox, Emacs with Org and native JSON, and Python 3.8+ at ~/usr/bin/python3~. Run ~npm ci~ once in the checkout. Copy the [[file:../examples/editing][sample files]] so you can check the actual bytes without modifying the tracked examples.
+For the quickest way to try writing a task, use [[file:DAILY.org::#try-it-on-a-disposable-workspace][the Daily demo]]. The exercise here shows how to change a task that appears on several dates.
+
+File editing requires Linux and Python 3.8 or later at ~/usr/bin/python3~ in addition to the [[file:../README.org::#launch-the-firefox-workspace][usual setup]]. Save any drafts and stop the running demo. In the Reorg Next terminal, run the following lines in order. They create a temporary folder, copy the [[file:../examples/editing][sample files]], print the folder name and start Reorg on the copies.
 
 #+begin_src sh
 work=$(mktemp -d)
@@ -16,32 +30,57 @@ echo "$work"
 npm run workspace -- "$work" --edit studio=studio.org --edit events=events.org --inherit AREA
 #+end_src
 
-Open the printed local URL in Firefox and enter the pairing code from that terminal. Keep the terminal running. If the code expires, press Enter in the terminal to issue a fresh one.
+Open the private link in Firefox. Keep the terminal running. If the link expires, press *Enter* in the terminal for a new one.
 
-1. In *agenda*, select *Test blue ink* under August 18. Press *Enter* or double-click. Check the filename and line above the fields. The August 20 deadline refers to this same task. The August 19 entry with the same title belongs to a different file.
-2. Change the heading and batch number. Set the scheduled date to August 17. Watch the source pane retain the time, ~++1w~ repeater, warning delay, comments and logbook. *F6* switches focus. *Check* explicitly validates the fields with Emacs. After typing in CodeMirror, the fields wait for a valid parse.
-3. Press *Ctrl+S*. Confirm that both agenda occurrences changed, that the August 19 entry kept its name, and that *entries* and *calendar* agree. Use ~]~ and ~[~ to switch views. Inspect ~studio.org~ in the temporary directory or reopen the entry.
-4. In *entries*, press *i* to create a task. In *agenda* a new task needs an agenda timestamp to appear. To see an undated task, switch back to *entries*. Reopen a saved task to *Move…* or *Delete…* its subtree. Review the number of descendants before confirming. Try *Undo save*.
+1. Choose *agenda* from the view menu. Click *Test blue ink* under 18 August 2026 and press Enter. Check that the file shown above the fields is ~studio.org~. There’s a different task with the same title on 19 August.
+2. Change the title to ~Test navy ink~. Set the scheduled date to ~2026-08-17~. Leave the deadline alone.
+3. Check the Org text on the right. The time ~09:30~, weekly repeat ~++1w~ and warning ~-2d~ should still be there. Click *Check* to have Emacs read the proposed entry.
+4. Click *Save entry* or press *Ctrl+S*. Look for *Test navy ink* on 17 August and at its deadline on 20 August. The other file’s entry on 19 August still says *Test blue ink*.
+5. Click *Undo*. The task should return to 18 August with its original title. The undo also changes the copy on disk.
+
+*Try an undated task.* Switch to *entries*, press ~i~, enter a title and save. An undated task appears in *entries*. It needs a date to appear in *agenda*.
 
 #+caption: Editing a recurring task in Firefox
 [[file:screenshots/org-edit.png]]
 
-[[file:screenshots/org-agenda.png][Refreshed agenda]] · [[file:screenshots/org-new.png][New entry]] · [[file:screenshots/org-move.png][Moving a subtree]] · [[file:screenshots/org-conflict.png][Conflict recovery]]
+Earlier interface screenshots — [[file:screenshots/org-agenda.png][Refreshed agenda]] · [[file:screenshots/org-new.png][New entry]] · [[file:screenshots/org-move.png][Moving a subtree]] · [[file:screenshots/org-conflict.png][Conflict recovery]]
 
 * Use your own workspace
 :PROPERTIES:
 :CUSTOM_ID: use-your-own-workspace
 :END:
 
-Keep backups. Use trusted local directories and ensure no other editor has pending changes to these files. Place a copy of the supplied [[file:../examples/editing/agenda.reorg][agenda template]] alongside ~tasks.org~ and ~dates.org~. Use the aliases expected by that template. This grants writes only to ~tasks.org~.
+Keep backups. Use trusted local directories and save any pending changes in other editors first. Check the [[#write-boundary][filesystem requirements]] before enabling writes.
+
+** Allow edits to one file
+:PROPERTIES:
+:CUSTOM_ID: edit-one
+:END:
+
+Suppose you have a backed-up file named ~tasks.org~ in your home directory’s ~org~ folder. To let Reorg edit just that file, run
 
 #+begin_src sh
-npm run workspace -- /path/to/agenda.reorg --edit studio=tasks.org --org events=dates.org
+npm run workspace -- "$HOME/org" --edit tasks=tasks.org
 #+end_src
 
-For a single file, omit ~--org events=dates.org~ and change the template's source clause to ~(from ["studio"])~. Relative paths resolve from the template directory. Restart after changing permissions or settings. The launcher uses its managed template library after the first template save. Editing Org entries writes directly to the individual authorized files.
+Click the view name and choose *＋ New view*, name it ~My tasks~, leave *tasks* checked and press Enter. Click *Done*. Open an entry from the outline with Enter. Check the filename before you save.
 
-Configure file keywords or the [[file:ORG-ADAPTER.org][adapter settings]] for inheritance, priorities and TODO sequences. Emacs runs in isolation without your personal configuration. The application reads disk files. It has no connection to unsaved editor buffers and no background file watcher.
+In ~tasks=tasks.org~, the left side is the short name (also called an alias) and the right side is the filename. The template line ~from ["tasks"]~ selects it. To return to read-only use, restart with ~--org tasks=tasks.org~ in place of ~--edit tasks=tasks.org~. That keeps the same name available to the template.
+
+** Keep another file read-only
+:PROPERTIES:
+:CUSTOM_ID: edit-two
+:END:
+
+If the same folder also contains ~dates.org~, you can read both files and edit just ~tasks.org~.
+
+#+begin_src sh
+npm run workspace -- "$HOME/org" --edit studio=tasks.org --org events=dates.org
+#+end_src
+
+These names match the [[file:../examples/editing/agenda.reorg][sample agenda template]]. Its ~from ["studio", "events"]~ line chooses both files. Restart to change permissions. Saving a view remembers which names it uses. You still need the corresponding command options every time you launch.
+
+Reorg reads the files on disk. Save your changes in other editors before opening a task. Reorg starts Emacs without your personal settings. If your tasks use custom keywords, see [[file:DAILY.org::#connect-your-files][how to set them in the file]].
 
 * Commands and edit scope
 :PROPERTIES:
@@ -50,33 +89,49 @@ Configure file keywords or the [[file:ORG-ADAPTER.org][adapter settings]] for in
 
 | Focus                       | Command                           | Effect                                                                          |
 |-----------------------------+-----------------------------------+---------------------------------------------------------------------------------|
-| Outline                     | Enter, double-click, *Edit entry* | Open the record behind a current editable occurrence                            |
-| Outline                     | ~i~, *New entry*                  | Start a draft in the file chosen next to New entry, even in an empty projection |
-| Workspace                   | F8, ~f~, ~r~                      | Search commands, list sources, reload the full generation                       |
-| Entry                       | F6                                | Switch between the local heading field and CodeMirror                           |
+| Outline                     | Enter, double-click, *Edit entry* | Open the selected task in its Org file                            |
+| Outline                     | ~i~, *••• → New Org entry*                  | Choose the file if prompted, then start a new draft |
+| Workspace                   | F8, ~f~, ~r~                      | Search commands, list sources, reload files                       |
+| Entry                       | F6                                | Switch between the heading field and the Org text                           |
 | Entry                       | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y    | Undo or redo draft changes in either pane                                       |
 | Entry                       | Ctrl+S, Escape                    | Save, or cancel with confirmation for a changed draft                           |
 | Org source                  | Ctrl+F                            | Search within this direct entry                                                 |
-| Outline outside the builder | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y    | Undo or redo a *saved* Org transaction on disk                                  |
-| All workspace layouts       | *Undo save*, *Redo save*          | Reverse or replay the saved Org change, including a move or deletion            |
+| Outline outside the builder | Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y    | Undo or redo a saved Org change on disk                                  |
+| All workspace layouts       | *Undo*, *Redo*          | Reverse or replay the saved Org change, including a move or deletion            |
 
-The builder and template editor retain their own history. In the builder use the explicit Org toolbar for disk undo. Saved history belongs to this paired host session. It retains at most 20 operations and 64 MiB of before/after bytes. A new edit clears redo. Explicit source reload, re-pairing or stopping the launcher clears saved history. A draft exists only in the browser until saved.
+*How long can I undo a save?* Reorg keeps up to 20 saved changes, limited to 64 MiB of file history. A new change clears redo. Reloading the sources, opening a fresh link or stopping Reorg clears this history. Use *Undo* for a disk change while using the builder. Unsaved drafts live only in the browser.
 
-- Select a leaf. A group, summary, formatted cell or calculated calendar day has no direct inverse. The editor opens its underlying Org entry only from an occurrence. Repeated rows never authorize a bulk edit.
-- The left pane edits local heading text, keyword, priority, tags, planning dates, written properties and body parts. Inherited values are labelled separately. Existing nonempty IDs must survive. Change the ancestor to edit an inherited property, or add a local override.
-- A date edit in the full editor changes only the written day and a recognizable English weekday. It retains times, repeaters and warning cookies. Clearing a date removes that planning timestamp. Use source for ambiguous planning, ranges, non-English weekday text, drawer contents, clocks and other syntax. These are literal edits. To run native Org scheduling or completion, use [[file:DAILY.org::#org-behavior][Task actions]]. An existing open task cannot be changed directly to a terminal state in the fields or the source draft.
-- The direct entry ends before the next heading. Body parts are separated by drawers. The right pane exposes this entire direct source, including comments. A draft that inserts another heading, changes level or removes an existing ID cannot be saved. Use *New entry* and *Move…* for structure.
-- New entries start with one star. Choose the end of the file, before a sibling, after its subtree or as its last child. The provider adjusts stars at insertion. A move includes every descendant, even if filtered out of the projection. Moving can change inheritance. Save or discard text changes first. Deleting requires explicit confirmation.
-- A saved edit rebuilds the current view and invalidates all other cached projections. An entry may move, cease matching or change an inherited value on a different record. If the old selection cannot be restored the workspace reports this. A projection error after a save leaves the file saved and the old preview stale.
+** What can I change?
+:PROPERTIES:
+:CUSTOM_ID: editable-parts
+:END:
 
-* Write boundary
+- *Choose an actual task.* A group title or total can represent many tasks. Select the row for the one you want. Editing it updates all its appearances.
+- *Use the form on the left* for the title, keyword, priority, tags, dates, properties and body. A property inherited from a parent must be changed on the parent or overridden on this task.
+- *Use the Org text on the right* for comments, clocks, ranges and other details. It stops before the next heading. Keep the heading level and existing ID intact. Reorg checks the text before updating the form.
+- *For dates*, the form changes the day and a recognizable English weekday. It keeps the written time, warnings and repeat instructions. Clearing the field removes that planning timestamp. Use the Org text for other weekday languages or ambiguous dates. Use [[file:DAILY.org::#org-behavior][task actions]] for scheduling and completion. An open task can’t be marked complete directly in this editor.
+- *For new entries*, choose the end of the file, before a sibling, after its whole branch or as its last child. Reorg sets the number of stars. Use *Move…* to relocate an existing entry after saving or discarding any text changes.
+- *Moving or deleting an entry includes all its child headings*, even ones hidden by filters. Check the count before confirming. A move can change inherited values.
+
+After a save, a task may move or disappear because it no longer matches the view. If the preview fails after a successful save, the Org file has already changed. Check it before trying again.
+
+* Requirements for writing files
 :PROPERTIES:
 :CUSTOM_ID: write-boundary
 :END:
 
-Only regular, directly named, singly linked files owned and writable by the launcher user qualify. Each needs one alias and an explicit ~--edit~ grant. Imported templates, libraries, snapshots and managed template directory cannot double as edit targets. The parent directory must support file creation, advisory locking, directory sync and Linux atomic exchange. A visible Emacs ~.#filename~ lock blocks the operation.
+Use a local file you own and can write to. Give it one name with ~--edit~. Select the file directly. Symbolic links and files with multiple hard links are excluded. If Emacs is holding a lock, save and close the file there first. A lock looks like ~.#tasks.org~.
 
-The host resolves a retained job, row index and opaque occurrence key to an adapter, source key, record ID and revision. A short-lived ticket binds that selection or an explicit new-entry alias to a generation. Move and insertion targets also require the destination revision and a unique anchor for relative placement. The browser supplies no filename, source byte offset or projected-field setter. Switching jobs, re-pairing or publishing a generation invalidates old tickets.
+The containing folder must allow file creation, locking, directory sync and Linux atomic exchange. Keep editable files separate from templates, libraries, snapshots and the managed template directory. For a move across files, use one writer and keep backups. An interruption can leave the same task in both files.
+
+For practical recovery steps, see [[#conflicts-and-recovery][what to do when a file changed]]. The details below explain the checks for developers.
+
+** How Reorg checks a change
+:PROPERTIES:
+:CUSTOM_ID: save-checks
+:END:
+
+The host resolves a retained job, row index and opaque occurrence key to an adapter, source key, record ID and revision. A short-lived ticket binds that selection or an explicit new-entry alias to a generation. Move and insertion targets also require the destination revision and a unique anchor for relative placement. The browser supplies no filename, source byte offset or projected-field setter. Switching jobs, starting a new session or publishing a generation invalidates old tickets.
 
 The [[file:../src/workspace/entry-provider.ts][source provider]] prepares exact byte splices from [[file:../src/org/entries.ts][Emacs origins]]. It supports UTF-8 with an optional BOM, LF, CRLF and mixtures of both. New lines normally follow the direct entry's first separator. The provider adds a separator at a join when necessary. The direct editor is limited to 1 MiB per entry, the Org batch to 16 MiB and the destination picker to 12 MiB of serialized choices.
 
@@ -89,6 +144,11 @@ Draft checks parse the proposed text against the retained base. A save stages a 
 :CUSTOM_ID: conflicts-and-recovery
 :END:
 
-When a file has changed, stop and read the banner. *Reload and keep draft* loads fresh files and keeps a read-only copy of the old draft in memory. Reopen the correct task, expand *Draft kept from before reload*, compare and copy only the intended changes. If the old task disappeared, open a new entry to recover the text. Dismiss the kept copy when finished. The app never replays stale offsets or automatically merges drafts.
+*If another editor changed the file while you were typing*, pause before saving again.
 
-On a lost response Firefox checks the last commit receipt before reporting success. If the outcome is uncertain, inspect the actual files and any hidden ~.reorg-<hex>~ recovery files in their directories before retrying. Keep copies until you have accounted for all changes. Do not rely on browser history or recovery files as backups.
+1. Choose *Reload and keep draft*. Reorg reads the files again and keeps your old draft in memory. Leave Firefox open.
+2. Reopen the right task and expand *Draft kept from before reload*. If the task is gone, open a new entry to recover the text.
+3. Compare both versions and copy only the changes you want to keep. Check the filename, then save.
+4. Dismiss the kept copy once you’ve checked the result. Reorg won’t merge the two versions automatically.
+
+*If you don’t know whether the save worked*, check the actual Org files before trying again. Look for hidden recovery files with names starting with ~.reorg-~ in the same folders. Keep copies until you have accounted for all changes. Do not rely on browser history or recovery files as backups.

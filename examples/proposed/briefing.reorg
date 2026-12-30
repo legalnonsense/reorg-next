@@ -1,18 +1,23 @@
-(view briefing
-  (from ["studio"])
-  (sort .title)
-  (branch
-    (where (= .todo "WAITING"))
-    (group blocked "Waiting for replies")
-    (format .title))
-  (branch
-    (append ["events"])
-    (where (= .todo "NEXT"))
-    (compute [line-text (concat prefix .title)
-              prefix (if (= meta.source "events") "Public   ·   " "Studio   ·   ")])
-    (group next "Next actions")
-    (measure tasks (count records))
-    (heading (concat key "   ·   " (text total.tasks)))
-    (reset-sort)
-    (sort line-text)
-    (format line-text)))
+view "briefing" {
+  from ["studio"]
+  sort .title
+  group {
+    where (.todo === "WAITING")
+    group "Waiting for replies" as blocked
+    format .title
+  }
+  group {
+    append ["events"]
+    where (.todo === "NEXT")
+    let {
+      lineText: concat(prefix, .title),
+      prefix: ((meta.source === "events") ? "Public   ·   " : "Studio   ·   ")
+    }
+    group "Next actions" as next
+    measure tasks = count(records)
+    heading concat(key, "   ·   ", text(total.tasks))
+    resetSort
+    sort lineText
+    format lineText
+  }
+}

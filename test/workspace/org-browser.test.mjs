@@ -139,6 +139,8 @@ test('Firefox edits real entries, reprojects, undoes and recovers from external 
   await key('[')
   await ready(page,'All entries')
   await key('i')
+  await page.waitForSelector('dialog[open] .choices button')
+  await page.click('dialog[open] .choices button')
   await opened()
   await field('Heading','New proof')
   await page.select(label('TODO'),'TODO')
@@ -197,7 +199,7 @@ test('Firefox creates the first task in an empty file and edits it with the visu
   const dir=directory(t)
   const file=join(dir,'empty.org')
   writeFileSync(file,'')
-  writeFileSync(join(dir,'all.reorg'),'(view all (from ["notes"]) (format .title))')
+  writeFileSync(join(dir,'all.reorg'),'view all { from ["notes"] format .title }')
   const app=await serve(await openLibrary(dir,{name:'Empty',org:{notes:{file:'empty.org',editable:true}},
     templates:[{name:'All',file:'all.reorg'}]}))
   t.after(()=>app.close())

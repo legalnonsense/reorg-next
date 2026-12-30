@@ -76,7 +76,7 @@ test('JS view • missing, null, short circuits, comparisons and calendar operat
   assert.deepEqual(result('where /ink/i.test(.title) format .title.match(/#\\w+/g).join(", ")'),['#ink, #art'])
 })
 
-test('JS view • local declarations derive only on selected sources, Lisp compatibility and isolation',()=>{
+test('JS view • local declarations derive only on selected sources, explicit types and isolation',()=>{
   const sources={...data,ignored:snapshot([record(1,{title:1})],'ignored')}
   const batch=new RetainedInputs(sources)
   const defs=[{name:'prefix',type:'String',expr:'.title.slice(0,3)',source:'s'}]
@@ -84,7 +84,7 @@ test('JS view • local declarations derive only on selected sources, Lisp compa
   assert.equal(custom.records.get('ignored')[0].fields.prefix,undefined)
   const t=view('field short = .title.slice(0,1) format .prefix + .short','["s"]')
   assert.deepEqual(lines(projectReorg(custom,t).tree),['OrdO','PriP','RevR'])
-  const native='(view v (field short ".title.slice(0,1)" "String") (from ["s"]) (format .short))'
+  const native='view v { field short: String = .title.slice(0,1) from ["s"] format .short }'
   assert.deepEqual(lines(projectReorg(batch,native).tree),['O','P','R'])
   assert.equal(batch.records.get('s')[0].fields.prefix,undefined)
   assert.equal(custom.records.get('s')[0].fields.short,undefined)

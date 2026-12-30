@@ -1,5 +1,7 @@
 #+title: Architecture for a local recursive view engine
 
+*Engine design proposal* · [[file:FIELDS.org][How to write a view]] · [[file:INDEX.org][All guides]]
+
 *Design proposal.* Make the first executable a pure projection from an ordered snapshot and a validated template to a tree, with diagnostics. A row can multiply without becoming a heading. A heading can summarize rows without owning their sources. The [[file:TEMPLATE-SEMANTICS.org][execution rules]] define the result independently of the host.
 
 The [[file:REORG-AUDIT.org][audit]] and [[file:BEHAVIOR.org][behavior cases]] are the accepted reference. This document carries forward the approved identity, expansion, function and aggregation decisions. The stack, interchange format and operational defaults below are recommendations. No prototype compatibility is required.

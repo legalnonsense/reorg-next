@@ -220,10 +220,16 @@ export class Resolver {
       }
     }
     const exposed=new Map<string,Slot>()
+    const exportNames=new Map<Slot,string[]>()
     for (const f of exports) {
-      const key=name(source,f)
-      if (!own.has(key) || exposed.has(key)) blame(at(source,f),"EXPORT","Unknown or repeated export "+key)
-      exposed.set(key,own.get(key)!)
+      const alias=f.kind==="list" && direct(f)==="as" ? f.items : undefined
+      const key=name(source,alias?.[1]??f)
+      const out=alias?name(source,alias[2]):key
+      if (!own.has(key) || exposed.has(out)) blame(at(source,f),"EXPORT","Unknown or repeated export "+out)
+      const slot=own.get(key)!
+      exposed.set(out,slot)
+      if(!exportNames.has(slot)) exportNames.set(slot,[])
+      exportNames.get(slot)!.push(out)
     }
     const defaults:Frame={...frame,names:new Map([...frame.names].filter(([k])=>k.includes("/")))}
     for (const f of declarations) {
@@ -237,8 +243,11 @@ export class Resolver {
           blame(at(source,extra),"FORM","Expected documentation string")
         def.code=this.lambda(source,frame,f,spec,last??extra,[])
         Object.assign(slot.signature!,def.code.signature)
-        this.descriptions.push({name:slot.name,module:source.module,parameters:def.code.keys!,signature:slot.signature!,
-          documentation:last && extra.kind==="literal" ? String(extra.value) : "",exported:exposed.has(slot.name)})
+        const names=exportNames.get(slot)
+        for(const name of names??[slot.name]) {
+          this.descriptions.push({name,module:source.module,parameters:def.code.keys!,signature:slot.signature!,
+            documentation:last && extra.kind==="literal" ? String(extra.value) : "",exported:!!names})
+        }
       } else if (op==="style") {
         slot.type="style"
         def.code={at:slot.at,op:"style",type:"style",args:[],style:parseStyle(slot.at,f.items.slice(2))}
@@ -343,7 +352,8 @@ export class Resolver {
       if (ref) {
         const get=ref(f.value,f)
         if (!get) return {...build("builtin","function"),name:head,signature:spec}
-        const code={...build("context","any"),index:refs.length,path}
+        const code={...build("context","any"),index:refs.length,path,
+          name:(!head || head==="record") && path.length===1?parts[0]:undefined}
         refs.push({get,code})
         return code
       }
@@ -418,6 +428,10 @@ export class Resolver {
     const sig=fn.signature
     if (sig) checkArity(loc,raw.length,sig.min,sig.max)
     const args=raw.map(sub)
+    if (op==="js-display") {
+      const [value]=args
+      if(value.type==="inline" || value.type==="block")return value
+    }
     if (sig) args.forEach((c,i)=>requireType(c,sig.inputs[i]??sig.inputs[0]??"any"))
     if (fn.op==="builtin" && sig?.inputs[0]==="function") {
       const cb=args[0], list=args[args.length-1]

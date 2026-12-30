@@ -1,14 +1,15 @@
-(view view-calendar
-  (use org as o)
-  (from ["studio" "events"])
-  (expand slot (o/agenda-slots record))
-  (format .title)
-  (branch
-    (group years (year slot.day))
-    (order key)
-    (branch
-      (group months (month slot.day))
-      (order key)
-      (branch
-        (group days (day slot.day))
-        (order key)))))
+view "view-calendar" {
+  from ["studio", "events"]
+  let slot = .@agendaSlots
+  format .title
+
+  group year(slot.day) {
+    sort groups ascending
+    group month(slot.day) {
+      sort groups ascending
+      group day(slot.day) {
+        sort groups ascending
+      }
+    }
+  }
+}

@@ -10,7 +10,7 @@ export function writable(inputs:Inputs,alias:string) {
   return target
 }
 
-// Keep the short commit synchronous. A cancellation, re-pair or new source
+// Keep the short commit synchronous. A cancellation, new session or new source
 // generation cannot interleave the last capability check and the exchanges.
 export function writeOrg(inputs:Inputs,changes:Replacement[]) {
   const paths=new Set<string>()

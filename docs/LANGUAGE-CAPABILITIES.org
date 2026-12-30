@@ -1,5 +1,7 @@
 #+title: Agenda cases and the capabilities a replacement needs
 
+*Agenda design notes* · [[file:NATIVE-WORKSPACE.org::#try-the-agenda][Try the cases agenda]] · [[file:INDEX.org][All guides]]
+
 *The hard case is choosing different dates for different purposes on the same record.* For example, one event can qualify for Schedule through a 14:00 meeting, sort there by another day's untimed stamp, appear under Deadlines for an 08:00 deadline and show the deadline again under its category. Expanding all dates to solve this would change both membership and multiplicity.
 
 [[file:../examples/language/agenda-script.reorg][JavaScript-style agenda]] · [[file:NATIVE-WORKSPACE.org::#try-the-agenda][Try all three agendas]]

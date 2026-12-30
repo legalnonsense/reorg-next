@@ -1,11 +1,12 @@
+import {compilePlan,projectPlan} from './plan.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {compileReorg,projectReorg,LanguageError,ceilings} from '../../dist/language/index.js'
+import {LanguageError,ceilings} from '../../dist/language/index.js'
 import {snapshot,record,leaves,lines,freeze} from '../helpers.mjs'
 
 const input=freeze({s:snapshot([record(1,{n:42,items:[2,1,3],word:'world'})])})
 const view=(body,defs='')=>'(view v '+defs+' (from ["s"]) '+body+')'
-const run=(source,options={},data=input)=>leaves(projectReorg(data,source,options).tree)
+const run=(source,options={},data=input)=>leaves(projectPlan(data,source,options).tree)
 const expression=(e,defs='')=>view('(compute [answer '+e+'])',defs)
 const value=(e,defs='',opts)=>run(expression(e,defs),opts)[0].computed.answer
 function fails(f,code) {
@@ -78,7 +79,7 @@ test('stable custom comparator for groups and leaves, ties, contradictory signs'
   const defs='(defn cmp [a b] (compare (rank ["A"] a) (rank ["A"] b)))'
   const sorted=run(view('(sort (using cmp .key))',defs),{},data)
   assert.deepEqual(sorted.map(x=>x.text),['1','3','0','2','4'])
-  const groups=projectReorg(data,view('(group g .key) (order (using cmp key))',defs))
+  const groups=projectPlan(data,view('(group g .key) (order (using cmp key))',defs))
   assert.deepEqual(lines(groups.tree),[['A','1','3'],['C','0'],['B','2'],['(null)','4']])
   for(const body of ['1','(if (= a b) 0 -1)','"x"'])
     fails(()=>run(view('(sort (using cmp .key))','(defn cmp [a b] '+body+')'),{},data),'COMPARATOR')
@@ -88,12 +89,12 @@ test('stable custom comparator for groups and leaves, ties, contradictory signs'
 test('explicit imports, private helpers, pins, nested source diagnostics and documentation',()=>{
   const lib=text=>({text,revision:'r1'})
   const libraries={
-    a:lib('(library a (export call) (use b as tools) (defn call [x] "Divide ten." (tools/div x)))'),
-    b:lib('(library b (export div) (def base 10) (defn div [x]\n  (/ base x)))')
+    a:lib('library a { use b as tools export function call(x) { return tools.div(x) } description "Divide ten." }'),
+    b:lib('library b { const base = 10\n  export function div(x) { return base / x } }')
   }
   const pins={a:'r1',b:'r1'}
   const text=expression('(a/call .n)','(use a as a) (def base 12)')
-  const c=compileReorg(text,{libraries,pins})
+  const c=compilePlan(text,{libraries,pins})
   assert.equal(run(c)[0].computed.answer,10/42)
   const info=c.resolver.descriptions.find(f=>f.module==='a')
   assert.deepEqual(info.parameters,['x'])
@@ -106,24 +107,24 @@ test('explicit imports, private helpers, pins, nested source diagnostics and doc
     assert.deepEqual(d.engine.record,['test','main','bad'])
     return true
   })
-  fails(()=>compileReorg(text),'IMPORT')
-  fails(()=>compileReorg(text,{libraries,pins:{...pins,b:'stale'}}),'REVISION')
+  fails(()=>compilePlan(text),'IMPORT')
+  fails(()=>compilePlan(text,{libraries,pins:{...pins,b:'stale'}}),'REVISION')
   fails(()=>run(c,{pins:{...pins,a:'other'}}),'REVISION')
-  fails(()=>compileReorg(text.replace('a/call','a/div'),{libraries}),'UNKNOWN')
-  fails(()=>compileReorg(text.replace('a/call','a/tools'),{libraries}),'UNKNOWN')
-  fails(()=>compileReorg(text.replace('use a','use "a.reorg"'),{libraries}),'NAME')
-  fails(()=>compileReorg(text.replace('use a','use ../a'),{libraries}),'TOKEN')
-  fails(()=>compileReorg(text,{libraries:{...libraries,b:lib('(library b (export x) (use a as t) (def x 0))')}}),'CYCLE')
-  fails(()=>compileReorg(text,{libraries:{a:lib('(library a (export nope) (def x 1))')}}),'EXPORT')
-  fails(()=>compileReorg(text,{libraries:{a:lib('(library a (export call) (defn call [x] .n))')}}),'SCOPE')
+  fails(()=>compilePlan(text.replace('a/call','a/div'),{libraries}),'UNKNOWN')
+  fails(()=>compilePlan(text.replace('a/call','a/tools'),{libraries}),'UNKNOWN')
+  fails(()=>compilePlan(text.replace('use a','use "a.reorg"'),{libraries}),'NAME')
+  fails(()=>compilePlan(text.replace('use a','use ../a'),{libraries}),'TOKEN')
+  fails(()=>compilePlan(text,{libraries:{...libraries,b:lib('library b { use a as t export const x = 0 }')}}),'CYCLE')
+  fails(()=>compilePlan(text,{libraries:{a:lib('library a { export { nope } const x = 1 }')}}),'EXPORT')
+  fails(()=>compilePlan(text,{libraries:{a:lib('library a { export function call(x) { return .n } }')}}),'SCOPE')
   for(const name of ['eval','fetch','require','process','command','set','exec','read-file','globalThis'])
-    assert.throws(()=>compileReorg(view('(where (if false ('+name+' "x") true))')),LanguageError)
+    assert.throws(()=>compilePlan(view('(where (if false ('+name+' "x") true))')),LanguageError)
 })
 
 test('parameters are typed, ordered and dynamically select only authorized retained inputs',()=>{
   const data=freeze({s:input.s,t:snapshot([],'empty','org')})
   const descriptors={t:{name:'Empty.org',properties:{STATUS:'active'}}}
-  const c=compileReorg('(view v (param files Sources (sources "org")) (param a Int 3) (param b Number (+ a 2)) '+
+  const c=compilePlan('(view v (param files Sources (sources "org")) (param a Int 3) (param b Number (+ a 2)) '+
     '(param opt (Nullable String)) (param d Date (today)) (param t Time "00:00") (param tags Strings ["X"]) '+
     '(defn ok [alias] (let [s (source-info alias)] (= s.properties.STATUS "active"))) '+
     '(from (filter ok files)) (branch (append ["s"]) (format (concat (text b) (if (null? opt) "null" (coalesce opt "!")) d))))')
@@ -138,7 +139,7 @@ test('parameters are typed, ordered and dynamically select only authorized retai
 })
 
 test('every configurable budget fails atomically and leaves the next run intact',()=>{
-  const c=compileReorg(view('(group g "key") (format (twice .word))','(defn twice [x] (concat x x))'))
+  const c=compilePlan(view('(group g "key") (format (twice .word))','(defn twice [x] (concat x x))'))
   const expected=run(c)
   for(const counter of Object.keys(ceilings)) {
     assert.throws(()=>run(c,{limits:{[counter]:0}}),e=>e.diagnostic.limit?.counter===counter,counter)
@@ -159,8 +160,8 @@ test('static constraints reach function calls and callbacks even with zero input
   const decl='(defn inc [x] (+ x 1))'
   for(const e of ['(inc "oops")','(map inc ["oops"])','(filter inc [])','(any? (fn [x] 1) [])',
     '(flat-map (fn [x] "x") [])','(if true 1 ((fn [x] (+ x 2)) false))'])
-    fails(()=>compileReorg(expression(e,decl)),'TYPE')
-  assert.deepEqual(compileReorg(expression('(inc 3)',decl)).resolver.descriptions[0].signature.inputs,['number'])
+    fails(()=>compilePlan(expression(e,decl)),'TYPE')
+  assert.deepEqual(compilePlan(expression('(inc 3)',decl)).resolver.descriptions[0].signature.inputs,['number'])
 })
 
 test('logical size limits catch shared exponential constructions before rendering',()=>{

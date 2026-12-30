@@ -1,5 +1,7 @@
 #+title: Milestone 6 correctness and data-loss review
 
+*Engineering review of task actions* · [[file:DAILY.org][Practice with a temporary task list]] · [[file:INDEX.org][All guides]]
+
 * Scope
 :PROPERTIES:
 :CUSTOM_ID: scope

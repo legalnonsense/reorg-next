@@ -2,7 +2,7 @@ import {readFileSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {firefox,ready,active} from './firefox.mjs'
+import {firefox,ready,active,switchView} from './firefox.mjs'
 import {library} from "../../dist/workspace/config.js"
 import {directory,jsonLibrary,demoLibrary} from './fixtures.mjs'
 import {serve} from '../../dist/workspace/server.js'
@@ -39,21 +39,19 @@ async function start(t,lib){
 test('Firefox creates, completes, probes, corrects and saves a native template from the keyboard',async t=>{
   const {lib}=await jsonLibrary(t,4)
   const {page,key,chord,command,replace,wait,row,app}=await start(t,lib)
-  await command('New Reorg')
+  await command('New JavaScript view')
   await wait('dialog[open] input[maxlength]')
   await page.keyboard.type('Native')
   await key('Enter')
   await wait('[aria-label="Template Reorg"]')
-  await row('0')
+  await row('Task 0')
   await chord('Control','a')
   await key('Backspace')
-  await page.keyboard.type('(')
-  assert.equal(await page.$eval('.cm-content',el=>el.textContent),'()')
-  assert.equal(await page.$$eval('.cm-matchingBracket',els=>els.length),2)
-  await page.keyboard.type('view demo')
+  await page.keyboard.type('view demo {')
+  assert.equal(await page.$eval('.cm-content',el=>el.textContent),'view demo {}')
   await key('Enter')
-  assert.match(await page.$eval('.cm-content',el=>el.innerText),/view demo\n  /)
-  await replace('(view list (from ["main"]) (format .ti))')
+  assert.match(await page.$eval('.cm-content',el=>el.innerText),/view demo \{\n/)
+  await replace('view list { from ["main"] format .ti }')
   await key('ArrowLeft')
   await key('ArrowLeft')
   await chord('Control','Space')
@@ -65,21 +63,21 @@ test('Firefox creates, completes, probes, corrects and saves a native template f
   await wait('dialog[open] .probe')
   assert.match(await page.$eval('.probe',x=>x.textContent),/Task 0/)
   await key('Escape')
-  await replace('(view list (from ["main"]) (format (unknown .title)))')
+  await replace('view list { from ["main"] format unknown(.title) }')
   await wait('.problem')
   await wait('.stale')
   await key('F4')
-  assert.equal(await page.evaluate(()=>window.getSelection().toString()),'unknown')
+  assert.match(await page.evaluate(()=>window.getSelection().toString()),/unknown/)
   await chord('Control','z')
   await row('Task 0')
   await chord('Control','Shift','z')
   await wait('.problem')
   await chord('Control','z')
   await row('Task 0')
-  const good='(view list\n  ; Keep this comment\n  (from ["main"])\n  (format (line (span emphasis "Task · ") .title)))'
+  const good='view list {\n  // Keep this comment\n  from ["main"]\n  format line(span(emphasis, "Task · "), .title)\n}'
   await replace(good)
   await row('Task · Task 0')
-  assert.ok(await page.$('.reorg-comment'))
+  assert.match(await page.$eval('.cm-content',el=>el.innerText),/Keep this comment/)
   assert.ok(await page.$('.cm-foldGutter .cm-gutterElement'))
   await chord('Control','Shift','Enter')
   await page.waitForFunction(()=>document.querySelector('.message')?.textContent.includes('Saved'))
@@ -142,9 +140,12 @@ test('Firefox renders layered rich rows, scoped commands, parameters, literal ed
 
 test('Firefox exposes a bounded mixed-height window, ancestry and hidden matches at 100,000 records',async t=>{
   const {lib}=await jsonLibrary(t,100000)
-  Object.assign(lib.templates[0],{format:'reorg',text:`(view many (from ["main"])
-    (section all "All tasks"
-      (format (if (= (mod meta.id 10) 0) (lines .title (line "Extra line")) .title))))`})
+  Object.assign(lib.templates[0],{format:'reorg',text:`view many {
+    from ["main"]
+    section "All tasks" as all {
+      format (meta.id % 10 === 0 ? lines(.title, line("Extra line")) : .title)
+    }
+  }`})
   const {page,key,wait,app}=await start(t,lib)
   const inView=()=>page.waitForFunction(()=>{
     const tree=document.querySelector('[role=tree]').getBoundingClientRect()
@@ -181,30 +182,30 @@ test('Firefox exposes a bounded mixed-height window, ancestry and hidden matches
 
 test('Firefox opens pinned diagnostics, assists at the call site and preserves invalid native drafts',async t=>{
   const {lib}=await jsonLibrary(t,4)
-  lib.libraries.mathlib={revision:'v1',text:'(library mathlib\n  (export divide)\n  (defn divide [amount] "Compute the ratio."\n    (/ 10 amount)))'}
-  Object.assign(lib.templates[0],{format:'reorg',text:'(view list (from ["main"]) (format .title))'})
+  lib.libraries.mathlib={revision:'v1',text:'library mathlib {\n  export function divide(amount) {\n    // ratio\n    return 10 / amount\n  } description "Compute the ratio."\n}'}
+  Object.assign(lib.templates[0],{format:'reorg',text:'view list { from ["main"] format .title }'})
   const {page,key,chord,command,replace,wait,row}=await start(t,lib)
   await key('F2')
   await wait('.cm-content')
-  await replace('(view list (use mathlib as m) (from ["main"]) (format (text (m/divide meta.id))))')
+  await replace('view list { use mathlib as m from ["main"] format m.divide(meta.id) }')
   for(let i=0;i<5;i++) await key('ArrowLeft')
   assert.match(await page.$eval('.signature',el=>el.innerText),/Compute the ratio/)
   await wait('.problem')
-  assert.match(await page.$eval('.problem',el=>el.innerText),/mathlib:4/)
+  assert.match(await page.$eval('.problem',el=>el.innerText),/mathlib[ :]4/)
   await key('F4')
   await wait('dialog[open] .line-active')
-  assert.match(await page.$eval('.line-active',el=>el.innerText),/10 amount/)
+  assert.match(await page.$eval('.line-active',el=>el.innerText),/10 \/ amount/)
   await key('Escape')
-  assert.equal(await page.evaluate(()=>getSelection().toString()),'(m/divide meta.id)')
-  await page.click('[aria-label="Next template"]')
+  assert.equal(await page.evaluate(()=>getSelection().toString()),'m.divide(meta.id)')
+  await switchView(page,1)
   await wait('[aria-label="Template JSON"]')
-  await page.click('[aria-label="Previous template"]')
+  await switchView(page,-1)
   await wait('[aria-label="Template Reorg"]')
   await wait('.stale')
-  assert.match(await page.$eval('.cm-content',el=>el.textContent),/m\/divide/)
+  assert.match(await page.$eval('.cm-content',el=>el.textContent),/m\.divide/)
   await chord('Control','z')
   await row('Task 0')
-  await replace('(view list (param date Date) (from ["main"]) (format (format-date (coalesce date "invalid") "%Y")))')
+  await replace('view list { param date: Date from ["main"] format formatDate(date ?? "invalid", "%Y") }')
   await wait('.problem')
   await command('Template parameters')
   await wait('[aria-label=date]')

@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage } from "node:http"
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import { readFile, readdir } from "node:fs/promises"
 import { extname } from "node:path"
+import { browseFolder } from "./source-files.js"
 import { Coordinator } from "./coordinator.js"
 import { Problem, requireInput, type Library } from "./config.js"
 import { parseDocument } from "../index.js"
@@ -45,12 +46,13 @@ export async function serve(library:Library) {
   const files=await assets()
   const coordinator=new Coordinator(library)
   const idleMs=60*60*1000
-  let authority="", code="", token="", expires=0, attempts=0, last=0
-  function pair() {
+  let authority="", invite="", token="", expires=0, attempts=0, last=0
+  function openUrl() {
     attempts=0
     expires=Date.now()+120_000
-    code=randomBytes(18).toString("base64url")
-    return code
+    invite=randomBytes(18).toString("base64url")
+    // The fragment stays out of the initial HTTP request.
+    return "http://"+authority+"/#open="+invite
   }
 
   const server=createServer({requestTimeout:10_000,headersTimeout:8_000},async(req,res)=>{
@@ -81,15 +83,15 @@ export async function serve(library:Library) {
       if (req.method!=="POST" || h.origin!=="http://"+authority || req.headersDistinct.origin?.length!==1 ||
         h["content-type"]!=="application/json" || h["x-reorg"]!=="1" ||
         (h["sec-fetch-site"]!==undefined && h["sec-fetch-site"]!=="same-origin")) return deny()
-      const pairing=route==="/api/pair"
+      const opening=route==="/api/session"
       const authenticated=()=>token && equal(h.authorization,"Bearer "+token) && Date.now()-last<idleMs
-      if (!pairing && !authenticated()) return send({error:"Session expired. Request a new code in the terminal."},401)
+      if (!opening && !authenticated()) return send({error:"Session expired. Open a fresh link from the Reorg terminal."},401)
       const data=await body(req,route==="/api/fields" || route==="/api/view" || route==="/api/org/check" || route==="/api/org/save" ? 8*(1<<20) : 4096)
       const only=(...keys:string[])=>requireInput(Object.keys(data).every(k=>keys.includes(k)),"Unknown parameter")
-      if (pairing) {
-        only("code")
-        if (Date.now()>=expires || ++attempts>5 || !equal(data.code,code)) return deny()
-        code=""
+      if (opening) {
+        only("invite")
+        if (Date.now()>=expires || ++attempts>5 || !equal(data.invite,invite)) return deny()
+        invite=""
         coordinator.disconnect()
         token=randomBytes(32).toString("base64url")
         last=Date.now()
@@ -99,6 +101,11 @@ export async function serve(library:Library) {
       last=Date.now()
       switch(route) {
         case "/api/state": only(); return send(coordinator.state)
+        case "/api/folder":{
+          only("folder","recursive","listing")
+          requireInput(typeof data.folder==="string" && typeof data.recursive==="boolean" && typeof data.listing==="boolean")
+          return send(await browseFolder(library.inputs,data.folder,data.recursive,data.listing))
+        }
         case "/api/fields": {
           only("generation","revision","mode","defs","alias","index","target","template")
           integer(data.generation)
@@ -251,7 +258,7 @@ export async function serve(library:Library) {
   const address=server.address()
   if (!address || typeof address==="string") throw new Problem("Could not bind loopback")
   authority="127.0.0.1:"+address.port
-  return {url:"http://"+authority, pair, coordinator, close(){
+  return {url:"http://"+authority, openUrl, coordinator, close(){
     server.close()
     server.closeAllConnections()
     coordinator.close()

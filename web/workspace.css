@@ -1,0 +1,97 @@
+/* Browsing and editing share a single compact bar. */
+.workspace-bar { min-height:58px; height:auto; flex-wrap:wrap; padding:9px 18px; gap:10px; background:var(--paper); color:var(--ink); font-size:14px }
+.workspace-bar .picker { max-width:26vw; font-size:16px; min-width:65px }
+.workspace-bar button { min-height:35px }
+.workspace-bar .more { letter-spacing:2px; color:var(--sub) }
+.workspace-bar .find-trigger { width:clamp(170px,23vw,310px); justify-content:start; color:var(--sub); gap:10px; background:var(--surface); border:1px solid var(--rule); padding-inline:12px }
+.workspace-bar .find-trigger kbd { margin-left:auto }
+.workspace-bar :is(.mode,.capture-button) { padding-inline:13px }
+.workspace-bar button[aria-pressed=true],.manage button[aria-pressed=true] { background:var(--selected); color:var(--active) }
+.editor-modes { display:flex; gap:3px; padding:3px; border-radius:8px; background:var(--surface) }
+.editor-modes button { min-height:29px; padding:3px 14px }
+.editor-modes button[aria-pressed=true] { color:var(--accent); font-weight:600; background:var(--paper); box-shadow:0 0 0 1px var(--rule) }
+.org-tools { background:var(--surface); border-bottom:1px solid var(--rule) }
+.view-options { flex-wrap:wrap; gap:3px; margin:7px 0; color:var(--accent) }
+.start-view { margin:10vh auto 0; width:min(90%,500px); text-align:center }
+.start-view h2 { font-size:22px; font-weight:600; margin:0 }
+.start-view p,.daily-destination small { color:var(--sub) }
+.daily-destination { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap }
+.daily-destination button,.entry-details .link { color:var(--accent); font-size:13px }
+.panes.inspect { grid-template-columns:minmax(0,1fr) clamp(315px,29vw,435px) }
+.entry-details { background:var(--surface); padding:20px 26px; overflow:auto; border-left:1px solid var(--rule); overflow-wrap:anywhere; color:var(--ink) }
+.entry-details .eyebrow { font-size:12px; font-weight:650; text-transform:uppercase; letter-spacing:.11em; color:var(--sub) }
+.entry-details h2 { font-size:21px; line-height:1.35; margin:18px 0 4px; font-weight:670 }
+.entry-details small,.entry-details p,.entry-details dt { color:var(--sub) }
+.entry-details .detail-file { font-weight:550; color:var(--accent); margin-bottom:18px }
+.entry-actions { flex-wrap:wrap }
+.entry-actions button { background:var(--paper); border:1px solid var(--rule) }
+.entry-actions button:hover { border-color:var(--accent) }
+.entry-details dl { display:grid; grid-template-columns:auto minmax(0,1fr); gap:14px 20px; margin:22px 0 0; padding:22px 0; border-top:1px solid var(--rule) }
+.entry-details dd { margin:0; font-weight:510 }
+.entry-details details,.appearances { border-top:1px solid var(--rule); padding:20px 0 12px }
+.entry-details details summary { color:var(--accent); cursor:pointer }
+.entry-details pre,.entry-notes { white-space:pre-wrap; overflow-wrap:anywhere }
+.appearances strong { display:block; margin-bottom:12px }
+.appearances button { text-align:left; width:100%; justify-content:space-between; color:var(--accent); font-weight:600; margin-top:5px }
+.appearances button[aria-current=true] { color:var(--ink); background:var(--selected) }
+.appearances small { display:block; font:13px/1.45 system-ui,sans-serif; margin-top:3px; white-space:pre-wrap }
+.row.related { box-shadow:inset 3px 0 var(--accent); background:color-mix(in srgb,var(--selected) 44%,transparent) }
+.manage .folders { flex-direction:column; flex-wrap:nowrap; min-width:0; max-height:36vh; margin:14px 0; border-radius:6px; background:var(--surface); overflow-wrap:anywhere }
+.folders strong { font-weight:550; flex:1; min-width:0 }
+.folders .folder-list { min-height:38px; overflow:auto; max-height:125px; padding:3px; border:1px solid var(--rule); background:var(--paper); border-radius:4px }
+.folder-list button { display:flex; width:100%; justify-content:space-between; text-align:left }
+.manage .folders :is(input,select) { margin:0 }
+.folders small { color:var(--accent) }
+footer { min-height:36px; height:auto; flex-wrap:wrap; gap:12px }
+footer button { min-height:26px; padding:0 5px; color:var(--accent) }
+footer kbd { margin-left:3px }
+@media(max-width:960px) {
+  .workspace-bar { gap:4px; padding-inline:9px }
+  .workspace-bar .find-trigger { width:auto }
+  .workspace-bar kbd,.find-trigger .optional { display:none }
+  .workspace-bar .picker { max-width:21vw }
+}
+@media(max-width:740px) {
+  .workspace-bar { min-height:46px; font-size:13px; padding:5px 6px }
+  .workspace-bar :is(button,.capture-button,.mode,.find-trigger) { padding-inline:7px }
+  .workspace-bar .picker { max-width:35vw; font-size:14px }
+  .panes.inspect { grid-template-columns:minmax(0,1fr); position:relative }
+  .inspect .entry-details { position:absolute; inset:0; z-index:3; background:var(--paper); padding:12px 18px }
+  .entry-details>.line:first-child { position:sticky; top:-12px; background:var(--paper); z-index:1 }
+  .inspect .preview { pointer-events:none }
+  footer { gap:4px; padding:3px 6px }
+}
+@media(max-width:530px) {
+  .workspace-bar .grow { display:none }
+  .workspace-bar .picker { margin-right:auto; max-width:40vw }
+  .workspace-bar .more { margin-left:auto }
+  .workspace-bar .find-trigger { padding-inline:5px }
+  .workspace-bar .editor-modes button { padding:3px 7px }
+  .workspace-bar .mode { margin-left:0 }
+}
+
+/* One scrolling rule list with just the selected rule expanded. */
+.script-list.structure-list { background:var(--surface); padding:0 }
+.script-list.structure-list .rule { display:grid; grid-template-columns:minmax(76px,25%) minmax(0,1fr); padding:15px 18px; border-bottom:1px solid var(--rule); align-items:baseline; font-size:14px; max-width:none }
+.script-list .rule span { color:var(--sub); overflow:hidden; text-overflow:ellipsis }
+.script-list .rule[aria-current=true] { border-inline-start:3px solid var(--accent); background:var(--paper); border-bottom:0 }
+.structure-list .property-body { background:var(--paper); border-left:3px solid var(--accent); padding:5px 20px 18px; border-bottom:1px solid var(--rule) }
+.structure-list .property-body button { min-width:auto; width:auto; white-space:normal; border-radius:5px; gap:4px; padding:5px 8px; min-height:32px }
+.structure-list .property-body .stack :is(input,select,textarea) { padding:9px 10px; font-size:14px }
+.structure-list .property-body .stack { margin-bottom:14px; font-size:13px }
+.structure-list .property-body .danger { border:0; margin-inline-start:auto }
+.property-body textarea { display:block; margin-top:6px; border:1px solid var(--rule); color:var(--ink); background:var(--paper); border-radius:5px; width:100%; resize:vertical; font:14px/1.5 monospace }
+.status-options { border:0; margin:0 0 10px; padding:0; display:flex; flex-wrap:wrap; gap:5px 14px }
+.status-options legend { font-size:13px; color:var(--sub); padding:0 }
+.property-body .missing-group { margin-block:12px; padding:10px; background:var(--surface); color:var(--sub) }
+.property-body .missing-group p { margin:0 }
+@media(max-width:740px) {
+  .panes.building,.panes.split { display:flex; flex-direction:column; overflow:auto }
+  .panes.building>section:not(.concealed),.panes.split>section:not(.concealed) { flex:1; min-height:180px }
+  .panes>.splitter { display:none }
+  .script-list .rule { grid-template-columns:100px minmax(0,1fr) }
+  .inspect .entry-details { height:100% }
+}
+
+.panels { padding:5px 8px; flex-wrap:wrap; border-bottom:1px solid var(--rule) }
+.panels button[aria-pressed=true] { color:var(--active); background:var(--selected) }

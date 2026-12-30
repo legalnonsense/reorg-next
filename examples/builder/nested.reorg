@@ -1,16 +1,20 @@
-(view view-deep-branches
-  (use org as o)
-  (from ["studio" "events"])
-  (format .title)
-  (section active "In progress"
-    (where (o/open? record))
-    (branch
-      (group source meta.source)
-      (branch
-        (group category (o/category record meta.source))
-        (branch
-          (group status .todo)
-          (section details "Tasks")))))
-  (section finished "Completed"
-    (where (o/done? record))
-    (sort .title)))
+view "view-deep-branches" {
+  from ["studio", "events"]
+  format .title
+
+  group "In progress" {
+    where .isOpen
+    group meta.source {
+      group .category {
+        group .todo {
+          group "Tasks" {}
+        }
+      }
+    }
+  }
+
+  group "Completed" {
+    where .isDone
+    sort .title
+  }
+}

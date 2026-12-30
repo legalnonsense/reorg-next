@@ -4,7 +4,7 @@ import {parseJS,problem,skipTrivia,type JS} from "./javascript.js"
 // Adjacent expressions form a single cell. Only top-level commas separate
 // cells. Acorn consumes any delimiters inside a JavaScript expression first.
 const clauses=new Set(["from","append","sources","use","style","function","field","param","state","command","navigate",
-  "let","const","expand","group","section","branch","measure","where","sort","order","format","heading","keepEmpty","hide"])
+  "let","const","expand","group","section","branch","scope","resetSort","drill","bind","bindHeading","prefer","observe","measure","where","sort","order","format","heading","keepEmpty","hide"])
 const inlineStyles=new Map([
   ["bold",":weight bold"],["italic",":italic true"],["underline",":underline true"],["strike",":strike true"],
   ["blue",":tone accent"],["red",":tone danger"],["gray",":tone subdued"],["green",":tone success"]
@@ -18,12 +18,12 @@ export function displayExpression(n:Expression,js:JS) {
     const cells=n.elements.map(v=>{
       if(!v || v.type==="SpreadElement")problem(n.start,"Expected columns")
       const x=js.expr(v)
-      return x.startsWith("(cell ")?x:"(cell "+flexible+" left wrap (js-string "+x+"))"
+      return x.startsWith("(cell ")?x:"(cell "+flexible+" left wrap (js-display "+x+"))"
     })
     return "(row "+cells.join(" ")+")"
   }
   const s=js.expr(n)
-  return rich.test(s) || s.startsWith("(if ") && /\((line|lines|span|row|action)\b/.test(s)?s:"(js-string "+s+")"
+  return rich.test(s) || s.startsWith("(if ") && /\((line|lines|span|row|action)\b/.test(s)?s:"(js-display "+s+")"
 }
 
 export function readFormat(text:string,start:number,js:JS,named:Set<string>) {
@@ -87,7 +87,7 @@ export function readFormat(text:string,start:number,js:JS,named:Set<string>) {
     }
     // Keep text as text for plain rows. Inline actions and spans retain
     // their own presentation and command identity.
-    const inline=parts.length>1 && parts.some(p=>!p.startsWith("(js-string "))
+    const inline=parts.length>1 && parts.some(p=>!p.startsWith("(js-display "))
     let content=parts.length===1?parts[0]:inline?parts.join(" "):
       "(concat "+parts.map(p=>'(coalesce '+p+' "")').join(" ")+")"
     function styled(name:string){

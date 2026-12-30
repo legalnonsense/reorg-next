@@ -1,8 +1,10 @@
-(view all-entries
-  (use org as o)
-  (style finished :tone subdued :strike true)
-  (from ["inbox" "studio" "events"])
-  (group file meta.source)
-  (format (row (cell 12 left ellipsis (span emphasis .todo))
-               (cell 4 left clip .priority)
-               (cell (flex 1 10) left wrap (span (if (o/done? record) finished normal) .title)))))
+view "all-entries" {
+  style finished = {tone: "subdued", strike: true}
+  from ["inbox", "studio", "events"]
+  group meta.source as file
+  format row(
+    cell(12, left, ellipsis, span(emphasis, .todo)),
+    cell(4, left, clip, .priority),
+    cell(flex(1, 10), left, wrap, span((.isDone ? finished : normal), .title))
+  )
+}

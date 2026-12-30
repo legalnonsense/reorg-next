@@ -1,15 +1,15 @@
-#+title: Headless programmable views · Stage 3D.2
+#+title: Share functions and run views outside Firefox
 
-For Stage 3D.3 see [[file:LANGUAGE-PRESENTATION.org][presentation, sections and commands]]. The scope and counts below describe Stage 3D.2.
+[[file:INDEX.org][All guides]] · [[file:LANGUAGE-SPEC.org][Template syntax]] · [[file:API.org][Node.js API]]
 
-The [[file:LANGUAGE-SPEC.org][edition 1 specification]] describes the Lisp syntax. See [[file:FIELDS.org][JavaScript-style views]] for dot notation and the current authoring controls. This increment stops after [[file:LANGUAGE-DESIGN.org::#2-pure-functions-typed-collections-and-source-selection][gate 2]]. JSON v1 and native views share a planner and a recursive projection traversal. For the integrated Firefox application see [[file:NATIVE-WORKSPACE.org][Stage 3D.4]].
+*Using Firefox?* Start with [[file:ORG-FUNCTIONS.org][the built-in Org functions]]. If you want to share a calculation between templates, jump to [[#write-a-library][write a library]]. The Node.js example below is for developers who want to run a view from a program.
 
-* Run against a retained batch
+* Read files once and run the view twice
 :PROPERTIES:
 :CUSTOM_ID: run-against-a-retained-batch
 :END:
 
-After ~npm run build~, run this as a module from the checkout. The host supplies the entire library allowlist and reads the two synthetic files once.
+Run ~npm run build~ in the Reorg Next folder. Save the example below as ~visit.mjs~ there, then run ~node visit.mjs~. It reads the two sample files once and prints appointments for two different days.
 
 #+begin_src js
 import {readFileSync} from 'node:fs'
@@ -19,13 +19,14 @@ import {compileReorg, projectReorg} from './dist/language/index.js'
 const text = readFileSync('libraries/org.reorg','utf8')
 const libraries = {org:{text,revision:'1'}}
 const pins = {org:'1'}
-const program = compileReorg(`(view visit
-  (use org as o)
-  (param day Date (today))
-  (from (sources "org"))
-  (expand slot (o/on-date (o/agenda-slots record) day))
-  (sort slot.time .title)
-  (format (concat (coalesce slot.time "—") " " .title)))`, {libraries,pins})
+const program = compileReorg(`view visit {
+  use org as o
+  param day: Date = today()
+  from sources("org")
+  expand slot = o["on-date"](.agendaSlots, day)
+  sort slot.time, .title
+  format (slot.time ?? "—") " " .title
+}`, {libraries,pins})
 const batch = await readOrg({
   studio:'examples/workspace/studio.org', events:'examples/workspace/events.org'
 })
@@ -39,9 +40,50 @@ for (const day of ['2026-09-14','2026-09-15']) {
 }
 #+end_src
 
-Supply ~today~ as a checked YYYY-MM-DD string to use the default. Without it, an actual call to ~today~ fails. The caller chooses the civil date in its intended zone. There is no implicit clock. Parameters are checked on each invocation. A parameter without a supplied value or default is Missing. Use ~(Nullable String)~ to accept explicit null. ~Sources~ checks every name before filtering. ~(sources)~ uses the host alias map's own-key order. Use an explicit vector when order matters for integer-like aliases. From and append expressions cannot read a row.
+Supply ~today~ as a checked YYYY-MM-DD string to use the default. Without it, an actual call to ~today~ fails. The caller chooses the civil date in its intended zone. There is no implicit clock. Parameters are checked on each invocation. A parameter without a supplied value or default is Missing. Use ~param label: String?~ to accept explicit null. ~Sources~ checks every name before filtering. ~sources()~ uses the host alias map's own-key order. Use an explicit vector when order matters for integer-like aliases. From and append expressions cannot read a row.
 
-A library is a document such as ~(library math (export twice) (defn twice [x] "Double x." (* x 2)))~. Import it with ~(use math as m)~ and call ~(m/twice 21)~. Each allowed entry supplies text and a nonempty host revision. Give changed text a new revision. When supplied, pins must cover every reachable module including transitive dependencies. The compiled program retains resolved definitions. Supplying a replacement library map or pins during projection checks the recorded revisions. Recompile to use new versions. No lookup by path or runtime loading. Only explicit own exports are visible to importers.
+* Share a function between templates
+:PROPERTIES:
+:CUSTOM_ID: write-a-library
+:END:
+
+A library lets you write a calculation once and use it in several views. To try this example with Firefox, create a folder called ~views~ in your home directory. Put a copy of [[file:../examples/fields/studio.org][studio.org]] inside. Save the next block as a plain text file called ~math.reorg~ in that folder.
+
+#+begin_src reorg
+library math {
+  export function twice(x) {
+    return x * 2
+  } description "Double a number."
+}
+#+end_src
+
+~export~ makes the function available to other templates. From the Reorg Next folder, launch with the library’s name and filename.
+
+#+begin_src sh
+npm run workspace -- "$HOME/views" --library math=math.reorg
+#+end_src
+
+Open the private link from the terminal in Firefox. Click the current view name and choose *Manage → New JavaScript view*. Enter a name, type ~org("studio.org")~ in *From expression* and press *Enter*. Replace the draft with the following view.
+
+#+begin_src reorg
+view "Two print runs" {
+  use math as m
+  from org("studio.org")
+  where .clockedMinutes > 0
+  format .title " — " m.twice(.clockedMinutes) " minutes for two runs"
+}
+#+end_src
+
+*Order paper* has 30 minutes logged. You should see *60 minutes for two runs*. Here ~m~ is the short name for the library. Start Reorg with the same ~--library~ option each time. Restart to pick up any changes to ~math.reorg~.
+
+** For developers using the Node.js API
+:PROPERTIES:
+:CUSTOM_ID: library-api
+:END:
+
+Register the text under ~math~ in the host’s ~libraries~ map. Import it with ~use math as m~ and call ~m.twice(21)~. A declaration stays private until exported. To keep a public name such as ~task-row~, use ~export { taskRow as "task-row" }~ and call ~m["task-row"](record)~.
+
+Each allowed entry supplies text and a nonempty host revision. Give changed text a new revision. When supplied, pins must cover every reachable module including transitive dependencies. The compiled program retains resolved definitions. Supplying a replacement library map or pins during projection checks the recorded revisions. Recompile to use new versions. No lookup by path or runtime loading. Only explicit own exports are visible to importers.
 
 ~program.resolver.descriptions~ lists module, name, parameters, inferred signature, documentation and export status for declared functions. ~program.resolver.revisions~ records the dependency graph's versions. Static checks cover declarations, both conditional arms, arities, direct parameter constraints, known operand shapes and callback signatures. Dynamic checks handle unknown record fields, polymorphic calls and values returning from closures. Inference is conservative. It does not prove general recursive return types. Diagnostics include the responsible module, half-open UTF-16 offsets, one-based line and column, and available call or import ranges. Expression failures on a row retain its qualified record and selection indices.
 
@@ -73,10 +115,6 @@ The [[file:../src/org/index.ts][adapter]] supplies normalized data and two piece
 
 Run ~npm run demo:language -- --cases examples/language/agenda-membership.reorg~. The [[file:../examples/language/agenda-membership.reorg][membership view]] uses named transparent scopes to identify the seven branches. The [[file:../test/language/org-library.test.mjs][test]] checks every ordered ID against the [[file:../examples/proposed/cases/expected.json][oracle]]. It checks 36 baseline leaves, 30 with archives hidden, 38 with the two legacy switches enabled, and 23 on each adjacent date supplied as a parameter. Source filtering, the first timed stamp, archive day, completion status, range interiors and the 45-minute clock are tested separately. The requested date and pinned real day have distinct jobs in the legacy schedule and carry-over rules. The modern policy and actual navigation remain deferred.
 
-Of the twelve non-presentation helpers used for selection and ordering in [[file:../examples/proposed/agenda-cases.reorg][agenda-cases]], nine move out of the view. These are ~active-file?~, ~planning~, ~ordinary?~, ~matches?~, ~singles~, ~pairs~, ~raw~, ~on-day?~ and ~timed-now?~. Their original forms total 859 Unicode scalars, counting each opening through closing parenthesis. The new view retains ~ci~, ~one~ and ~agenda-key~. This is a reduction from twelve local selection/order definitions to three. It excludes formatting helpers, state and presentation, and does not count the shared library as free code.
-
-All 23 proposed documents round-trip. Fourteen execute unchanged. Eight studio views (agenda, status, category, calendar, hours, paths, briefing and tag-index) plus catalog are compared with JSON. The pairings normalize structural handles, briefing's line to line-text and the tag index's drill binding trail to path. The remaining executable examples are tasks, axes, drill, path-filter and clocks. [[file:../examples/language/selected.reorg][Selected dates without sections]] additionally checks the earliest stored day and eight individual visits. The original selected-dates, calendar-summary, studio-tools, work-list, agenda-cases, date-navigation, generated, siblings and multiple-views still require later features. No presentation forms are silently discarded.
-
 * Execution and identity
 :PROPERTIES:
 :CUSTOM_ID: execution-and-identity
@@ -89,22 +127,3 @@ A direct input vector has a base path. Selectors rearrange indexed positions. Ne
 The [[file:../src/language/runtime.ts][budget]] exposes lowerable ceilings in ~options.limits~. Source graph limits are 32 documents, 4 MiB total and 250,000 tokens including trivia, with at most 1 MiB and 256 levels per document. Defaults allow 4,096 nodes, 128 active function frames, 20 million work units, 2 million entries including input copies, 32 MiB charged strings, 200,000 logical buckets plus leaves, 150,000 visible rows, 256 KiB per item and 16 MiB of visible text. ~maxRows~ and ~maxDepth~ bound seeds plus expansion results and combined depth at 100,000 and 64. Work includes expression dispatch, field hops, traversal, collection scans, comparisons and string processing. Counters are conservative engineering limits. They are not exact heap measurements. Cancellation is cooperative. An individual native operation can complete before cancellation is observed.
 
 The [[file:../language-worker.mjs][CLI worker]] also enforces 768 MiB old-generation space, a 15-second watchdog per analysis and projection/packing phase, and a 16 MiB packed plain-text outline including warnings. The source batch is acquired by the host between phases. Direct synchronous library callers supply their own process isolation and deadline when needed. Only successful projections return an outline. The interpreter has no host evaluation, module discovery, filesystem, network or shell functions.
-
-* Verification and timings
-:PROPERTIES:
-:CUSTOM_ID: verification-and-timings
-:END:
-
-Run ~npm test~, ~npm run test:language~, ~npm run test:org~, ~npm run test:workspace~ and ~npm run typecheck~. The dedicated backend suite is included in the Org suite. The [[file:../test/language/programs.test.mjs][program tests]] exercise callbacks, civil boundaries, imports, runtime limits and recovery. The [[file:../test/language/identity.test.mjs][identity tests]] cover saved contexts, equal clocks, nested selectors, per-row ordinals, and maps before and after expansion. With two tags and one 45-minute clock, selectors give 90 displayed and 45 distinct minutes. Mapping after expansion gives 90 distinct minutes. Mapping once before expansion gives 45.
-
-A separate review found that direct function constraints could be lost on empty data, lambda-valued constants could initialize too early, unrelated branches could renumber mapped positions, and shared nested vectors could grow exponentially in logical size. Regression tests cover each. Further checks include timeout recovery, comparator contradictions and cancellation. A comparator's self, reverse and adjacent checks cannot establish global transitivity.
-
-Run ~npm run bench:language~ to reproduce the [[file:../test/language/benchmark.mjs][benchmark]]. Node 26.15.0 on Linux x64, synthetic immutable headings, median milliseconds of 11 alternating runs after four warm-ups. Each pair must produce identical full trees. Timings include snapshot validation, planning, projection and native metering. They exclude initial text compilation, Org reading, worker startup, packing and rendering. The direct view reads a title. The grouped view orders status groups and sorts titles, invoking a native user function for the same uppercase label and concatenation as JSON.
-
-| Headings | Direct JSON | Direct native | Ratio | Grouped JSON | Grouped native | Ratio |
-|----------+-------------+---------------+-------+--------------+----------------+-------|
-| 100      | 0.358       | 0.573         | 1.60× | 0.437        | 0.952          | 2.18× |
-| 1,000    | 2.503       | 3.731         | 1.49× | 3.627        | 7.855          | 2.17× |
-| 10,000   | 27.089      | 41.126        | 1.52× | 44.928       | 91.645         | 2.04× |
-
-These measurements characterize this host and workload. They are not release thresholds.

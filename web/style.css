@@ -65,18 +65,14 @@ dialog::backdrop { background:rgba(20,30,35,.22) }
 .source { display:flex; gap:10px; border-bottom:1px solid var(--rule); padding:8px; font-size:13px; flex-wrap:wrap; overflow-wrap:anywhere }
 .source span:last-child { margin-left:auto }
 .gate { display:grid; place-items:center; height:100% }
-.gate form { width:min(90vw,390px); margin-bottom:12vh }
+.gate section { width:min(90vw,390px); margin-bottom:12vh }
 .gate h1 { font-size:23px; font-weight:620; letter-spacing:-.6px; margin:32px 0 8px }
-.gate label { color:var(--sub) }
-.gate .line { margin-top:14px }
+.gate p { color:var(--sub); line-height:1.55 }
 .primary { background:var(--accent); color:var(--paper); padding:7px 14px; font-weight:600 }
 .primary:hover { background:var(--active); color:var(--paper) }
 @media(max-width:740px){
   .optional,.hints,header .brand,.divider { display:none }
   header { padding:0 6px }
-}
-@media(max-width:490px){
-  header button:nth-of-type(n+4):nth-of-type(-n+9) { display:none }
 }
 @media(forced-colors:active){
   .chosen, .current { outline:2px solid Highlight; outline-offset:-2px }
@@ -147,12 +143,6 @@ button:disabled { opacity:.55; cursor:default }
 .preview.concealed { width:calc(100% - var(--split)) }
 
 /* Reorg syntax, parameter help and worker reports */
-.reorg-head,.reorg-field { color:var(--key) }
-.reorg-head,.reorg-name { font-weight:600 }
-.reorg-comment { color:var(--sub); font-style:italic }
-.reorg-literal,.reorg-name { color:var(--literal) }
-.reorg-string { color:var(--accent) }
-.reorg-punct { color:var(--sub) }
 .code .cm-matchingBracket { background:var(--selected); outline:1px solid var(--accent) }
 .signature { flex:none; font-size:12px; padding:6px 12px; border-top:1px solid var(--rule); color:var(--sub); max-height:5.5em; overflow:auto }
 .signature code { color:var(--key) }

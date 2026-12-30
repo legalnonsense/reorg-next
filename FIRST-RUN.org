@@ -1,5 +1,7 @@
 #+title: First assignment — audit the original engine
 
+*Project history.* This was the original assignment for the developers. To run Reorg for the first time, follow the [[file:README.org][sample task walkthrough]].
+
 Read AGENTS.org. Work autonomously through this assignment, then stop. Produce only docs/REORG-AUDIT.org and docs/BEHAVIOR.org in this repository. Do not implement the replacement, pick a stack, install dependencies, run personal configuration, edit the reference checkout, commit or push.
 
 * 1. Recover the design

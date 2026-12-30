@@ -35,7 +35,7 @@ function fieldPaths(s:Snapshot, org:boolean) {
     const slot={day:"date",time:"time"}
     const stamp={...slot,endTime:"time",raw:"string",active:true,cookies:[]}
     const range={kind:"range",form:"pair",raw:"string",tokens:[stamp],slots:[slot]}
-    visit({...describe.fields,descendantClockMinutes:0,clockedMinutes:0,category:"",clocks:[{minutes:0}],
+    visit({...describe.fields,sourceLine:1,descendantClockMinutes:0,clockedMinutes:0,category:"",clocks:[{minutes:0}],
       active:[stamp],inactive:[stamp],activeRanges:[range],inactiveRanges:[range],agendaSlots:[slot],
       hasTodo:false,isOpen:false,isDone:false,subtreeMinutes:0,activeDays:[""],hasTime:false,
       hasDate:false,isScheduled:false,isOverdue:false,
@@ -79,7 +79,9 @@ async function load(inputs: Inputs,change?:Plan) {
   requireInput(Object.keys(sources).length || inputs.selection?.roots.length, "No snapshots supplied")
   const editable=new Set(inputs.org.filter(x=>x.editable).map(x=>x.alias))
   const info = Object.entries(sources).map(([alias,s])=>({alias,adapter:s.adapter,revision:s.revision,editable:editable.has(alias),
-    ...(editable.has(alias) && {filename:basename(inputs.org.find(f=>f.alias===alias)!.file.path),
+    ...(batch?.snapshots[alias] && {filename:basename(inputs.org.find(f=>f.alias===alias)!.file.path),
+      keywords:batch.metadata[s.key].todos}),
+    ...(editable.has(alias) && {
       externalCompletion:inputs.org.find(f=>f.alias===alias)!.externalCompletion,
       openKeywords:batch!.metadata[s.key].sequences.flatMap(seq=>seq.open)}),
     count:s.records.length, fields:fieldPaths(native?.snapshots[alias]??s,!!batch && Object.hasOwn(batch.snapshots,alias))}))
@@ -91,10 +93,17 @@ async function load(inputs: Inputs,change?:Plan) {
 }
 
 type Loaded=Awaited<ReturnType<typeof load>>
-function combine(base:Loaded,extra?:Loaded,fileGroups?:string[][]){
+function combine(base:Loaded,extra?:Loaded,fileGroups?:string[][],listings=new Map<string,Snapshot>()){
   for(const alias of Object.keys(extra?.sources??{}))
     requireInput(!Object.hasOwn(base.sources,alias),"Duplicate source alias "+alias)
   const sources={...base.sources,...extra?.sources}
+  const listingInfo=[]
+  for(const [alias,s] of listings){
+    requireInput(!Object.hasOwn(sources,alias),"Duplicate source alias")
+    sources[alias]=s
+    listingInfo.push({alias,adapter:s.adapter,revision:s.revision,selectedByPath:true,
+      filename:String(s.records[0].fields.name),count:1,fields:fieldPaths(s,false)})
+  }
   const native={
     snapshots:{...base.native?.snapshots,...extra?.native?.snapshots},
     descriptors:{...base.native?.descriptors,...extra?.native?.descriptors}
@@ -102,7 +111,7 @@ function combine(base:Loaded,extra?:Loaded,fileGroups?:string[][]){
   const durable=new Set([...base.durable,...extra?.durable??[]])
   const warnings=[...base.batch?.warnings??[],...extra?.batch?.warnings??[]].map(d=>d.code+" · "+d.message)
   return {payload:{sources,native,durable,editable:base.editable,fileGroups},
-    info:[...base.info,...(extra?.info??[]).map(s=>({...s,selectedByPath:true}))],warnings}
+    info:[...base.info,...listingInfo,...(extra?.info??[]).map(s=>({...s,selectedByPath:true}))],warnings}
 }
 
 let retained:Loaded
@@ -120,10 +129,10 @@ async function select(text:string){
   if(!next){
     if(!groups.length)next=combine(retained)
     else {
-      const {extra,aliases}=await selectFiles(inputs,groups)
+      const {extra,aliases,listings}=await selectFiles(inputs,groups)
       const added=extra.org.length || extra.snapshots.length?await load(extra):undefined
       const files=new Map([...retained.snapshotAliases,...added?.snapshotAliases??[]])
-      next=combine(retained,added,aliases(files))
+      next=combine(retained,added,aliases(files),listings)
     }
   }
   cache.delete(key)

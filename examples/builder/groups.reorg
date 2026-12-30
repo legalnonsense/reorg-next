@@ -1,10 +1,11 @@
-(view view-task-groups
-  (use org as o)
-  (from ["studio" "events"])
-  (where (o/todo? record))
-  (format .title)
-  (group category (o/category record meta.source))
-  (order key)
-  (branch
-    (group status .todo)
-    (order (rank ["NEXT" "TODO" "WAITING"] key))))
+view "view-task-groups" {
+  from ["studio", "events"]
+  where .hasTodo
+  group .category {
+    sort groups ascending
+    group .todo {
+      sort groups by ["NEXT", "TODO", "WAITING"]
+      format .title
+    }
+  }
+}

@@ -1,12 +1,30 @@
-#+title: Org record field reference
+#+title: Which fields can I use?
 
-Each Org heading supplies one record. In a JavaScript-style view, ~.title~ reads the current heading’s title. Press *F7* to inspect a heading and see which optional fields, properties and custom fields it has.
+[[file:../README.org][Getting started]] · [[file:INDEX.org][All guides]] · [[file:FIELDS.org::#derive-additional-fields][Define a new field]]
+
+*Start with a task you know.* In the [[file:../README.org::#launch-the-firefox-workspace][print studio demo]], click *Order paper → Fields*. Type ~scheduled~ in the search box and select ~.scheduled.day~. The first value is for the task you clicked. Use *Copy path* if you want to paste the name into a template.
+
+Each heading gives you a *record*. A *field* is one piece of that record. You can use the same field to filter, sort, group or display a task. For example, add ~sort .deadline.day~ inside a view to put earlier deadlines first.
+
+| I want to see | Try this line in a template | Example from Order paper |
+|---------------+------------------------------+--------------------------|
+| The task title | ~format .title~ | Order paper #print #stock |
+| Task state and priority | ~format .todo "  " .priority~ | TASK  A |
+| When to start | ~format .scheduled.day "  " .scheduled.time~ | 2026-12-25  10:30 |
+| When it’s due | ~format .deadline.day~ | 2026-12-26 |
+| The client | ~format .properties.CLIENT~ | North Gallery |
+| The first Org tag | ~format .tags[0]~ | buy |
+| Logged time | ~format duration(.clockedMinutes)~ | 0h 30m |
+
+Try one line at a time. If the view already has a ~format~ line, replace it. For complete templates, see [[file:RECIPES.org][the examples]].
 
 [[#heading-and-outline][Heading and outline]] · [[#tasks-and-tags][Tasks and tags]] · [[#file-and-properties][File and properties]] · [[#text-and-drawers][Text and drawers]] · [[#dates-and-clocks][Dates and clocks]] · [[#events][Events]] · [[#tokens-and-slots][Tokens and slots]] · [[#clock-details][Clock details]] · [[#metadata-and-custom-fields][Metadata and custom fields]]
 
-- *?* after a type means the field can be missing. For example, ~.priority ?? "—"~ shows a dash when no priority was written. A missing field differs from ~null~, ~false~, ~0~ and ~""~.
-- *[]* after a type means an ordered array, possibly empty. In a path, ~[0]~ selects its first item. Use ~.@tags~ to select each tag or ~expand event = .events~ to name each selected event.
-- *†* marks fields added by ~orgLibraryInputs~ for native workspace views. The base ~readOrg~ snapshot has 24 top-level fields, including optional ones. The workspace adds 23 more and extends ~.file~. In headless code, pass the same ISO date to ~orgLibraryInputs(batch, names, today)~ and the projection’s ~today~ option to pin deadline status. By default the adapter uses the local date at enrichment time. JSON snapshots have their own fields.
+*How to read the tables.* ~String~ means text. ~Number~ is a number. ~Boolean~ means true or false. An ~Object~ contains more fields. For example, ~.scheduled~ contains ~.scheduled.day~ and ~.scheduled.time~.
+
+- ~?~ after a type means the field can be missing. For example, ~.priority ?? "—"~ shows a dash when no priority was written. A missing field differs from ~null~, ~false~, ~0~ and ~""~.
+- ~[]~ after a type means a list, sometimes called an array. The list can be empty. In a path, ~[0]~ selects its first item. Use ~.@tags~ to select each tag or ~expand event = .events~ to name each selected event.
+- ~†~ marks fields that Firefox users get automatically. If you use the Node.js API, see [[#headless-fields][how to include them]].
 
 * Heading and outline
 :PROPERTIES:
@@ -19,6 +37,7 @@ Each Org heading supplies one record. In a JavaScript-style view, ~.title~ reads
 | ~.headingLine~ | String         | Entire heading line, including stars and tags, without the line break.                                                   |
 | ~.orgId~       | String?        | Nonempty local ~:ID:~ value. A ~:CUSTOM_ID:~ alone does not supply it.                                                   |
 | ~.parentId~    | String or null | Parent’s record identifier within the file. Compare with the parent’s ~meta.id~. Top-level headings have ~null~.         |
+| ~.sourceLine~ † | Number | Heading line number in the loaded file, starting at 1. Reload after external changes. |
 | ~.outlinePath~ | String[]       | Ancestor titles from root to parent, excluding this heading. Use ~group .!outlinePath~ to group by successive ancestors. |
 | ~.level~       | Number         | Number of leading stars, starting at 1.                                                                                  |
 | ~.order~       | Number         | Zero-based heading position in the file, counting every level.                                                           |
@@ -86,7 +105,47 @@ Property maps use uppercase keys and string values. Read ~.properties.CLIENT~ or
 :CUSTOM_ID: dates-and-clocks
 :END:
 
-An *event* is one timestamp expression. A *token* is one written timestamp in angle or square brackets. A *slot* is one calendar day occupied by an event. A three-day trip has one event, two tokens and three slots.
+*Scheduled* tells you when you plan to work on something. *Deadline* tells you when it’s due. An appointment written in angle brackets, like ~<2026-12-25 Fri 09:00>~, is active. Square brackets, like ~[2026-12-25 Fri]~, mark an inactive timestamp. Use [[file:RECIPES.org::#calendar][the calendar template]] to display appointments and planning dates together.
+
+| I want to… | Use |
+|------------+-----|
+| Find headings due today | ~where .deadline.on(today())~ |
+| Include any ordinary active timestamp or range covering today | ~where today() in .activeDays~ |
+| Show one row for each appointment, including planning and range days | ~let slot = .@agendaSlots~ |
+| Get the first timed appointment written for today, excluding date pairs | ~let stamp = .agendaPoints.timedOn(today())~ |
+| Keep each active date range together with its two endpoints | ~let range = .@activeRanges~ |
+
+** Why does a task show up twice?
+:PROPERTIES:
+:CUSTOM_ID: date-examples
+:END:
+
+Here’s a single Org heading with two appointments and two trips. The trips overlap on 28 December.
+
+#+begin_example
+  * Workshop
+  <2026-12-25 Fri 09:00> <2026-12-25 Fri 14:00>
+  <2026-12-26 Sat>--<2026-12-28 Mon>
+  <2026-12-28 Mon>--<2026-12-29 Tue>
+#+end_example
+
+| Field | What you get for Workshop |
+|-------+---------------------------|
+| ~.active~ | Two individual appointments, at 09:00 and 14:00. |
+| ~.activeRanges~ | Two date ranges, each with a start and an end. |
+| ~.activeDays~ | Five different days, 25 through 29 December. |
+| ~.agendaSlots~ | Seven rows when expanded. The 25th has two appointments and the 28th belongs to both trips. |
+
+If you want to see *Workshop once* on the 28th, use ~where "2026-12-28" in .activeDays~. To see *both trips*, use ~let slot = .@agendaSlots~ followed by ~where slot.on("2026-12-28")~.
+
+*What about repeaters?* For ~SCHEDULED: <2026-12-25 Fri +1w>~, ~.scheduled.day~ is 25 December and ~.scheduled.cookies[0].raw~ is ~+1w~. A cookie is an instruction written inside the timestamp. Reorg shows the written date. It won’t fill future weeks with copies. [[file:DAILY.org::#org-behavior][Completing a repeating task]] can move its date forward.
+
+** All date fields
+:PROPERTIES:
+:CUSTOM_ID: date-fields
+:END:
+
+An *event* is one timestamp expression. A *token* is one written timestamp in angle or square brackets. A *slot* is one calendar day occupied by an event. The first trip above has one event, two tokens and three slots.
 
 | Field                       | Type    | Contents                                                                                                                                                          |
 |-----------------------------+---------+-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -169,6 +228,8 @@ After ~expand event = .events~, read the fields below as ~event.kind~, ~event.to
 :CUSTOM_ID: tokens-and-slots
 :END:
 
+In the table, replace ~token~ with the timestamp you’re reading. For example, ~token.time~ becomes ~.scheduled.time~ for a schedule or ~.active[0].time~ for the first active appointment.
+
 Use the same token fields on ~.scheduled~, ~.deadline~, ~.closed~, and elements of ~.active~, ~.inactive~, ~.timestamps~, ~.agendaPoints~ and ~event.tokens~. For example, read ~.deadline.day~ or ~.events[0].tokens[0].endTime~.
 
 | Field                            | Type     | Contents                                                                                                                    |
@@ -214,3 +275,10 @@ After ~expand entry = .clocks~, the clock event’s duration is ~entry.minutes~ 
 Projection expressions can also read ~meta.adapter~ (such as ~"org"~), ~meta.source~ (source alias) and ~meta.id~ (record identifier within the source). These live outside the dot fields. Without a local Org ID, the record identifier depends on the file revision and heading location.
 
 Workspaces and templates can add read-only fields. For example, the [[file:../examples/fields/][print studio workspace]] defines ~.rate~, and its [[file:../examples/fields/topics.reorg][hashtag view]] adds ~.topics~ and ~.fees~. See the [[file:FIELDS.org][field authoring guide]] to define your own, or the [[file:ORG-ADAPTER.org][Org adapter documentation]] for parsing and source locations.
+
+** Include workspace fields in Node.js
+:PROPERTIES:
+:CUSTOM_ID: headless-fields
+:END:
+
+The base ~readOrg~ snapshot has 24 top-level fields, including optional ones. The workspace adds 23 more and extends ~.file~. In headless code, pass the same ISO date to ~orgLibraryInputs(batch, names, today)~ and the projection’s ~today~ option to pin deadline status. By default the adapter uses the local date at enrichment time. JSON snapshots have their own fields. See the [[file:LANGUAGE-RUNTIME.org::#run-against-a-retained-batch][runnable example]].

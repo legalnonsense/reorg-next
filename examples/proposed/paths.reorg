@@ -1,16 +1,20 @@
-(view paths
-  (from ["studio" "events"])
-  (where (not (missing? .todo)))
-  (group category .properties.CATEGORY)
-  (order key)
-  (format (concat .todo "    " .title))
-  (branch
-    (group source meta.source)
-    (hide)
-    (order key)
-    (branch
-      (drill trail path .outlinePath)
-      (branch
-        (expand tag .localTags)
-        (group tags tag)
-        (order key)))))
+view "paths" {
+  from ["studio", "events"]
+  where !missing(.todo)
+  group .properties.CATEGORY as category
+  sort groups key
+  format concat(.todo, "    ", .title)
+  group {
+    group meta.source as source
+    hide
+    sort groups key
+    group {
+      drill trail path = .outlinePath
+      group {
+        expand tag = .localTags
+        group tag as tags
+        sort groups key
+      }
+    }
+  }
+}
